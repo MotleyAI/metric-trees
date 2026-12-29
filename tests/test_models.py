@@ -1,7 +1,9 @@
+from datetime import date
+
 import pytest
 from pydantic import ValidationError
 
-from metric_trees import Role, State, StateMachine, Term, Transition
+from metric_trees import LedgerEntry, Movement, Role, RollForward, State, StateMachine, Term, Transition
 
 
 def saas_machine(**overrides) -> StateMachine:
@@ -15,9 +17,9 @@ def saas_machine(**overrides) -> StateMachine:
         ],
         "transitions": [
             Transition(name="trial_start", source="lead", target="trial"),
-            Transition(name="conversion", source="trial", target="active"),
-            Transition(name="churn", source="active", target="churned"),
-            Transition(name="reactivation", source="churned", target="active"),
+            Transition(name="conversion", source="trial", target="active", movement=Movement.NEW),
+            Transition(name="churn", source="active", target="churned", movement=Movement.CHURN),
+            Transition(name="reactivation", source="churned", target="active", movement=Movement.REACTIVATION),
         ],
         "value_terms": [
             Term(name="seats", role=Role.ENDOGENOUS),
@@ -64,3 +66,54 @@ def test_needs_a_valued_state():
 def test_needs_a_value_term():
     with pytest.raises(ValidationError, match="at least one term"):
         saas_machine(value_terms=[])
+
+
+def test_transition_movements():
+    machine = saas_machine()
+    assert [t.movement for t in machine.transitions] == [None, Movement.NEW, Movement.CHURN, Movement.REACTIVATION]
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "movement", "message"),
+    [
+        ("lead", "trial", Movement.NEW, "must enter a valued state"),
+        ("active", "churned", Movement.REACTIVATION, "must enter a valued state"),
+        ("trial", "active", Movement.CHURN, "must leave a valued state"),
+        ("trial", "active", Movement.EXPANSION, "within a valued state"),
+        ("active", "churned", Movement.CONTRACTION, "within a valued state"),
+    ],
+)
+def test_movement_must_match_states(source, target, movement, message):
+    with pytest.raises(ValidationError, match=message):
+        saas_machine(transitions=[Transition(name="t", source=source, target=target, movement=movement)])
+
+
+def entry(**overrides) -> LedgerEntry:
+    fields = {"entity_id": "a1", "period": date(2026, 1, 1), "cause": "seats", "amount": 30.0}
+    return LedgerEntry(**(fields | overrides))
+
+
+def test_roll_forward_closes():
+    entries = [entry(movement=Movement.EXPANSION), entry(cause="fx", amount=-5.0)]
+    roll = RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=125.0, entries=entries)
+    assert roll.entries[0].movement is Movement.EXPANSION
+    assert roll.entries[1].movement is None
+
+
+def test_roll_forward_without_entries():
+    RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=100.0)
+
+
+def test_roll_forward_gap_refused():
+    with pytest.raises(ValidationError, match="does not close"):
+        RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=120.0, entries=[entry()])
+
+
+def test_roll_forward_tolerance():
+    RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=130.4, entries=[entry()], tolerance=0.5)
+
+
+@pytest.mark.parametrize("overrides", [{"entity_id": "a2"}, {"period": date(2026, 2, 1)}])
+def test_roll_forward_foreign_entry_refused(overrides):
+    with pytest.raises(ValidationError, match="is outside"):
+        RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=130.0, entries=[entry(**overrides)])

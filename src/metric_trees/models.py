@@ -16,6 +16,16 @@ class Role(StrEnum):
     UNSPECIFIED = "unspecified"  # not labelled yet; naive baseline
 
 
+class Movement(StrEnum):
+    """Growth-accounting class of a value change; the five sum to closing minus opening value."""
+
+    NEW = "new"  # first entry into a valued state
+    EXPANSION = "expansion"  # value up while staying valued
+    CONTRACTION = "contraction"  # value down while staying valued
+    CHURN = "churn"  # exit from a valued state
+    REACTIVATION = "reactivation"  # re-entry into a valued state
+
+
 class State(BaseModel):
     name: str
     valued: bool = False  # the value formula applies; value is zero otherwise
@@ -27,6 +37,7 @@ class Transition(BaseModel):
     source: str
     target: str
     role: Role = Role.ENDOGENOUS
+    movement: Movement | None = None  # None when the transition moves no value, e.g. lead to trial
     description: str = ""
 
 
@@ -60,6 +71,9 @@ class StateMachine(BaseModel):
                 raise ValueError(f"Transition {t.name!r} refers to unknown state(s) {unknown}")
             if t.source == t.target:
                 raise ValueError(f"Transition {t.name!r} starts and ends in {t.source!r}")
+        valued = {s.name for s in self.states if s.valued}
+        for t in self.transitions:
+            _check_movement(transition=t, valued=valued)
         if not any(s.valued for s in self.states):
             raise ValueError("At least one state must be valued")
         if not self.value_terms:
@@ -74,6 +88,43 @@ class LedgerEntry(BaseModel):
     period: date
     cause: str  # a transition name, or a value term name for in-state changes
     amount: float
+    movement: Movement | None = None
+
+
+class RollForward(BaseModel):
+    """One entity's period: opening value plus its ledger entries equals closing value."""
+
+    entity_id: str
+    period: date
+    opening: float
+    closing: float
+    entries: list[LedgerEntry] = []
+    tolerance: float = 1e-6
+
+    @model_validator(mode="after")
+    def _check(self) -> "RollForward":
+        for e in self.entries:
+            if (e.entity_id, e.period) != (self.entity_id, self.period):
+                raise ValueError(f"Entry for {e.entity_id!r} {e.period} is outside {self.entity_id!r} {self.period}")
+        gap = self.opening + sum(e.amount for e in self.entries) - self.closing
+        if abs(gap) > self.tolerance:
+            raise ValueError(f"Roll-forward does not close: opening + entries - closing = {gap}")
+        return self
+
+
+def _check_movement(*, transition: Transition, valued: set[str]) -> None:
+    """A transition's movement must agree with whether its states are valued."""
+    movement = transition.movement
+    if movement is None:
+        return
+    if movement in (Movement.EXPANSION, Movement.CONTRACTION):
+        raise ValueError(f"Transition {transition.name!r}: {movement.value} happens within a valued state")
+    enters = transition.source not in valued and transition.target in valued
+    leaves = transition.source in valued and transition.target not in valued
+    if movement is Movement.CHURN and not leaves:
+        raise ValueError(f"Transition {transition.name!r}: churn must leave a valued state for an unvalued one")
+    if movement in (Movement.NEW, Movement.REACTIVATION) and not enters:
+        raise ValueError(f"Transition {transition.name!r}: {movement.value} must enter a valued state")
 
 
 def _no_duplicates(*, kind: str, names: list[str]) -> None:

@@ -1,6 +1,7 @@
 # Design: metric trees from a state machine
 
-Working notes that seed this repo. Examples use a generic B2B SaaS subscription business.
+Working notes that seed this repo. Examples use a generic B2B SaaS subscription business. Which existing formats the
+representations borrow from is in [conventions.md](conventions.md).
 
 ## 1. What a metric tree is
 
