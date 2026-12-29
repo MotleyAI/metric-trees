@@ -3,12 +3,13 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from metric_trees import LedgerEntry, Movement, Role, RollForward, State, StateMachine, Term, Transition
+from metric_trees import Movement, PeriodEntry, Role, RollForward, State, StateMachine, Term, Transition
 
 
 def saas_machine(**overrides) -> StateMachine:
     fields = {
         "entity": "account",
+        "initial": "lead",
         "states": [
             State(name="lead"),
             State(name="trial"),
@@ -18,8 +19,8 @@ def saas_machine(**overrides) -> StateMachine:
         "transitions": [
             Transition(name="trial_start", source="lead", target="trial"),
             Transition(name="conversion", source="trial", target="active", movement=Movement.NEW),
-            Transition(name="churn", source="active", target="churned", movement=Movement.CHURN),
-            Transition(name="reactivation", source="churned", target="active", movement=Movement.REACTIVATION),
+            Transition(name="cancel", source="active", target="churned", movement=Movement.CHURN),
+            Transition(name="win_back", source="churned", target="active", movement=Movement.REACTIVATION),
         ],
         "value_terms": [
             Term(name="seats", role=Role.ENDOGENOUS),
@@ -50,7 +51,7 @@ def test_duplicate_term_refused():
 
 def test_unknown_state_refused():
     with pytest.raises(ValidationError, match="unknown state"):
-        saas_machine(transitions=[Transition(name="churn", source="active", target="gone")])
+        saas_machine(transitions=[Transition(name="cancel", source="active", target="gone")])
 
 
 def test_self_transition_refused():
@@ -88,16 +89,15 @@ def test_movement_must_match_states(source, target, movement, message):
         saas_machine(transitions=[Transition(name="t", source=source, target=target, movement=movement)])
 
 
-def entry(**overrides) -> LedgerEntry:
-    fields = {"entity_id": "a1", "period": date(2026, 1, 1), "cause": "seats", "amount": 30.0}
-    return LedgerEntry(**(fields | overrides))
+def entry(**overrides) -> PeriodEntry:
+    fields = {"entity_id": "a1", "line_id": "l1", "period": date(2026, 1, 1), "cause": "seats", "amount": 30.0}
+    return PeriodEntry(**(fields | overrides))
 
 
 def test_roll_forward_closes():
-    entries = [entry(movement=Movement.EXPANSION), entry(cause="fx", amount=-5.0)]
+    entries = [entry(), entry(cause="fx", amount=-5.0)]
     roll = RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=125.0, entries=entries)
-    assert roll.entries[0].movement is Movement.EXPANSION
-    assert roll.entries[1].movement is None
+    assert [e.cause for e in roll.entries] == ["seats", "fx"]
 
 
 def test_roll_forward_without_entries():

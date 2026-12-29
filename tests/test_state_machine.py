@@ -1,0 +1,209 @@
+import pytest
+from builders import saas_machine, simple_machine
+from pydantic import ValidationError
+
+from metric_trees import (
+    Attribute,
+    Grain,
+    Level,
+    LineChange,
+    Lines,
+    Lookup,
+    LookupTable,
+    RateBasis,
+    Role,
+    StateMachine,
+    Term,
+    Transition,
+)
+
+
+def test_valid_initial_state():
+    assert simple_machine().initial == "lead"
+
+
+@pytest.mark.parametrize(
+    ("initial", "message"),
+    [("ghost", "unknown"), ("active", "valued")],
+)
+def test_bad_initial_state_refused(initial, message):
+    with pytest.raises(ValidationError, match=message):
+        simple_machine(initial=initial)
+
+
+def test_missing_initial_state_refused():
+    data = simple_machine().model_dump()
+    del data["initial"]
+    with pytest.raises(ValidationError, match="initial"):
+        StateMachine.model_validate(data)
+
+
+def test_fixture_machine_is_valid():
+    machine = saas_machine()
+    assert machine.grain is Grain.MONTH
+    assert machine.lines.migration.name == "migration"
+
+
+def test_expression_evaluates():
+    machine = simple_machine(
+        value_terms=[Term(name=n) for n in ("custom_seat", "seat_price", "seats", "discount", "rate")],
+        value="(coalesce(custom_seat, seat_price) * seats) * (1 - discount) / rate",
+    )
+    values = {"custom_seat": None, "seat_price": 10, "seats": 4, "discount": 0.5, "rate": 2}
+    assert machine.expression.evaluate(values=values) == pytest.approx(10)
+
+
+def test_default_product():
+    machine = simple_machine(value_terms=[Term(name="seats"), Term(name="list_price"), Term(name="fx")], value=None)
+    assert machine.expression.evaluate(values={"seats": 3, "list_price": 10, "fx": 0.5}) == pytest.approx(15)
+
+
+@pytest.mark.parametrize(
+    ("value", "construct"),
+    [
+        ("seats ** 2 + base + seat_price + rate", "Pow"),
+        ("max(seats, base) + seat_price + rate", "max"),
+        ("seats.real + base + seat_price + rate", "Attribute"),
+        ("seats if base else seat_price + rate", "IfExp"),
+        ("(seats > base) + seat_price + rate", "Compare"),
+        ("'seats' + base + seat_price + rate + seats", "string"),
+    ],
+)
+def test_disallowed_syntax_refused(value, construct):
+    with pytest.raises(ValidationError, match=construct):
+        simple_machine(value=value)
+
+
+def test_unknown_term_refused():
+    with pytest.raises(ValidationError, match="discount"):
+        simple_machine(value="(base + seat_price * seats) * (1 - discount) / rate")
+
+
+def test_unused_term_refused():
+    with pytest.raises(ValidationError, match="rate"):
+        simple_machine(value="base + seat_price * seats")
+
+
+def test_lines_block():
+    lines = saas_machine().lines
+    assert (lines.added.name, lines.stopped.name) == ("line_added", "line_stopped")
+    assert lines.added.role is Role.ENDOGENOUS
+    assert LineChange(name="x").role is Role.ENDOGENOUS
+
+
+def test_no_lines_block():
+    assert simple_machine().lines is None
+
+
+def test_plain_string_attribute():
+    attribute = simple_machine(attributes=["payment_period"]).attributes[0]
+    assert attribute == Attribute(name="payment_period", role=Role.UNSPECIFIED, level=Level.ACCOUNT)
+
+
+def test_attribute_level_defaults_to_line_with_lines():
+    machine = saas_machine(attributes=[*saas_machine().attributes, "seat_band"])
+    by_name = {a.name: a for a in machine.attributes}
+    assert by_name["seat_band"].level is Level.LINE
+    assert by_name["region"].level is Level.ACCOUNT
+    assert by_name["tier"].role is Role.ENDOGENOUS
+
+
+def test_lookup_declared():
+    machine = saas_machine()
+    seat_price = next(t for t in machine.value_terms if t.name == "seat_price")
+    assert seat_price.lookup == Lookup(table="price", column="seat_price")
+    price = next(t for t in machine.tables if t.name == "price")
+    assert price.keys == ["product", "tier", "price_version"]
+    assert not price.dated
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"lookup": Lookup(table="prices", column="seat_price")}, "prices"),
+        ({"lookup": Lookup(table="price", column="unit_price")}, "unit_price"),
+    ],
+)
+def test_bad_lookup_refused(change, message):
+    terms = [t.model_copy(update=change) if t.name == "seat_price" else t for t in saas_machine().value_terms]
+    with pytest.raises(ValidationError, match=message):
+        saas_machine(value_terms=terms)
+
+
+def test_undeclared_lookup_key_refused():
+    tables = [
+        LookupTable(name="price", keys=["product", "plan"], columns=["base_fee", "seat_price"]),
+        *[t for t in saas_machine().tables if t.name != "price"],
+    ]
+    with pytest.raises(ValidationError, match="plan"):
+        saas_machine(tables=tables)
+
+
+def test_default_rate_basis():
+    assert Transition(name="t", source="a", target="b").rate_basis is RateBasis.PERIOD_STOCK
+    by_name = {t.name: t for t in saas_machine().transitions}
+    assert by_name["conversion"].rate_basis is RateBasis.ENTRY_COHORT
+
+
+@pytest.mark.parametrize("grain", ["month", "quarter", "year"])
+def test_supported_grain(grain):
+    assert simple_machine(grain=grain).grain is Grain(grain)
+
+
+def test_unsupported_grain_refused():
+    with pytest.raises(ValidationError):
+        simple_machine(grain="week")
+
+
+def test_term_and_transition_clash_refused():
+    terms = [*simple_machine().value_terms[:3], Term(name="cancel")]
+    with pytest.raises(ValidationError, match="cancel"):
+        simple_machine(value_terms=terms, value="(base + seat_price * seats) / cancel")
+
+
+@pytest.mark.parametrize("name", ["residual", "net_change", "endogenous", "churn"])
+def test_reserved_cause_name_refused(name):
+    transitions = [*simple_machine().transitions, Transition(name=name, source="churned", target="trial")]
+    with pytest.raises(ValidationError, match=name):
+        simple_machine(transitions=transitions)
+
+
+def test_attribute_clash_with_line_change_refused():
+    with pytest.raises(ValidationError, match="line_added"):
+        saas_machine(attributes=[*saas_machine().attributes, Attribute(name="line_added")])
+
+
+def test_line_change_clash_with_table_refused():
+    lines = Lines(added=LineChange(name="fx"), stopped=LineChange(name="line_stopped"))
+    with pytest.raises(ValidationError, match="fx"):
+        saas_machine(lines=lines)
+
+
+def test_causes_in_order_with_roles():
+    causes = saas_machine().causes
+    assert [c.name for c in causes] == [
+        "trial_start",
+        "conversion",
+        "purchase",
+        "cancel",
+        "win_back",
+        "suspend",
+        "unsuspend",
+        "line_added",
+        "line_stopped",
+        "migration",
+        "seats",
+        "discount",
+        "custom_seat_price",
+        "currency",
+        "product",
+        "tier",
+        "price_version",
+        "fx",
+        "residual",
+    ]
+    roles = {c.name: c.role for c in causes}
+    assert roles["tier"] is Role.ENDOGENOUS
+    assert roles["price_version"] is Role.CONTROLLED
+    assert roles["fx"] is Role.EXOGENOUS
+    assert roles["residual"] is Role.UNSPECIFIED

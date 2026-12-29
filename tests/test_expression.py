@@ -1,0 +1,74 @@
+import pytest
+
+from metric_trees import Expression
+
+
+def parse(source: str, *terms: str) -> Expression:
+    return Expression.parse(source=source, terms=list(terms))
+
+
+def test_arithmetic_and_constants():
+    expr = parse("-a + b * 2 - c / 4", "a", "b", "c")
+    assert expr.evaluate(values={"a": 1, "b": 3, "c": 8}) == pytest.approx(3)
+
+
+def test_used_terms():
+    assert parse("(a + coalesce(b, c)) * d", "a", "b", "c", "d").terms == {"a", "b", "c", "d"}
+
+
+@pytest.mark.parametrize(
+    ("values", "expected"),
+    [({"a": None, "b": 7}, 7), ({"a": 3, "b": 7}, 3)],
+)
+def test_coalesce_takes_first_non_null(values, expected):
+    assert parse("coalesce(a, b)", "a", "b").evaluate(values=values) == expected
+
+
+def test_coalesce_takes_two_arguments():
+    with pytest.raises(ValueError, match="coalesce"):
+        parse("coalesce(a, b, c)", "a", "b", "c")
+
+
+def test_default_product():
+    expr = Expression.product(terms=["seats", "list_price", "fx"])
+    assert expr.terms == {"seats", "list_price", "fx"}
+    assert expr.evaluate(values={"seats": 2, "list_price": 10, "fx": 1.5}) == pytest.approx(30)
+
+
+@pytest.mark.parametrize(
+    ("source", "construct"),
+    [
+        ("a ** 2", "Pow"),
+        ("max(a, a)", "max"),
+        ("a.b", "Attribute"),
+        ("a if a else a", "IfExp"),
+        ("a < 1", "Compare"),
+        ("'a'", "string"),
+        ("a % 2", "Mod"),
+        ("[a]", "List"),
+    ],
+)
+def test_disallowed_constructs(source, construct):
+    with pytest.raises(ValueError, match=construct):
+        parse(source, "a")
+
+
+def test_unknown_term():
+    with pytest.raises(ValueError, match="b"):
+        parse("a * b", "a")
+
+
+def test_unused_term():
+    with pytest.raises(ValueError, match="c"):
+        parse("a * b", "a", "b", "c")
+
+
+def test_syntax_error():
+    with pytest.raises(ValueError):
+        parse("a *", "a")
+
+
+@pytest.mark.parametrize("values", [{"a": 1, "b": 0}, {"a": 1e308, "b": 1e-308}])
+def test_non_finite_value(values):
+    with pytest.raises(ValueError, match="non-finite"):
+        parse("a / b", "a", "b").evaluate(values=values)

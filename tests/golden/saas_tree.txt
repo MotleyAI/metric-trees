@@ -1,0 +1,35 @@
+Movements (account_net), 2026-06 against the previous period
+metric           actual  baseline  contribution  scenario  flags
+net_change       137.00    -54.00       +191.00  PP
+├─ new             0.00      0.00         +0.00  PP
+├─ expansion       0.00      0.00         +0.00  PP
+├─ contraction   -36.00    -26.00        -10.00  PP
+├─ churn           0.00    -28.00        +28.00  PP
+└─ reactivation  173.00      0.00       +173.00  PP
+
+Drivers, 2026-06, default baselines
+metric                   actual  baseline  contribution  scenario  flags
+net_change               137.00         —             —  —         16 leaves without baseline
+├─ exogenous               0.00    -26.00        +26.00  PP
+│  └─ fx                   0.00    -26.00        +26.00  PP
+├─ controlled              0.00         —             —  PL        3 leaves without baseline
+│  ├─ discount             0.00         —             —  PL        no provider: PL
+│  ├─ custom_seat_price    0.00         —             —  PL        no provider: PL
+│  └─ price_version        0.00         —             —  PL        no provider: PL
+├─ endogenous            137.00         —             —  MD        13 leaves without baseline
+│  ├─ trial_start          0.00         —             —  MD        no provider: MD
+│  ├─ conversion           0.00         —             —  MD        no provider: MD
+│  ├─ purchase             0.00         —             —  MD        no provider: MD
+│  ├─ cancel               0.00         —             —  MD        no provider: MD
+│  ├─ win_back            28.00         —             —  MD        no provider: MD
+│  ├─ suspend              0.00         —             —  MD        no provider: MD
+│  ├─ unsuspend          145.00         —             —  MD        no provider: MD
+│  ├─ line_added           0.00         —             —  MD        no provider: MD
+│  ├─ line_stopped         0.00         —             —  MD        no provider: MD
+│  ├─ migration            0.00         —             —  MD        no provider: MD
+│  ├─ seats              -36.00         —             —  MD        no provider: MD
+│  ├─ product              0.00         —             —  MD        no provider: MD
+│  └─ tier                 0.00         —             —  MD        no provider: MD
+└─ unspecified             0.00      0.00         +0.00  PP
+   ├─ currency             0.00      0.00         +0.00  PP
+   └─ residual             0.00      0.00         +0.00  PP

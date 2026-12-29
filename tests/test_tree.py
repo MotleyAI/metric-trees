@@ -103,7 +103,6 @@ def test_actual_as_baseline_refused():
     [
         (Operator.RATIO, ["a", "b", "c"], "exactly two"),
         (Operator.DIFFERENCE, ["a"], "exactly two"),
-        (Operator.SUM, ["a"], "at least two"),
         (Operator.PRODUCT, [], "at least two"),
         (Operator.SUM, ["a", "a"], "Duplicate operand"),
     ],
@@ -111,6 +110,10 @@ def test_actual_as_baseline_refused():
 def test_bad_operands_refused(operator, operands, message):
     with pytest.raises(ValidationError, match=message):
         Decomposition(operator=operator, operands=operands)
+
+
+def test_one_operand_sum_allowed():
+    assert Decomposition(operator=Operator.SUM, operands=["fx"]).operands == ["fx"]
 
 
 def test_ratio_and_difference_take_two():

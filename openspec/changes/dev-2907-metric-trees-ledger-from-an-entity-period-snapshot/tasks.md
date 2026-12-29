@@ -1,20 +1,20 @@
 ## 1. Fixture and test scaffolding (pr-tests)
 
-- [ ] 1.1 Write the generic SaaS fixture in `examples/saas/`: machine, CSVs for account intervals, line intervals, the price and FX tables, and a hand-computed `truth.csv`. It must cover every hard case in design.md and plan section 9 (sequenced same-day changes, an unordered step, tier versus price version, same-day FX plus seats, a backdated FX rate, suspensions inside and across a month, a migration with unequal legs, a reappearing line, a booked-value residual, a direct purchase, a scheduled decrease). Verify: the truth's per-account-month sums equal closing − opening by hand.
-- [ ] 1.2 Align the existing machine fixtures in `tests/test_models.py` with the required `initial` state. This needs the user's approval first, naming the file and the change.
-- [ ] 1.3 Add `duckdb` to the dev dependency group and the `duckdb` optional extra in `pyproject.toml`. Verify: `uv sync` succeeds and `import duckdb` works in tests.
+- [x] 1.1 Write the generic SaaS fixture in `examples/saas/`: machine, CSVs for account intervals, line intervals, the price and FX tables, and a hand-computed `truth.csv`. It must cover every hard case in design.md and plan section 9 (sequenced same-day changes, an unordered step, tier versus price version, same-day FX plus seats, a backdated FX rate, suspensions inside and across a month, a migration with unequal legs, a reappearing line, a booked-value residual, a direct purchase, a scheduled decrease). Verify: the truth's per-account-month sums equal closing − opening by hand.
+- [x] 1.2 Align the existing machine fixtures in `tests/test_models.py` with the required `initial` state. This needs the user's approval first, naming the file and the change.
+- [x] 1.3 Add `duckdb` to the dev dependency group and the `duckdb` optional extra in `pyproject.toml`. Verify: `uv sync` succeeds and `import duckdb` works in tests.
 
 ## 2. Failing tests per capability (pr-tests)
 
-- [ ] 2.1 `tests/test_state_machine.py`: every scenario in `specs/state-machine`. Verify: the tests collect and fail for missing behaviour only.
-- [ ] 2.2 `tests/test_expression.py`: the whitelist, `coalesce`, default product, unknown and unused terms, non-finite values.
-- [ ] 2.3 `tests/test_events.py`: every scenario in `specs/event-log`, including the as-of filter before validation, latest-recorded-wins, snapshot conversion, the CSV and DuckDB loaders.
-- [ ] 2.4 `tests/test_ledger.py`: every scenario in `specs/ledger`, plus roll-forward closure on the fixture at month, quarter and year grain, and boundary-day tests.
-- [ ] 2.5 `tests/test_movements.py` and `tests/test_trees.py`: every scenario in `specs/metric-tree-generation`, including each rule summing to closing − opening, and segments summing to nodes.
-- [ ] 2.6 `tests/test_baselines.py`: every scenario in `specs/baselines`.
-- [ ] 2.7 `tests/test_display.py`: golden-text tests for `specs/tree-display`.
-- [ ] 2.8 `tests/test_compare.py`: every scenario in `specs/ledger-comparison`, including the fixture ledger matching `truth.csv` in atomic mode.
-- [ ] 2.9 `tests/test_example.py`: running `examples/saas_tree.py` succeeds and prints the golden output.
+- [x] 2.1 `tests/test_state_machine.py`: every scenario in `specs/state-machine`. Verify: the tests collect and fail for missing behaviour only.
+- [x] 2.2 `tests/test_expression.py`: the whitelist, `coalesce`, default product, unknown and unused terms, non-finite values.
+- [x] 2.3 `tests/test_events.py`: every scenario in `specs/event-log`, including the as-of filter before validation, latest-recorded-wins, snapshot conversion, the CSV and DuckDB loaders.
+- [x] 2.4 `tests/test_ledger.py`: every scenario in `specs/ledger`, plus roll-forward closure on the fixture at month, quarter and year grain, and boundary-day tests.
+- [x] 2.5 `tests/test_movements.py` and `tests/test_trees.py`: every scenario in `specs/metric-tree-generation`, including each rule summing to closing − opening, and segments summing to nodes.
+- [x] 2.6 `tests/test_baselines.py`: every scenario in `specs/baselines`.
+- [x] 2.7 `tests/test_display.py`: golden-text tests for `specs/tree-display`.
+- [x] 2.8 `tests/test_compare.py`: every scenario in `specs/ledger-comparison`, including the fixture ledger matching `truth.csv` in atomic mode.
+- [x] 2.9 `tests/test_example.py`: running `examples/saas_tree.py` succeeds and prints the golden output.
 
 ## 3. Models and expression (pr-implement)
 

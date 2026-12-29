@@ -1,0 +1,4 @@
+metric            actual  baseline   contribution  scenario  flags
+net_change  1,234,567.50         —              —  —         1 leaf without baseline
+├─ seats    1,234,000.00  1,000.00  +1,233,000.00  PP
+└─ churn          567.50         —              —  MD        no provider: MD

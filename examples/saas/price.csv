@@ -1,0 +1,7 @@
+product,tier,price_version,base_fee,seat_price
+core,basic,v1,20,10
+core,pro,v1,40,15
+core,basic,v2,25,12
+core,pro,v2,50,18
+addon,basic,v1,10,5
+suite,pro,v1,30,10

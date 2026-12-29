@@ -44,11 +44,15 @@ The movements tree SHALL have a root `net_change` that is the sum of `new`, `exp
 - **THEN** it is a valid metric tree with `net_change` decomposed by sum into the five movements
 
 ### Requirement: Drivers tree
-The drivers tree SHALL have a root `net_change` that is the sum of one node per role. Each role node SHALL be the sum of the causes with that role: transitions, line changes, non-lookup terms, key attributes, dated tables, and `residual` (role unspecified). The causes SHALL be the leaves, each carrying its cause's role.
+The drivers tree SHALL have a root `net_change` that is the sum of one node per role. Each role node SHALL be the sum of the causes with that role: transitions, line changes, non-lookup terms, key attributes, dated tables, and `residual` (role unspecified). The causes SHALL be the leaves, each carrying its cause's role. Roles with no causes SHALL be left out. A role with one cause SHALL keep its role node.
 
 #### Scenario: Shape
 - **WHEN** a drivers tree is generated for the fixture machine
 - **THEN** `seats` sits under `endogenous`, `price_version` under `controlled`, the FX table under `exogenous`, and `residual` under `unspecified`
+
+#### Scenario: One-cause role
+- **WHEN** a drivers tree is generated for the fixture machine, whose only exogenous cause is the FX table
+- **THEN** `exogenous` is a sum with the single operand `fx`
 
 ### Requirement: Per-attribute cut
 A tree MAY be cut by one attribute. A period entry SHALL fall in the segment of its attribute value at period start; an account or line first appearing during the period, including one that starts and stops within it, SHALL use its first value in the period. A null value SHALL fall in the segment `(none)`. Segment totals MUST equal the uncut node.

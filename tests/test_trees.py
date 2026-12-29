@@ -1,0 +1,222 @@
+from datetime import date
+
+import pytest
+from builders import (
+    APR,
+    FEB,
+    JAN,
+    JUN,
+    MAR,
+    MAY,
+    acct,
+    saas_account,
+    saas_ledger,
+    saas_line,
+    simple_line,
+    simple_machine,
+    small_saas_log,
+)
+
+from metric_trees import (
+    EventLog,
+    GeneratedTree,
+    MovementRule,
+    Operator,
+    Partition,
+    Role,
+    compute_ledger,
+    drivers_tree,
+    movements_tree,
+)
+
+LEDGER = saas_ledger()
+MOVEMENTS = ["new", "expansion", "contraction", "churn", "reactivation"]
+
+
+def by_name(generated: GeneratedTree) -> dict:
+    return {m.name: m for m in generated.tree.metrics}
+
+
+def operands(generated: GeneratedTree, name: str) -> list[str]:
+    (decomposition,) = by_name(generated)[name].decompositions
+    assert decomposition.operator is Operator.SUM
+    return decomposition.operands
+
+
+def assert_children_sum(generated: GeneratedTree):
+    segments = {a.segment for a in generated.actuals.values}
+    for metric in generated.tree.metrics:
+        for d in metric.decompositions:
+            for period in generated.actuals.periods:
+                for segment in segments:
+                    parent = generated.actuals.get(metric=metric.name, period=period, segment=segment)
+                    children = [generated.actuals.get(metric=o, period=period, segment=segment) for o in d.operands]
+                    assert parent == pytest.approx(sum(children))
+
+
+def assert_segments_sum(generated: GeneratedTree):
+    segments = {a.segment for a in generated.actuals.values} - {None}
+    assert segments
+    for metric in generated.tree.metrics:
+        for period in generated.actuals.periods:
+            whole = generated.actuals.get(metric=metric.name, period=period)
+            parts = [generated.actuals.get(metric=metric.name, period=period, segment=s) for s in segments]
+            assert whole == pytest.approx(sum(parts))
+
+
+def test_movements_tree_shape():
+    generated = movements_tree(ledger=LEDGER)
+    assert operands(generated, "net_change") == MOVEMENTS
+    assert {m.name for m in generated.tree.metrics} == {"net_change", *MOVEMENTS}
+    assert all(not by_name(generated)[m].decompositions for m in MOVEMENTS)
+
+
+def test_movements_actuals():
+    actuals = movements_tree(ledger=LEDGER).actuals
+    june = {m: actuals.get(metric=m, period=JUN) for m in ["net_change", *MOVEMENTS]}
+    assert june == {"net_change": 137, "new": 0, "expansion": 0, "contraction": -36, "churn": 0, "reactivation": 173}
+    april = {m: actuals.get(metric=m, period=APR) for m in MOVEMENTS}
+    assert april == pytest.approx({"new": 0, "expansion": 54, "contraction": -2.5, "churn": -145, "reactivation": 0})
+
+
+def test_movements_actuals_follow_the_rule():
+    actuals = movements_tree(ledger=LEDGER, rule=MovementRule.EVENT).actuals
+    assert actuals.get(metric="churn", period=MAY) == -108
+    assert actuals.get(metric="reactivation", period=MAY) == 80
+
+
+def test_drivers_tree_shape():
+    generated = drivers_tree(ledger=LEDGER)
+    assert operands(generated, "net_change") == ["exogenous", "controlled", "endogenous", "unspecified"]
+    assert operands(generated, "controlled") == ["discount", "custom_seat_price", "price_version"]
+    assert operands(generated, "endogenous") == [
+        "trial_start",
+        "conversion",
+        "purchase",
+        "cancel",
+        "win_back",
+        "suspend",
+        "unsuspend",
+        "line_added",
+        "line_stopped",
+        "migration",
+        "seats",
+        "product",
+        "tier",
+    ]
+    assert operands(generated, "unspecified") == ["currency", "residual"]
+    metrics = by_name(generated)
+    assert metrics["seats"].role is Role.ENDOGENOUS
+    assert metrics["price_version"].role is Role.CONTROLLED
+    assert metrics["fx"].role is Role.EXOGENOUS
+    assert metrics["residual"].role is Role.UNSPECIFIED
+
+
+def test_one_cause_role():
+    assert operands(drivers_tree(ledger=LEDGER), "exogenous") == ["fx"]
+
+
+def test_role_without_causes_left_out():
+    machine = simple_machine()
+    terms = [t.model_copy(update={"role": Role.CONTROLLED}) if t.name == "rate" else t for t in machine.value_terms]
+    log = EventLog(
+        machine=simple_machine(value_terms=terms),
+        accounts=[acct(start=JAN, state="active")],
+        lines=[simple_line(start=JAN)],
+    )
+    generated = drivers_tree(ledger=compute_ledger(log))
+    assert operands(generated, "net_change") == ["controlled", "endogenous", "unspecified"]
+    assert operands(generated, "controlled") == ["base", "seat_price", "rate"]
+
+
+def test_drivers_actuals():
+    actuals = drivers_tree(ledger=LEDGER).actuals
+    assert actuals.get(metric="unsuspend", period=JUN) == 145
+    assert actuals.get(metric="endogenous", period=JUN) == 137
+    assert actuals.get(metric="fx", period=MAR) == 20
+    assert actuals.get(metric="exogenous", period=MAY) == -26
+    assert actuals.get(metric="residual", period=FEB) == 7
+
+
+@pytest.mark.parametrize("rule", list(MovementRule))
+def test_movements_children_sum_to_parent(rule):
+    assert_children_sum(movements_tree(ledger=LEDGER, rule=rule))
+
+
+def test_drivers_children_sum_to_parent():
+    assert_children_sum(drivers_tree(ledger=LEDGER))
+
+
+def test_net_change_agrees_between_trees():
+    movements = movements_tree(ledger=LEDGER).actuals
+    drivers = drivers_tree(ledger=LEDGER).actuals
+    for period in LEDGER.periods:
+        assert movements.get(metric="net_change", period=period) == pytest.approx(
+            drivers.get(metric="net_change", period=period)
+        )
+
+
+def test_cause_absent_in_a_period():
+    assert drivers_tree(ledger=LEDGER).actuals.get(metric="seats", period=MAY) == 0
+
+
+def test_no_actuals_outside_the_data_range():
+    actuals = drivers_tree(ledger=LEDGER).actuals
+    assert actuals.periods == [JAN, FEB, MAR, APR, MAY, JUN]
+    assert actuals.get(metric="seats", period=date(2025, 12, 1)) is None
+    assert actuals.get(metric="net_change", period=date(2026, 7, 1)) is None
+
+
+def test_cut_adds_a_partition_to_every_node():
+    generated = movements_tree(ledger=LEDGER, cut="region")
+    assert all(m.partitions == [Partition(dimension="region")] for m in generated.tree.metrics)
+
+
+def test_null_attribute():
+    actuals = movements_tree(ledger=LEDGER, cut="region").actuals
+    assert actuals.get(metric="contraction", period=MAR, segment="(none)") == -10
+    assert actuals.get(metric="contraction", period=MAR, segment="emea") == 0
+    assert actuals.get(metric="expansion", period=MAR, segment="americas") == 50
+
+
+def test_tier_changes_mid_period():
+    actuals = drivers_tree(ledger=LEDGER, cut="tier").actuals
+    assert actuals.get(metric="tier", period=FEB, segment="basic") == 60
+    assert actuals.get(metric="tier", period=FEB, segment="pro") == 0
+    assert actuals.get(metric="seats", period=FEB, segment="basic") == 50
+
+
+def test_line_starting_in_period_uses_first_value():
+    actuals = drivers_tree(ledger=LEDGER, cut="tier").actuals
+    assert actuals.get(metric="migration", period=MAR, segment="basic") == -70
+    assert actuals.get(metric="migration", period=MAR, segment="pro") == 60
+
+
+def test_line_starting_and_stopping_in_period():
+    lines = [
+        saas_line(line="l1", start=JAN),
+        saas_line(line="l2", start=date(2026, 1, 5), end=date(2026, 1, 20), tier="pro"),
+    ]
+    ledger = compute_ledger(small_saas_log(accounts=[saas_account(start=JAN, state="active")], lines=lines))
+    actuals = drivers_tree(ledger=ledger, cut="tier").actuals
+    assert actuals.get(metric="line_added", period=JAN, segment="pro") == 55
+    assert actuals.get(metric="line_stopped", period=JAN, segment="pro") == -55
+    assert actuals.get(metric="purchase", period=JAN, segment="basic") == 30
+
+
+@pytest.mark.parametrize("cut", ["region", "tier"])
+def test_segments_sum(cut):
+    assert_segments_sum(drivers_tree(ledger=LEDGER, cut=cut))
+    for rule in MovementRule:
+        assert_segments_sum(movements_tree(ledger=LEDGER, rule=rule, cut=cut))
+
+
+@pytest.mark.parametrize("cut", ["region", "tier"])
+def test_cut_children_sum_to_parent(cut):
+    assert_children_sum(drivers_tree(ledger=LEDGER, cut=cut))
+    assert_children_sum(movements_tree(ledger=LEDGER, cut=cut))
+
+
+def test_unknown_cut_refused():
+    with pytest.raises(ValueError, match="colour"):
+        drivers_tree(ledger=LEDGER, cut="colour")

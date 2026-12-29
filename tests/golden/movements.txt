@@ -1,0 +1,7 @@
+metric           actual  baseline  contribution  scenario  flags
+net_change       137.00    -54.00       +191.00  PP
+├─ new             0.00      0.00         +0.00  PP
+├─ expansion       0.00      0.00         +0.00  PP
+├─ contraction   -36.00    -26.00        -10.00  PP
+├─ churn           0.00    -28.00        +28.00  PP
+└─ reactivation  173.00      0.00       +173.00  PP
