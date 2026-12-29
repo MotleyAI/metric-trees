@@ -1,0 +1,169 @@
+# Design: metric trees from a state machine
+
+Working notes that seed this repo. Examples use a generic B2B SaaS subscription business.
+
+## 1. What a metric tree is
+
+A metric tree explains a change in a whole by its parts. That needs a baseline for every node, which makes it a
+causal model:
+
+- **Identity edges are accounting.** `revenue = orders × AOV` holds by definition. The causal claim hides in the
+  attribution: "conversion cost us €100k" assumes conversion could have moved with everything else held fixed.
+- **Influence edges are where that assumption fails.** A price change moves churn, so price has a direct effect
+  through the identity and an induced effect through the influence edge.
+
+The full object is a structural causal model: identities are the deterministic equations, influences the uncertain
+ones.
+
+## 2. Node roles
+
+Each node gets a role, which decides what kind of baseline it has:
+
+| Role | Example | Baseline |
+|---|---|---|
+| Exogenous | Exchange rate | Last period |
+| Controlled | List price, discounts | The plan |
+| Endogenous | Churn, seat changes | A model: previous period, wider group, causal estimate |
+| Unspecified (default) | Anything not yet labelled | Naive; still gets a contribution, flagged when large |
+
+"Constant" is not a role: in backward explanation every node has an actual and a previous value. Not splitting a
+node at all is a choice of tree depth, not a label.
+
+Mixed baselines still add up, but against a hybrid scenario (FX at last period, price at plan, churn at last year).
+The clean form is a two-stage bridge: last year → plan, then plan → actual.
+
+## 3. The tree is generated from a state machine
+
+For a subscription business the revenue tree is the aggregate view of a per-customer state machine plus a value
+formula.
+
+- **Entity:** the accounting grain, e.g. the account or workspace that revenue is attached to.
+- **States:** e.g. lead → trial → active → churned, with reactivation back to active. "Never a customer" and
+  "churned" must be distinct states, or new business and reactivation cannot be told apart.
+- **Value formula:** inside a valued state, e.g. `value = seats × price[product, tier] × (1 − discount) × FX`;
+  zero in every other state. It must reproduce the booked figure, or the booked per-cause amounts are used instead
+  and the formula supplies only the term names and roles.
+- **Roles:** on every term and transition (section 2).
+- **Attributes as of period start:** used for group cuts. Contract terms (payment period, currency, legacy pricing)
+  are state properties outside the formula that gate which levers reach a customer. Attributes derived from the
+  machine's own history (tenure, value tier, months since last price change) need no declaration.
+
+| Tree element | State-machine reading |
+|---|---|
+| Revenue | Sum over entities in a valued state of their value |
+| New business, churn, reactivation | Transitions |
+| Expansion, contraction | Value changes while staying in a valued state |
+| Trials × conversion × AOV | A chain of transitions, then the value at entry |
+| Rate on starting revenue | Flow ÷ stock in the source state at period start |
+| Driver breakdown (price, seats, discount, FX) | Changes in the formula's terms |
+| Σ changes = end − start | Holds by construction |
+
+Nodes with no entity behind them (costs, headcount, marketing spend) stay plain identity trees. Global effects such
+as seasonality are covariates or baseline choices, not states.
+
+## 4. The general algorithm
+
+1. **Write the change per entity:** change = value at period end − value at period start.
+2. **Attribute each entity's change to a cause.**
+   - If the state changed, the whole change goes to that transition.
+   - If the entity stayed in a valued state, split the change over the formula's terms.
+3. **The result is a ledger:** one row per entity × period × cause, with a signed amount (`LedgerEntry`).
+4. **A metric tree is a grouping order over that ledger.**
+   - Transition, then sign: the movements tree (new business, expansion, contraction, churn, reactivation).
+   - Role of the cause, then cause: the drivers tree.
+   - An entity attribute at period start: the per-segment cut.
+5. **Each transition node splits further** as stock in the source state × transition rate × average value.
+
+Conventions the machine does not settle:
+
+- **Expansion versus contraction:** classify an entity-period by net sign, or gross up and down per term. Output both.
+- **What a rate is measured against:** a trial cohort converts in later periods, so conversion is per start cohort.
+- **Several changes in one period:** use the logged order of events, or an order-free rule such as Shapley, applied
+  per entity and then summed.
+
+What it cannot infer:
+
+- Logged causes with no formula term; they show up only as a residual.
+- Baseline values (the role says which kind applies, the values come from elsewhere).
+- The sizes of influence edges. The machine can list the candidates (every controlled or exogenous term against every
+  endogenous transition or term); estimating them is separate work.
+
+## 5. Decomposing customer-driven items
+
+Each customer-driven item is population × rate × value. As arithmetic this always holds; as something to put a
+baseline on it needs care:
+
+- **Population is known:** the machine's state at period start. The work is defining who could act this period
+  (e.g. only accounts with more than one seat can cut seats; annual payers churn only at renewal).
+- **Rate is the customer behaviour,** where the modelled baseline goes.
+- **Value contains the levers.** The € value of a seat added is seats × net price, so split it into the customer's
+  quantity (behavioural baseline) and the net price (plan baseline). Otherwise a price increase is credited to
+  customers expanding more.
+- **Churn value depends on the base:** average value of those at risk × relative size of churners. Only the second
+  factor is a behaviour.
+
+Stylized formulas (customer behaviours in *italics*; net price = price × (1 − discount) × FX):
+
+| Item | Value moved in the period |
+|---|---|
+| Trial starts | *trial starts* (a count; moves no value) |
+| New business | trials started × *share of cohort converting* × *seats on entry* × net price[*product, tier chosen*] |
+| Churn | − at risk × *churn rate* × average value of those at risk × *relative size of churners* |
+| Reactivation | recently churned × *return rate* × *seats on re-entry* × net price[*product, tier chosen*] |
+| Seat increase | active × *share adding seats* × *seats added* × net price per seat |
+| Seat decrease | − active with > 1 seat × *share cutting seats* × *seats cut* × net price per seat |
+| Tier up / down | ± eligible × *share changing tier* × their seats × net price gap[*tier chosen*] |
+| Products added / stopped | ± eligible × *share adding / stopping* × their seats × net price[*product*] |
+
+Multiplying averages is exact only per entity; in aggregate each product hides a mix term.
+
+## 6. Baselines
+
+**One ladder.** A baseline is the rate expected from these entities given what is known about them, estimated on a
+reference period:
+
+| Level | Adds | In words |
+|---|---|---|
+| 0 | Reference-period rate, plus month-of-year | "vs last year" |
+| 1 | Per-dimension effects | "…for customers like these" |
+| 2 | Timing and exposure: tenure, renewal due, months since a price change | "…at the same point in their contract" |
+| 3 | Signals: usage, health score | "…given how they used the product" |
+
+**As a hierarchical Bayesian model.** On the log scale, rate = overall × Π dimension multipliers:
+
+- Each multiplier is estimated from all entities at that level of that one dimension, so adding dimensions does not
+  thin the data.
+- Each dimension has its own spread parameter learned from the data; a dimension that does not matter shrinks to 1.
+  Shrinkage of small groups is a result, not a rule.
+- The baseline for any group is the model's rate averaged over the entities actually in it (multilevel regression and
+  post-stratification).
+- Interactions get a tighter prior and are added only for the dimensions with the largest spreads.
+- Allow overdispersion, or large accounts and batch events make the intervals far too narrow. Check calibration on
+  past periods.
+- Quantities (seats added, sizes) use the same structure with a count or log-scale likelihood.
+
+**Seasonality** needs at least two years of history, and is weak with two; prefer a smooth annual wave over twelve
+month effects until the backtest says otherwise. Recurring lever events (annual price increases) get absorbed by a
+month effect; separate them by entity-level exposure.
+
+**The intervals** rank findings by what is likely real, say when to act versus wait another period, and put a range
+on a lever's net effect.
+
+## 7. Focusing the modelling
+
+1. For each customer behaviour, compute its € leverage: the product of the other factors.
+2. With the level 0 baseline, measure its € swing over the last two years.
+3. Rank by swing and keep behaviours until about 80% is covered; expect three or four.
+4. Climb the ladder for those one level at a time, keeping a level only if an out-of-time backtest improves
+   materially.
+5. Everything else stays at level 0, labelled as a simple baseline.
+6. If a swing is mostly one or two large accounts, name them instead of modelling.
+7. A behaviour also earns more modelling when a decision depends on it and its interval is still too wide.
+8. Rerun the ranking each quarter.
+
+## Open design questions
+
+- Whether a storage standard (e.g. in Ossie) should store the machine with trees as views, or the tree with the
+  machine as a generator pattern. Trees with no entity behind them need the tree format either way.
+- How the ledger is computed: in the semantic layer (a derived "transition" dimension comparing state at period start
+  and end) or in this package from an entity × period snapshot.
