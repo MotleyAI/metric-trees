@@ -1,3 +1,5 @@
+from datetime import date
+
 import pytest
 from builders import saas_machine, simple_machine
 from pydantic import ValidationError
@@ -41,6 +43,8 @@ def test_missing_initial_state_refused():
 def test_fixture_machine_is_valid():
     machine = saas_machine()
     assert machine.grain is Grain.MONTH
+    assert machine.lines is not None
+    assert machine.lines.migration is not None
     assert machine.lines.migration.name == "migration"
 
 
@@ -86,6 +90,7 @@ def test_unused_term_refused():
 
 def test_lines_block():
     lines = saas_machine().lines
+    assert lines is not None
     assert (lines.added.name, lines.stopped.name) == ("line_added", "line_stopped")
     assert lines.added.role is Role.ENDOGENOUS
     assert LineChange(name="x").role is Role.ENDOGENOUS
@@ -169,8 +174,9 @@ def test_reserved_cause_name_refused(name):
 
 
 def test_attribute_clash_with_line_change_refused():
+    attributes = [*saas_machine().attributes, Attribute(name="line_added")]
     with pytest.raises(ValidationError, match="line_added"):
-        saas_machine(attributes=[*saas_machine().attributes, Attribute(name="line_added")])
+        saas_machine(attributes=attributes)
 
 
 def test_line_change_clash_with_table_refused():
@@ -207,3 +213,17 @@ def test_causes_in_order_with_roles():
     assert roles["price_version"] is Role.CONTROLLED
     assert roles["fx"] is Role.EXOGENOUS
     assert roles["residual"] is Role.UNSPECIFIED
+
+
+@pytest.mark.parametrize(
+    ("grain", "day", "start", "next_start"),
+    [
+        (Grain.MONTH, date(2026, 12, 31), date(2026, 12, 1), date(2027, 1, 1)),
+        (Grain.QUARTER, date(2026, 5, 20), date(2026, 4, 1), date(2026, 7, 1)),
+        (Grain.YEAR, date(2026, 5, 20), date(2026, 1, 1), date(2027, 1, 1)),
+    ],
+)
+def test_grain_periods(grain, day, start, next_start):
+    assert grain.start(day) == start
+    assert grain.shift(start, 1) == next_start
+    assert grain.shift(next_start, -1) == start

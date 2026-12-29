@@ -100,8 +100,9 @@ def test_conversion_with_two_lines():
 
 def test_undeclared_pair_refused():
     accounts = [acct(start=JAN, end=FEB, state="trial"), acct(start=FEB, state="churned")]
+    lines = [simple_line(start=JAN)]
     with pytest.raises(ValueError, match=r"(?s)a1.*2026-02-01.*trial.*churned"):
-        simple_ledger(accounts=accounts, lines=[simple_line(start=JAN)])
+        simple_ledger(accounts=accounts, lines=lines)
 
 
 def test_value_less_transition():
@@ -376,11 +377,12 @@ def test_no_cohorts_for_period_stock_transitions():
 
 
 def test_non_finite_value_names_account_line_and_date():
+    accounts, lines = [acct(start=JAN, state="active")], [simple_line(start=JAN, rate=0)]
     with pytest.raises(ValueError, match=r"(?s)a1.*main.*2026-01-01"):
-        simple_ledger(accounts=[acct(start=JAN, state="active")], lines=[simple_line(start=JAN, rate=0)])
+        simple_ledger(accounts=accounts, lines=lines)
 
 
 def test_no_lines_machine_refuses_line_change():
-    lines = [simple_line(start=JAN, end=MAR)]
+    accounts, lines = [acct(start=JAN, state="active")], [simple_line(start=JAN, end=MAR)]
     with pytest.raises(ValueError, match="main"):
-        simple_ledger(accounts=[acct(start=JAN, state="active")], lines=lines)
+        simple_ledger(accounts=accounts, lines=lines)

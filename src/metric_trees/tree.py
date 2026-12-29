@@ -59,7 +59,9 @@ class Decomposition(BaseModel):
         binary = self.operator in (Operator.RATIO, Operator.DIFFERENCE)
         if binary and len(self.operands) != 2:
             raise ValueError(f"A {self.operator.value} takes exactly two operands")
-        if len(self.operands) < 2:
+        if self.operator is Operator.SUM and not self.operands:
+            raise ValueError("A sum takes at least one operand")
+        if self.operator is not Operator.SUM and len(self.operands) < 2:
             raise ValueError(f"A {self.operator.value} takes at least two operands")
         return self
 

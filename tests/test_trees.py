@@ -20,6 +20,7 @@ from builders import (
 from metric_trees import (
     EventLog,
     GeneratedTree,
+    Metric,
     MovementRule,
     Operator,
     Partition,
@@ -33,7 +34,7 @@ LEDGER = saas_ledger()
 MOVEMENTS = ["new", "expansion", "contraction", "churn", "reactivation"]
 
 
-def by_name(generated: GeneratedTree) -> dict:
+def by_name(generated: GeneratedTree) -> dict[str, Metric]:
     return {m.name: m for m in generated.tree.metrics}
 
 
@@ -43,14 +44,21 @@ def operands(generated: GeneratedTree, name: str) -> list[str]:
     return decomposition.operands
 
 
+def value(generated: GeneratedTree, *, metric: str, period: date, segment: str | None = None) -> float:
+    """An actual inside the data range, which is never None."""
+    actual = generated.actuals.get(metric=metric, period=period, segment=segment)
+    assert actual is not None
+    return actual
+
+
 def assert_children_sum(generated: GeneratedTree):
     segments = {a.segment for a in generated.actuals.values}
     for metric in generated.tree.metrics:
         for d in metric.decompositions:
             for period in generated.actuals.periods:
                 for segment in segments:
-                    parent = generated.actuals.get(metric=metric.name, period=period, segment=segment)
-                    children = [generated.actuals.get(metric=o, period=period, segment=segment) for o in d.operands]
+                    parent = value(generated, metric=metric.name, period=period, segment=segment)
+                    children = [value(generated, metric=o, period=period, segment=segment) for o in d.operands]
                     assert parent == pytest.approx(sum(children))
 
 
@@ -59,8 +67,8 @@ def assert_segments_sum(generated: GeneratedTree):
     assert segments
     for metric in generated.tree.metrics:
         for period in generated.actuals.periods:
-            whole = generated.actuals.get(metric=metric.name, period=period)
-            parts = [generated.actuals.get(metric=metric.name, period=period, segment=s) for s in segments]
+            whole = value(generated, metric=metric.name, period=period)
+            parts = [value(generated, metric=metric.name, period=period, segment=s) for s in segments]
             assert whole == pytest.approx(sum(parts))
 
 

@@ -25,7 +25,7 @@ def seat_ledger():
     return compute_ledger(log)
 
 
-def truth(*rows: tuple) -> list[TruthRow]:
+def truth(*rows: tuple[date, int, str, float]) -> list[TruthRow]:
     return [
         TruthRow(account="a1", line="main", date=d, seq=seq, cause=cause, amount=amount)
         for d, seq, cause, amount in rows
@@ -120,3 +120,13 @@ def test_tolerance():
     rows = truth(PURCHASE, (FEB, 1, "seats", 20.0001), (FEB, 2, "seats", -10))
     assert len(compare_ledger(ledger=seat_ledger(), truth=rows).mismatches) == 1
     assert compare_ledger(ledger=seat_ledger(), truth=rows, tolerance=0.01).mismatches == []
+
+
+def test_truth_without_line_compares_with_the_account_total():
+    rows = [
+        TruthRow(account="a1", date=JAN, cause="purchase", amount=200),
+        TruthRow(account="a1", date=FEB, seq=1, cause="seats", amount=20),
+        TruthRow(account="a1", date=FEB, seq=2, cause="seats", amount=-10),
+    ]
+    result = compare_ledger(ledger=seat_ledger(), truth=rows)
+    assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])

@@ -18,31 +18,31 @@
 
 ## 3. Models and expression (pr-implement)
 
-- [ ] 3.1 Extend `models.py`: `initial`, `value`, `Lines`/`LineChange`, `Attribute` (accepting strings), `LookupTable`/`Lookup`, `RateBasis`, `Grain`, the cause namespace, and the `LedgerEntry` fields plus `PeriodEntry`. Verify: tests 2.1 pass.
-- [ ] 3.2 Implement `expression.py` (an `ast` whitelist, evaluation, the used-term set). Verify: tests 2.2 pass.
+- [x] 3.1 Extend `models.py`: `initial`, `value`, `Lines`/`LineChange`, `Attribute` (accepting strings), `LookupTable`/`Lookup`, `RateBasis`, `Grain`, the cause namespace, and the `LedgerEntry` fields plus `PeriodEntry`. Verify: tests 2.1 pass.
+- [x] 3.2 Implement `expression.py` (an `ast` whitelist, evaluation, the used-term set). Verify: tests 2.2 pass.
 
 ## 4. Event log (pr-implement)
 
-- [ ] 4.1 Implement `events.py`: row models, the `as_of` filter before validation, dated lookup resolution (next visible row, latest recorded), interval consistency, snapshot conversion, the rows loader. Verify: tests 2.3 pass except DuckDB.
-- [ ] 4.2 Implement `duckdb_loader.py`. Verify: the DuckDB tests in 2.3 pass.
+- [x] 4.1 Implement `events.py`: row models, the `as_of` filter before validation, dated lookup resolution (next visible row, latest recorded), interval consistency, snapshot conversion, the rows loader. Verify: tests 2.3 pass except DuckDB.
+- [x] 4.2 Implement `duckdb_loader.py`. Verify: the DuckDB tests in 2.3 pass.
 
 ## 5. Ledger (pr-implement)
 
-- [ ] 5.1 Implement steps and ordering (table steps first in the day), state-change booking, refusal of undeclared pairs. Verify: the related tests in 2.4 pass.
-- [ ] 5.2 Implement in-state attribution: line added and stopped, migration groups, changed-input detection (terms, keys, tables), exact Shapley, the residual. Verify: the related tests in 2.4 pass.
-- [ ] 5.3 Implement periods, roll-forwards, period entries, scheduled changes and counts (stocks, cohorts). Verify: all of 2.4 passes.
+- [x] 5.1 Implement steps and ordering (table steps first in the day), state-change booking, refusal of undeclared pairs. Verify: the related tests in 2.4 pass.
+- [x] 5.2 Implement in-state attribution: line added and stopped, migration groups, changed-input detection (terms, keys, tables), exact Shapley, the residual. Verify: the related tests in 2.4 pass.
+- [x] 5.3 Implement periods, roll-forwards, period entries, scheduled changes and counts (stocks, cohorts). Verify: all of 2.4 passes.
 
 ## 6. Trees, baselines, display, comparison (pr-implement)
 
-- [ ] 6.1 Implement `movements.py` (the three rules). Verify: the movement tests in 2.5 pass.
-- [ ] 6.2 Implement `trees.py` (movements and drivers trees, cuts, actuals series). Verify: all of 2.5 passes.
-- [ ] 6.3 Implement `baselines.py` and `evaluate.py`. Verify: 2.6 passes.
-- [ ] 6.4 Implement `display.py`. Verify: 2.7 passes.
-- [ ] 6.5 Implement `compare.py`. Verify: 2.8 passes.
-- [ ] 6.6 Export the new public names from `metric_trees/__init__.py`. Verify: imports in all tests resolve from `metric_trees`.
+- [x] 6.1 Implement `movements.py` (the three rules). Verify: the movement tests in 2.5 pass.
+- [x] 6.2 Implement `trees.py` (movements and drivers trees, cuts, actuals series). Verify: all of 2.5 passes.
+- [x] 6.3 Implement `baselines.py` and `evaluate.py`. Verify: 2.6 passes.
+- [x] 6.4 Implement `display.py`. Verify: 2.7 passes.
+- [x] 6.5 Implement `compare.py`. Verify: 2.8 passes.
+- [x] 6.6 Export the new public names from `metric_trees/__init__.py`. Verify: imports in all tests resolve from `metric_trees`.
 
 ## 7. Example and docs (pr-implement)
 
-- [ ] 7.1 Write `examples/saas_tree.py`. Verify: 2.9 passes.
-- [ ] 7.2 Update `docs/design.md` (section 4 conventions as decisions; the ledger-computation open question answered), `docs/conventions.md` (what is ours; not yet represented) and `README.md` (status, example). Verify: the docs mention every convention in design.md's Decisions, with no customer names.
-- [ ] 7.3 Run `uv run pytest` and `uv run ruff check src tests examples`. Verify: both are clean.
+- [x] 7.1 Write `examples/saas_tree.py`. Verify: 2.9 passes.
+- [x] 7.2 Update `docs/design.md` (section 4 conventions as decisions; the ledger-computation open question answered), `docs/conventions.md` (what is ours; not yet represented) and `README.md` (status, example). Verify: the docs mention every convention in design.md's Decisions, with no customer names.
+- [x] 7.3 Run `uv run pytest` and `uv run ruff check src tests examples`. Verify: both are clean.

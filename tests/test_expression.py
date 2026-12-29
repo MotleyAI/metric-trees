@@ -70,5 +70,6 @@ def test_syntax_error():
 
 @pytest.mark.parametrize("values", [{"a": 1, "b": 0}, {"a": 1e308, "b": 1e-308}])
 def test_non_finite_value(values):
+    expr = parse("a / b", "a", "b")
     with pytest.raises(ValueError, match="non-finite"):
-        parse("a / b", "a", "b").evaluate(values=values)
+        expr.evaluate(values=values)

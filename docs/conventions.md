@@ -21,6 +21,8 @@ relied on, for example in a standards proposal.
 | Baseline codes `AC`, `PY`, `PL`, `BU`, `FC` | IBCS scenario notation | `PP` (previous period), `MD` (modelled) |
 | Movements `new`, `expansion`, `contraction`, `churn`, `reactivation` | Growth accounting; billing-analytics vendors | |
 | Opening + entries = closing | Accounting roll-forward (as in XBRL) | |
+| Validity intervals `[valid_from, valid_to)` and `recorded_at` | Type 2 slowly changing dimensions; bitemporal tables | `seq` for same-day order, `as_of` reads |
+| Splitting a change over several inputs | Shapley value | Applied per step, over the changed inputs only |
 | States, transitions, value terms | | The whole machine schema |
 
 ## The state machine
@@ -63,18 +65,27 @@ a gap makes a return a reactivation); here those are decided by how the states a
 **The roll-forward.** `RollForward` checks one entity-period: opening value plus its ledger entries equals closing
 value, within a tolerance. Opening and closing are point-in-time values, entries are changes over the period.
 
-**"Rate" means a proportion.** Throughout this repo a rate is flow ÷ stock in the source state at period start.
+**"Rate" means a proportion.** Throughout this repo a rate is flow ÷ stock in the source state at period start
+(`rate_basis: period_stock`), or flow ÷ the cohort that entered the source state in one period (`entry_cohort`).
 Actuaries and demographers call that a transition proportion or probability, and keep "rate" for events ÷ time at
 risk, and "intensity" for the continuous-time limit. Ours is neither of the last two.
 
 ### What is ours
 
-The machine itself (`StateMachine`, `State`, `Transition`, `Term`), roles on terms and transitions, the product-of-
-terms value formula, and the per-cause ledger (`LedgerEntry`).
+The machine itself (`StateMachine`, `State`, `Transition`, `Term`), roles on terms and transitions, and the
+per-cause ledger (`LedgerEntry`, `PeriodEntry`). In particular:
+
+- a required unvalued `initial` state, so an entity's first interval is a declared transition;
+- `value`, an arithmetic expression over the terms (`+ − × ÷`, constants, `coalesce`), defaulting to their product;
+- `lines`, with the line changes `added`, `stopped` and an optional same-day `migration`;
+- attributes with a role and a level (account or line), and lookup `tables` keyed by attributes;
+- the cause namespace: transitions, line changes, terms, key attributes, dated tables and `residual`;
+- the three movement rules (`event`, `term`, `account_net`).
 
 ```yaml
 entity: account
 grain: month
+initial: lead
 states:
   - {name: lead}
   - {name: trial}
@@ -89,8 +100,11 @@ value_terms:
   - {name: seats, role: endogenous}
   - {name: list_price, role: controlled}
   - {name: fx, role: exogenous}
+value: seats * list_price * fx
 attributes: [payment_period]
 ```
+
+The generic SaaS fixture in `examples/saas/machine.json` shows lines, lookups and a full value expression.
 
 ## The metric tree
 
@@ -137,7 +151,7 @@ influences the way the design does, and because its vocabulary is the one in pla
 - **`lag`** on an influence, in periods.
 
 A metric may carry several decompositions. They are alternatives (by movement, by driver), and a tree used for
-attribution picks one per node. So `revenue = orders × aov` and `aov = revenue ÷ orders` may sit in one document;
+attribution picks one per node; `evaluate` takes trees with one sum decomposition per node. So `revenue = orders × aov` and `aov = revenue ÷ orders` may sit in one document;
 only a metric appearing among its own operands is refused.
 
 ```yaml
@@ -172,8 +186,8 @@ metric_impacts:
 
 ## Not yet represented
 
-- Attribution method per node (plain differences, LMDI, Shapley, price-volume-mix) and how a product's cross term
-  is shared out.
+- Attribution method per tree node (plain differences, LMDI, Shapley, price-volume-mix) and how a product's cross
+  term is shared out. The ledger uses Shapley within a step; generated trees use sums only.
 - The comparison itself: which two scenarios and periods a bridge runs between.
 - Effect sizes and intervals on influence edges.
-- Generating a `MetricTree` from a `StateMachine`.
+- Splitting a transition node into stock × rate × average value.

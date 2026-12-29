@@ -10,6 +10,7 @@ from metric_trees import (
     EventLog,
     Ledger,
     LineInterval,
+    LookupRow,
     Movement,
     RateBasis,
     Role,
@@ -80,7 +81,7 @@ def simple_machine(**updates) -> StateMachine:
         "value": "(base + seat_price * seats) / rate",
         "attributes": ["region"],
     }
-    return StateMachine(**(fields | updates))
+    return StateMachine.model_validate(fields | updates)
 
 
 def acct(
@@ -102,7 +103,7 @@ def simple_line(
     seat_price: float = 10,
     **kw,
 ) -> LineInterval:
-    terms = {"base": base, "seat_price": seat_price, "seats": seats, "rate": rate}
+    terms: dict[str, float | None] = {"base": base, "seat_price": seat_price, "seats": seats, "rate": rate}
     return LineInterval(account=account, line=line, valid_from=start, valid_to=end, seq=seq, terms=terms, **kw)
 
 
@@ -143,7 +144,7 @@ def saas_account(*, account: str = "a1", start: date, state: str, end: date | No
     )
 
 
-def saas_tables() -> list:
+def saas_tables() -> list[LookupRow]:
     """The fixture's price and FX rows, typed."""
     return EventLog.from_rows(
         machine=saas_machine(),
@@ -153,7 +154,7 @@ def saas_tables() -> list:
     ).lookups
 
 
-def small_saas_log(*, accounts: list, lines: list, **machine_updates) -> EventLog:
+def small_saas_log(*, accounts: list[AccountInterval], lines: list[LineInterval], **machine_updates) -> EventLog:
     return EventLog(machine=saas_machine(**machine_updates), accounts=accounts, lines=lines, lookups=saas_tables())
 
 

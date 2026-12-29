@@ -77,7 +77,7 @@ def test_round_trip_keeps_from_and_to():
 
 
 def test_influence_defaults_and_field_names():
-    impact = Influence(source="a", target="b")
+    impact = Influence(source="a", target="b")  # pyright: ignore[reportCallIssue]  # populate_by_name accepts field names
     assert impact.direction is Direction.POSITIVE
     assert impact.confidence is Confidence.HYPOTHESIZED
     assert impact.lag == 0
@@ -122,23 +122,27 @@ def test_ratio_and_difference_take_two():
 
 
 def test_duplicate_group_refused():
+    groups = [Group(name="emea", values=["uk"]), Group(name="emea", values=["de"])]
     with pytest.raises(ValidationError, match="Duplicate group"):
-        Partition(dimension="region", groups=[Group(name="emea", values=["uk"]), Group(name="emea", values=["de"])])
+        Partition(dimension="region", groups=groups)
 
 
 def test_value_in_two_groups_refused():
+    groups = [Group(name="emea", values=["uk"]), Group(name="north", values=["uk"])]
     with pytest.raises(ValidationError, match="Duplicate grouped value"):
-        Partition(dimension="region", groups=[Group(name="emea", values=["uk"]), Group(name="north", values=["uk"])])
+        Partition(dimension="region", groups=groups)
 
 
 def test_dimension_partitioned_twice_refused():
+    partitions = [Partition(dimension="region"), Partition(dimension="region")]
     with pytest.raises(ValidationError, match="Duplicate partition dimension"):
-        Metric(name="revenue", partitions=[Partition(dimension="region"), Partition(dimension="region")])
+        Metric(name="revenue", partitions=partitions)
 
 
 def test_duplicate_metric_refused():
+    metrics = [Metric(name="a"), Metric(name="a")]
     with pytest.raises(ValidationError, match="Duplicate metric"):
-        MetricTree(metrics=[Metric(name="a"), Metric(name="a")])
+        MetricTree(metrics=metrics)
 
 
 def test_unknown_operand_refused():

@@ -183,6 +183,8 @@ def test_mixed_leaves_add_up():
     a, b, root = (evaluated.node(metric=n) for n in ["a", "b", "net_change"])
     assert (a.baseline, b.baseline) == (10, 5)
     assert root.baseline == 15
+    assert a.contribution is not None
+    assert b.contribution is not None
     assert root.contribution == a.contribution + b.contribution == 18
     assert root.scenario is None
 
@@ -280,8 +282,9 @@ def test_segment_roll_up():
 def test_baseline_on_a_parent_refused():
     metrics = tree().metrics
     metrics[0] = metrics[0].model_copy(update={"baseline": Scenario.PREVIOUS_YEAR})
+    parent_baseline = MetricTree(metrics=metrics)
     with pytest.raises(ValueError, match="net_change"):
-        evaluate(tree=MetricTree(metrics=metrics), actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+        evaluate(tree=parent_baseline, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
 
 
 def test_product_decomposition_refused():
@@ -296,3 +299,30 @@ def test_product_decomposition_refused():
     )
     with pytest.raises(ValueError, match="only sum decompositions"):
         evaluate(tree=product, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+
+
+def test_provider_base_has_no_baseline():
+    provider = BaselineProvider()
+    with pytest.raises(NotImplementedError):
+        provider.baseline(actuals=ACTUALS, metric="a", period=MAY)
+
+
+def test_two_decompositions_refused():
+    alternatives = MetricTree.model_validate(
+        {
+            "metrics": [
+                {
+                    "name": "net_change",
+                    "decompositions": [
+                        {"operator": "sum", "operands": ["a", "b"]},
+                        {"operator": "sum", "operands": ["c"]},
+                    ],
+                },
+                {"name": "a"},
+                {"name": "b"},
+                {"name": "c"},
+            ]
+        }
+    )
+    with pytest.raises(ValueError, match="one decomposition"):
+        evaluate(tree=alternatives, actuals=ACTUALS, period=MAY, providers=PROVIDERS)

@@ -42,8 +42,9 @@ formula.
 - **States:** e.g. lead → trial → active → churned, with reactivation back to active. "Never a customer" and
   "churned" must be distinct states, or new business and reactivation cannot be told apart.
 - **Value formula:** inside a valued state, e.g. `value = seats × price[product, tier] × (1 − discount) × FX`;
-  zero in every other state. It must reproduce the booked figure, or the booked per-cause amounts are used instead
-  and the formula supplies only the term names and roles.
+  zero in every other state. It is an arithmetic expression over the terms, evaluated per line of the entity, and
+  terms may be looked up in tables by attributes (a price list by product and tier, FX rates by currency). Where a
+  booked figure differs from the formula, the booked figure wins and the difference is a `residual` cause.
 - **Roles:** on every term and transition (section 2).
 - **Attributes as of period start:** used for group cuts. Contract terms (payment period, currency, legacy pricing)
   are state properties outside the formula that gate which levers reach a customer. Attributes derived from the
@@ -68,19 +69,38 @@ as seasonality are covariates or baseline choices, not states.
 2. **Attribute each entity's change to a cause.**
    - If the state changed, the whole change goes to that transition.
    - If the entity stayed in a valued state, split the change over the formula's terms.
-3. **The result is a ledger:** one row per entity × period × cause, with a signed amount (`LedgerEntry`).
+3. **The result is a ledger:** one signed `LedgerEntry` per entity × line × step × cause, summed into one
+   `PeriodEntry` per entity × line × period × cause. Every entity-period closes as a `RollForward`.
 4. **A metric tree is a grouping order over that ledger.**
    - Transition, then sign: the movements tree (new business, expansion, contraction, churn, reactivation).
    - Role of the cause, then cause: the drivers tree.
    - An entity attribute at period start: the per-segment cut.
 5. **Each transition node splits further** as stock in the source state × transition rate × average value.
 
-Conventions the machine does not settle:
+Conventions the machine does not settle, and the choices taken:
 
-- **Expansion versus contraction:** classify an entity-period by net sign, or gross up and down per term. Output both.
-- **What a rate is measured against:** a trial cohort converts in later periods, so conversion is per start cohort.
-- **Several changes in one period:** use the logged order of events, or an order-free rule such as Shapley, applied
-  per entity and then summed.
+- **Input:** dated validity intervals per entity and line, plus dated lookup tables, are the source of truth. A
+  period snapshot is the special case where every change between two period ends is one unordered step.
+- **Several changes at once:** steps run in (date, seq) order, with dated-table changes (FX) first in their day.
+  Within one step, the change is split over the inputs that changed (terms, key attributes, dated tables) by exact
+  Shapley value, which depends only on the formula's value, not on how it is written.
+- **Expansion versus contraction:** every cause keeps its own split amount. Movements are a labelling on top, by one
+  of three rules: `event` (each entry by its own transition or sign), `term` (gross per entity, period and cause) or
+  `account_net` (the default: one label per entity-period from its states at start and end, net sign when it stays
+  valued). Each rule sums to closing minus opening.
+- **What a rate is measured against:** each transition declares a basis, the stock in its source state at period
+  start (default) or the cohort that entered the source state in one period. The ledger counts both; rate nodes are
+  not generated yet.
+- **Lines:** an entity may have several lines (e.g. subscriptions); adding or stopping one is a line change, and a
+  same-day stop and start can be declared a migration.
+- **Backdated rows:** rows may carry `recorded_at`; reading `as_of` a date drops what was recorded later.
+- **Baselines** are set on leaves and summed up, so contributions add up through any tree; a baseline set on a
+  parent is refused. A leaf whose scenario has no provider gets no baseline and is flagged; a run may override the
+  scenario for all leaves or per leaf.
+- **The machine is the contract:** a state change between two intervals that no transition declares is refused.
+- **Grain:** calendar month (default), quarter or year; periods are keyed by their first day and half-open.
+- **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`)
+  or summed over a day (`aggregate`), with a mapping between cause names.
 
 What it cannot infer:
 
@@ -166,5 +186,5 @@ on a lever's net effect.
 
 - Whether a storage standard (e.g. in Ossie) should store the machine with trees as views, or the tree with the
   machine as a generator pattern. Trees with no entity behind them need the tree format either way.
-- How the ledger is computed: in the semantic layer (a derived "transition" dimension comparing state at period start
-  and end) or in this package from an entity × period snapshot.
+- How the ledger is computed. Answered: in this package, from the dated event log (section 4), because only per-event
+  order makes FX, tier and price-list causes separable; a semantic layer can supply the intervals.

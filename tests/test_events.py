@@ -21,7 +21,6 @@ from builders import (
     simple_machine,
     small_saas_log,
 )
-from metric_trees.duckdb_loader import read_duckdb
 
 from metric_trees import (
     AccountInterval,
@@ -32,6 +31,7 @@ from metric_trees import (
     LookupRow,
     compute_ledger,
 )
+from metric_trees.duckdb_loader import read_duckdb
 
 
 def simple_log(*, accounts, lines, as_of=None, **machine_updates) -> EventLog:
@@ -61,30 +61,30 @@ def test_valid_log_accepted():
 def test_unknown_column_refused():
     rows = read_csv("lines.csv")
     rows[3]["colour"] = "red"
+    machine, accounts = saas_machine(), read_csv("accounts.csv")
+    tables = {"price": read_csv("price.csv"), "fx": read_csv("fx.csv")}
     with pytest.raises(ValueError, match="colour"):
-        EventLog.from_rows(
-            machine=saas_machine(),
-            accounts=read_csv("accounts.csv"),
-            lines=rows,
-            tables={"price": read_csv("price.csv"), "fx": read_csv("fx.csv")},
-        )
+        EventLog.from_rows(machine=machine, accounts=accounts, lines=rows, tables=tables)
 
 
 def test_unknown_term_refused():
     line = simple_line(start=JAN)
     line = line.model_copy(update={"terms": line.terms | {"sets": 3}})
+    accounts = [acct(start=JAN, state="active")]
     with pytest.raises(ValueError, match="sets"):
-        simple_log(accounts=[acct(start=JAN, state="active")], lines=[line])
+        simple_log(accounts=accounts, lines=[line])
 
 
 def test_unknown_attribute_refused():
+    accounts = [acct(start=JAN, state="active", attributes={"colour": "red"})]
     with pytest.raises(ValueError, match="colour"):
-        simple_log(accounts=[acct(start=JAN, state="active", attributes={"colour": "red"})], lines=[])
+        simple_log(accounts=accounts, lines=[])
 
 
 def test_unknown_state_refused():
+    accounts = [acct(start=JAN, state="zombie")]
     with pytest.raises(ValueError, match="zombie"):
-        simple_log(accounts=[acct(start=JAN, state="zombie")], lines=[])
+        simple_log(accounts=accounts, lines=[])
 
 
 def test_unknown_table_refused():
@@ -95,25 +95,29 @@ def test_unknown_table_refused():
 
 def test_account_gap_refused():
     accounts = [acct(start=JAN, end=FEB, state="active"), acct(start=date(2026, 3, 1), state="active")]
+    lines = [simple_line(start=JAN)]
     with pytest.raises(ValueError, match=r"a1.*gap|gap.*a1"):
-        simple_log(accounts=accounts, lines=[simple_line(start=JAN)])
+        simple_log(accounts=accounts, lines=lines)
 
 
 def test_account_overlap_refused():
     accounts = [acct(start=JAN, state="trial"), acct(start=FEB, state="active")]
+    lines = [simple_line(start=JAN)]
     with pytest.raises(ValueError, match="a1"):
-        simple_log(accounts=accounts, lines=[simple_line(start=JAN)])
+        simple_log(accounts=accounts, lines=lines)
 
 
 def test_line_overlap_refused():
     lines = [simple_line(start=JAN, end=date(2026, 3, 1)), simple_line(start=FEB)]
+    accounts = [acct(start=JAN, state="active")]
     with pytest.raises(ValueError, match="main"):
-        simple_log(accounts=[acct(start=JAN, state="active")], lines=lines)
+        simple_log(accounts=accounts, lines=lines)
 
 
 def test_line_before_account_refused():
+    accounts, lines = [acct(start=FEB, state="active")], [simple_line(start=JAN)]
     with pytest.raises(ValueError, match="main"):
-        simple_log(accounts=[acct(start=FEB, state="active")], lines=[simple_line(start=JAN)])
+        simple_log(accounts=accounts, lines=lines)
 
 
 def test_same_day_intervals_ordered_by_seq():
@@ -136,8 +140,9 @@ def test_line_reappears():
 def test_null_term_outside_coalesce_refused():
     line = saas_line(start=JAN)
     line = line.model_copy(update={"terms": line.terms | {"seats": None}})
+    accounts = [saas_account(start=JAN, state="active")]
     with pytest.raises(ValueError, match=r"seats"):
-        small_saas_log(accounts=[saas_account(start=JAN, state="active")], lines=[line])
+        small_saas_log(accounts=accounts, lines=[line])
 
 
 def test_null_term_inside_coalesce_accepted():
@@ -145,11 +150,9 @@ def test_null_term_inside_coalesce_accepted():
 
 
 def test_unresolved_lookup_refused():
+    accounts, lines = [saas_account(start=JAN, state="active")], [saas_line(start=JAN, product="enterprise")]
     with pytest.raises(ValueError, match="enterprise"):
-        small_saas_log(
-            accounts=[saas_account(start=JAN, state="active")],
-            lines=[saas_line(start=JAN, product="enterprise")],
-        )
+        small_saas_log(accounts=accounts, lines=lines)
 
 
 def test_no_lines_block_allows_one_line_per_account():
@@ -168,18 +171,18 @@ def test_lookup_resolves():
 
 
 def test_backdated_rate():
-    usd = {"table": "fx", "keys": {"currency": "USD"}}
+    usd = {"currency": "USD"}
     # The May 1 rate is recorded on Jun 15.
-    assert saas_log(as_of=date(2026, 6, 1)).lookup(**usd, on=date(2026, 5, 10)) == {"rate": 1.0}
-    assert saas_log().lookup(**usd, on=date(2026, 5, 10)) == {"rate": 1.25}
-    assert saas_log().lookup(**usd, on=date(2026, 5, 1)) == {"rate": 1.25}
-    assert saas_log().lookup(**usd, on=date(2026, 4, 30)) == {"rate": 1.0}
+    assert saas_log(as_of=date(2026, 6, 1)).lookup(table="fx", keys=usd, on=date(2026, 5, 10)) == {"rate": 1.0}
+    assert saas_log().lookup(table="fx", keys=usd, on=date(2026, 5, 10)) == {"rate": 1.25}
+    assert saas_log().lookup(table="fx", keys=usd, on=date(2026, 5, 1)) == {"rate": 1.25}
+    assert saas_log().lookup(table="fx", keys=usd, on=date(2026, 4, 30)) == {"rate": 1.0}
 
 
 def test_backdated_rate_in_ledger():
     may = date(2026, 5, 1)
-    assert by_cause(compute_ledger(saas_log()), account="a2", date=may) == {"fx": -26}
-    assert by_cause(compute_ledger(saas_log(as_of=date(2026, 6, 1))), account="a2", date=may) == {}
+    assert by_cause(compute_ledger(saas_log()), entity_id="a2", date=may) == {"fx": -26}
+    assert by_cause(compute_ledger(saas_log(as_of=date(2026, 6, 1))), entity_id="a2", date=may) == {}
 
 
 def test_stored_valid_to_ignored_for_dated_tables():
@@ -268,8 +271,9 @@ def test_snapshot_line_missing_next_period_stops():
 
 
 def test_csv_rows_equal_typed_rows(tmp_path):
-    attributes = {"currency": "USD", "region": "americas", "payment_period": "annual"}
-    line_attributes = {"product": "core", "tier": "pro", "price_version": "v1"}
+    attributes: dict[str, str | None] = {"currency": "USD", "region": "americas", "payment_period": "annual"}
+    price_keys = {"product": "core", "tier": "pro", "price_version": "v1"}
+    line_attributes: dict[str, str | None] = {**price_keys}
     accounts = [
         AccountInterval(
             account="a2", valid_from=date(2026, 1, 5), valid_to=date(2026, 1, 20), state="trial", attributes=attributes
@@ -294,7 +298,7 @@ def test_csv_rows_equal_typed_rows(tmp_path):
         ),
     ]
     lookups = [
-        LookupRow(table="price", keys=line_attributes, columns={"base_fee": 40, "seat_price": 15}),
+        LookupRow(table="price", keys=price_keys, columns={"base_fee": 40, "seat_price": 15}),
         LookupRow(table="fx", keys={"currency": "USD"}, columns={"rate": 1.25}, valid_from=date(2025, 1, 1)),
     ]
     typed = EventLog(machine=saas_machine(), accounts=accounts, lines=lines, lookups=lookups)
@@ -361,3 +365,34 @@ def test_duckdb_loader_without_extra(monkeypatch):
     monkeypatch.delitem(sys.modules, "metric_trees.duckdb_loader")
     with pytest.raises(ImportError, match=r"metric-trees\[duckdb\]"):
         importlib.import_module("metric_trees.duckdb_loader")
+
+
+def test_closed_last_account_interval_refused():
+    accounts = [acct(start=JAN, end=FEB, state="active")]
+    with pytest.raises(ValueError, match="must be open"):
+        simple_log(accounts=accounts, lines=[])
+
+
+def test_snapshot_period_must_start_a_period():
+    accounts = [AccountSnapshot(account="a1", period=date(2026, 1, 15), state="active")]
+    machine = simple_machine()
+    with pytest.raises(ValueError, match="not the start"):
+        EventLog.from_snapshot(machine=machine, accounts=accounts)
+
+
+def test_rows_for_undeclared_table_refused():
+    machine = saas_machine()
+    with pytest.raises(ValueError, match="tax"):
+        EventLog.from_rows(machine=machine, accounts=[], lines=[], tables={"tax": []})
+
+
+def test_lookup_row_with_wrong_columns_refused():
+    row = LookupRow(table="fx", keys={"currency": "USD"}, columns={"fx_rate": 1.0}, valid_from=JAN)
+    with pytest.raises(ValueError, match="columns"):
+        fx_log(row)
+
+
+def test_dated_lookup_row_needs_valid_from():
+    row = LookupRow(table="fx", keys={"currency": "USD"}, columns={"rate": 1.0})
+    with pytest.raises(ValueError, match="valid_from"):
+        fx_log(row)

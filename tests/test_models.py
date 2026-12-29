@@ -29,7 +29,7 @@ def saas_machine(**overrides) -> StateMachine:
         ],
         "attributes": ["payment_period"],
     }
-    return StateMachine(**(fields | overrides))
+    return StateMachine.model_validate(fields | overrides)
 
 
 def test_valid_machine():
@@ -40,28 +40,33 @@ def test_valid_machine():
 
 
 def test_duplicate_state_refused():
+    states = [State(name="active", valued=True), State(name="active")]
     with pytest.raises(ValidationError, match="Duplicate state name"):
-        saas_machine(states=[State(name="active", valued=True), State(name="active")])
+        saas_machine(states=states)
 
 
 def test_duplicate_term_refused():
+    terms = [Term(name="seats"), Term(name="seats")]
     with pytest.raises(ValidationError, match="Duplicate value term name"):
-        saas_machine(value_terms=[Term(name="seats"), Term(name="seats")])
+        saas_machine(value_terms=terms)
 
 
 def test_unknown_state_refused():
+    transitions = [Transition(name="cancel", source="active", target="gone")]
     with pytest.raises(ValidationError, match="unknown state"):
-        saas_machine(transitions=[Transition(name="cancel", source="active", target="gone")])
+        saas_machine(transitions=transitions)
 
 
 def test_self_transition_refused():
+    transitions = [Transition(name="stay", source="active", target="active")]
     with pytest.raises(ValidationError, match="starts and ends"):
-        saas_machine(transitions=[Transition(name="stay", source="active", target="active")])
+        saas_machine(transitions=transitions)
 
 
 def test_needs_a_valued_state():
+    states = [State(name="lead"), State(name="trial"), State(name="active"), State(name="churned")]
     with pytest.raises(ValidationError, match="valued"):
-        saas_machine(states=[State(name="lead"), State(name="trial"), State(name="active"), State(name="churned")])
+        saas_machine(states=states)
 
 
 def test_needs_a_value_term():
@@ -85,13 +90,14 @@ def test_transition_movements():
     ],
 )
 def test_movement_must_match_states(source, target, movement, message):
+    transitions = [Transition(name="t", source=source, target=target, movement=movement)]
     with pytest.raises(ValidationError, match=message):
-        saas_machine(transitions=[Transition(name="t", source=source, target=target, movement=movement)])
+        saas_machine(transitions=transitions)
 
 
 def entry(**overrides) -> PeriodEntry:
     fields = {"entity_id": "a1", "line_id": "l1", "period": date(2026, 1, 1), "cause": "seats", "amount": 30.0}
-    return PeriodEntry(**(fields | overrides))
+    return PeriodEntry.model_validate(fields | overrides)
 
 
 def test_roll_forward_closes():
@@ -105,8 +111,10 @@ def test_roll_forward_without_entries():
 
 
 def test_roll_forward_gap_refused():
+    entries = [entry()]
+    period = date(2026, 1, 1)
     with pytest.raises(ValidationError, match="does not close"):
-        RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=120.0, entries=[entry()])
+        RollForward(entity_id="a1", period=period, opening=100.0, closing=120.0, entries=entries)
 
 
 def test_roll_forward_tolerance():
@@ -115,5 +123,7 @@ def test_roll_forward_tolerance():
 
 @pytest.mark.parametrize("overrides", [{"entity_id": "a2"}, {"period": date(2026, 2, 1)}])
 def test_roll_forward_foreign_entry_refused(overrides):
+    entries = [entry(**overrides)]
+    period = date(2026, 1, 1)
     with pytest.raises(ValidationError, match="is outside"):
-        RollForward(entity_id="a1", period=date(2026, 1, 1), opening=100.0, closing=130.0, entries=[entry(**overrides)])
+        RollForward(entity_id="a1", period=period, opening=100.0, closing=130.0, entries=entries)
