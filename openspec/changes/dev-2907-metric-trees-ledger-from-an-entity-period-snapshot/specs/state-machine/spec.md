@@ -1,0 +1,93 @@
+## Purpose
+
+Declares the per-account lifecycle, its lines and the per-line value formula from which the ledger and the metric trees are generated, and rejects inconsistent declarations at construction.
+
+## ADDED Requirements
+
+### Requirement: Initial state
+A machine MUST declare an `initial` state that exists and is not valued. Before its first interval, every account SHALL be in the initial state.
+
+#### Scenario: Valid initial state
+- **WHEN** a machine declares `initial: lead` and `lead` is an unvalued state
+- **THEN** the machine is accepted
+
+#### Scenario: Missing, unknown or valued initial state
+- **WHEN** a machine omits `initial`, names an undeclared state, or names a valued state
+- **THEN** construction fails with an error naming the problem
+
+### Requirement: Value expression
+The per-line value SHALL be the machine's `value` expression over its value terms. Only `+`, `-`, `*`, `/`, unary minus, numeric constants, declared term names and `coalesce(a, b)` (the first non-null argument) are allowed. When `value` is omitted, the value SHALL be the product of all value terms.
+
+#### Scenario: Expression evaluates
+- **WHEN** a machine has `value: "(coalesce(custom_seat, seat_price) * seats) * (1 - discount) / rate"` and a line has `custom_seat` null, `seat_price` 10, `seats` 4, `discount` 0.5 and `rate` 2
+- **THEN** the line's value is 10
+
+#### Scenario: Default product
+- **WHEN** a machine declares the terms `seats`, `list_price` and `fx` and no `value`
+- **THEN** a line's value is seats × list_price × fx
+
+#### Scenario: Disallowed syntax
+- **WHEN** the expression contains anything outside the allowed set (e.g. `seats ** 2`, `max(a, b)`, `a.b`, `a if b else c`, a comparison, or a string literal)
+- **THEN** construction fails with an error naming the offending construct
+
+#### Scenario: Unknown or unused term
+- **WHEN** the expression names an undeclared term, or a declared value term does not appear in the expression
+- **THEN** construction fails with an error naming the term
+
+#### Scenario: Non-finite value
+- **WHEN** evaluating the expression for a line yields a non-finite number (e.g. division by a zero rate)
+- **THEN** an error names the account, line and date
+
+### Requirement: Lines
+A machine MAY declare `lines`, with an `added` and a `stopped` line change and an optional `migration` line change, each with a name and a role (default endogenous). An account's value SHALL be the sum of its present lines' values while the account is in a valued state, and 0 otherwise. A machine without `lines` SHALL give each account exactly one implicit line.
+
+#### Scenario: Account value sums its lines
+- **WHEN** an account in a valued state has two present lines with values 30 and 70
+- **THEN** the account's value is 100
+
+#### Scenario: Unvalued state zeroes all lines
+- **WHEN** the same account is in an unvalued state
+- **THEN** the account's value is 0
+
+#### Scenario: No lines block
+- **WHEN** a machine has no `lines` block
+- **THEN** each account has one implicit line, and line changes cannot occur
+
+### Requirement: Attributes
+Attributes SHALL have a name, a role (default unspecified) and a level (`account` or `line`; the default is `line` when `lines` is declared, else `account`). A plain string SHALL be accepted as an attribute with that name.
+
+#### Scenario: Plain string attribute
+- **WHEN** a machine declares `attributes: [payment_period]`
+- **THEN** it has an attribute `payment_period` with role unspecified
+
+### Requirement: Lookup tables and lookup terms
+A machine MAY declare lookup tables, each with a name, key attributes, value columns, whether it is dated, and a role. A value term MAY take its value from a table column at the line's key attribute values, as of the step's date when the table is dated. Tables, keys and columns referenced MUST be declared.
+
+#### Scenario: Lookup resolves
+- **WHEN** the term `seat_price` looks up `price` by `[product, tier]` and a line has product `core` and tier `pro`
+- **THEN** the term's value is the `seat_price` column of the `price` row for (`core`, `pro`)
+
+#### Scenario: Undeclared table, key or column
+- **WHEN** a lookup names an undeclared table, a key that is not a declared attribute, or a column the table lacks
+- **THEN** construction fails with an error naming it
+
+### Requirement: Rate basis
+Each transition SHALL have a rate basis, `period_stock` (default) or `entry_cohort`.
+
+#### Scenario: Default basis
+- **WHEN** a transition declares no rate basis
+- **THEN** its rate basis is `period_stock`
+
+### Requirement: Grain
+The grain SHALL be `month` (default), `quarter` or `year`. Any other value MUST be refused.
+
+#### Scenario: Unsupported grain
+- **WHEN** a machine declares `grain: week`
+- **THEN** construction fails
+
+### Requirement: One cause namespace
+Transition names, line-change names, term names, key-attribute names, table names and the reserved name `residual` MUST be distinct from each other. They MUST also differ from the generated node names `net_change`, the role names and the movement names.
+
+#### Scenario: Clashing cause names
+- **WHEN** a term and a transition share a name, or a cause is named `residual`, `net_change`, `endogenous` or `churn`
+- **THEN** construction fails with an error naming the clash

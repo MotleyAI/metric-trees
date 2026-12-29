@@ -1,0 +1,11 @@
+format: 0.14.0
+tracker: linear
+openspec: true
+architecture: false
+reviewers:
+  codex: true
+commands:
+  test: uv run pytest
+  lint: uv run ruff check src tests
+  typecheck:
+    python: uv run --with basedpyright==1.40.2 basedpyright
