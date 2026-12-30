@@ -1,0 +1,55 @@
+{
+  "datasource": "saas",
+  "datasets": {
+    "account_changes": {
+      "relation": "account_changes",
+      "columns": {
+        "account": "account",
+        "date": "date",
+        "seq": "seq",
+        "state": "state",
+        "recorded_at": "recorded_at",
+        "currency": "currency",
+        "region": "region",
+        "payment_period": "payment_period"
+      }
+    },
+    "line_changes": {
+      "relation": "line_changes",
+      "columns": {
+        "account": "account",
+        "line": "line",
+        "date": "date",
+        "seq": "seq",
+        "stopped": "stopped",
+        "recorded_at": "recorded_at",
+        "booked_value": "booked_value",
+        "seats": "seats",
+        "discount": "discount",
+        "custom_seat_price": "custom_seat_price",
+        "product": "product",
+        "tier": "tier",
+        "price_version": "price_version"
+      }
+    },
+    "price": {
+      "relation": "price",
+      "columns": {
+        "product": "product",
+        "tier": "tier",
+        "price_version": "price_version",
+        "base_fee": "base_fee",
+        "seat_price": "seat_price"
+      }
+    },
+    "fx": {
+      "relation": "fx",
+      "columns": {
+        "currency": "currency",
+        "valid_from": "valid_from",
+        "recorded_at": "recorded_at",
+        "rate": "rate"
+      }
+    }
+  }
+}

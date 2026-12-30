@@ -1,53 +1,72 @@
-"""Fixture loaders and small machines shared by the tests."""
+"""Fixture loaders, change-log row helpers and small machines shared by the tests."""
 
-import csv
 import json
+import re
+from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
 
+from metric_trees.source import SourceMapping, read_rows, scaffold_datasets
+from stores import SAAS, empty_store, read_csv
+
 from metric_trees import (
-    AccountInterval,
-    EventLog,
     Ledger,
-    LineInterval,
-    LookupRow,
     Movement,
     RateBasis,
     Role,
     RollForward,
     State,
     StateMachine,
+    StepLog,
     Term,
     Transition,
     TruthRow,
     compute_ledger,
 )
 
-SAAS = Path(__file__).parent.parent / "examples" / "saas"
 JAN, FEB, MAR, APR, MAY, JUN = (date(2026, m, 1) for m in range(1, 7))
 
-
-def read_csv(name: str) -> list[dict[str, str]]:
-    with (SAAS / name).open(newline="") as f:
-        return list(csv.DictReader(f))
+Row = dict[str, object]
 
 
 def saas_machine(**updates: object) -> StateMachine:
     return StateMachine.model_validate(json.loads((SAAS / "machine.json").read_text()) | updates)
 
 
-def saas_log(*, as_of: date | None = None, **machine_updates: object) -> EventLog:
-    return EventLog.from_rows(
-        machine=saas_machine(**machine_updates),
-        accounts=read_csv("accounts.csv"),
-        lines=read_csv("lines.csv"),
-        tables={"price": read_csv("price.csv"), "fx": read_csv("fx.csv")},
-        as_of=as_of,
-    )
+def saas_mapping() -> SourceMapping:
+    return SourceMapping.model_validate_json((SAAS / "mapping.json").read_text())
+
+
+def saas_tables() -> dict[str, list[dict[str, str]]]:
+    return {"price": read_csv("price.csv"), "fx": read_csv("fx.csv")}
+
+
+_STEPS: dict[tuple[date | None, str], StepLog] = {}
+
+
+def saas_steps(*, as_of: date | None = None, **machine_updates: object) -> StepLog:
+    """The fixture's CSVs through the rows input, cached per as_of and machine updates."""
+    key = (as_of, repr(sorted(machine_updates.items())))
+    if key not in _STEPS:
+        _STEPS[key] = read_rows(
+            machine=saas_machine(**machine_updates),
+            accounts=read_csv("accounts.csv"),
+            lines=read_csv("lines.csv"),
+            tables=saas_tables(),
+            as_of=as_of,
+        )
+    return _STEPS[key]
+
+
+_LEDGERS: dict[tuple[date | None, str], Ledger] = {}
 
 
 def saas_ledger(*, as_of: date | None = None, **machine_updates: object) -> Ledger:
-    return compute_ledger(saas_log(as_of=as_of, **machine_updates))
+    """The fixture's ledger, cached like `saas_steps`."""
+    key = (as_of, repr(sorted(machine_updates.items())))
+    if key not in _LEDGERS:
+        _LEDGERS[key] = compute_ledger(saas_steps(as_of=as_of, **machine_updates))
+    return _LEDGERS[key]
 
 
 def truth_rows() -> list[TruthRow]:
@@ -88,94 +107,155 @@ def simple_machine(**updates: object) -> StateMachine:
 def acct(
     *,
     account: str = "a1",
-    start: date,
+    on: date,
     state: str,
-    end: date | None = None,
     seq: int = 0,
-    attributes: dict[str, str | None] | None = None,
+    attributes: Mapping[str, str | None] | None = None,
     recorded_at: date | None = None,
-) -> AccountInterval:
-    return AccountInterval(
-        account=account,
-        valid_from=start,
-        valid_to=end,
-        seq=seq,
-        state=state,
-        attributes=attributes or {},
-        recorded_at=recorded_at,
-    )
+) -> Row:
+    """An account change row."""
+    return {
+        "account": account,
+        "date": on,
+        "seq": seq,
+        "state": state,
+        "recorded_at": recorded_at,
+        **(attributes or {}),
+    }
 
 
 def simple_line(
     *,
     account: str = "a1",
     line: str = "main",
-    start: date,
-    end: date | None = None,
+    on: date,
     seq: int = 0,
-    seats: float = 10,
+    seats: float | None = 10,
     rate: float = 1.0,
     base: float = 100,
     seat_price: float = 10,
     recorded_at: date | None = None,
-) -> LineInterval:
-    terms: dict[str, float | None] = {"base": base, "seat_price": seat_price, "seats": seats, "rate": rate}
-    return LineInterval(
-        account=account, line=line, valid_from=start, valid_to=end, seq=seq, terms=terms, recorded_at=recorded_at
-    )
+) -> Row:
+    """A line change row of the simple machine."""
+    return {
+        "account": account,
+        "line": line,
+        "date": on,
+        "seq": seq,
+        "stopped": False,
+        "recorded_at": recorded_at,
+        "base": base,
+        "seat_price": seat_price,
+        "seats": seats,
+        "rate": rate,
+    }
+
+
+def stop(*, account: str = "a1", line: str = "main", on: date, seq: int = 0, recorded_at: date | None = None) -> Row:
+    """A line stop row."""
+    return {"account": account, "line": line, "date": on, "seq": seq, "stopped": True, "recorded_at": recorded_at}
 
 
 def saas_line(
     *,
     account: str = "a1",
     line: str = "l1",
-    start: date,
-    end: date | None = None,
+    on: date,
     seq: int = 0,
-    seats: float = 1,
+    seats: float | None = 1,
     product: str = "core",
     tier: str = "basic",
     price_version: str = "v1",
-) -> LineInterval:
-    """A line of the fixture machine; core basic v1 is worth 20 + 10 × seats."""
-    return LineInterval(
-        account=account,
-        line=line,
-        valid_from=start,
-        valid_to=end,
-        seq=seq,
-        terms={"seats": seats, "discount": 0, "custom_seat_price": None},
-        attributes={"product": product, "tier": tier, "price_version": price_version},
-    )
+) -> Row:
+    """A line change row of the fixture machine; core basic v1 is worth 20 + 10 × seats."""
+    return {
+        "account": account,
+        "line": line,
+        "date": on,
+        "seq": seq,
+        "stopped": False,
+        "seats": seats,
+        "discount": 0,
+        "custom_seat_price": None,
+        "product": product,
+        "tier": tier,
+        "price_version": price_version,
+    }
 
 
 def saas_account(
-    *, account: str = "a1", start: date, state: str, end: date | None = None, seq: int = 0
-) -> AccountInterval:
+    *, account: str = "a1", on: date, state: str, seq: int = 0, currency: str | None = "EUR", region: str = "emea"
+) -> Row:
     return acct(
         account=account,
-        start=start,
-        end=end,
+        on=on,
         seq=seq,
         state=state,
-        attributes={"currency": "EUR", "region": "emea", "payment_period": "monthly"},
+        attributes={"currency": currency, "region": region, "payment_period": "monthly"},
     )
 
 
-def saas_tables() -> list[LookupRow]:
-    """The fixture's price and FX rows, typed."""
-    return EventLog.from_rows(
-        machine=saas_machine(),
-        accounts=[],
-        lines=[],
-        tables={"price": read_csv("price.csv"), "fx": read_csv("fx.csv")},
-    ).lookups
+def fx_row(*, currency: str = "USD", valid_from: date, rate: float, recorded_at: date | None = None) -> Row:
+    return {"currency": currency, "valid_from": valid_from, "recorded_at": recorded_at, "rate": rate}
 
 
-def small_saas_log(
-    *, accounts: list[AccountInterval], lines: list[LineInterval], **machine_updates: object
-) -> EventLog:
-    return EventLog(machine=saas_machine(**machine_updates), accounts=accounts, lines=lines, lookups=saas_tables())
+def simple_steps(
+    *, accounts: Iterable[Row], lines: Iterable[Row], as_of: date | None = None, **updates: object
+) -> StepLog:
+    return read_rows(machine=simple_machine(**updates), accounts=accounts, lines=lines, as_of=as_of)
+
+
+def simple_ledger(
+    *, accounts: Iterable[Row], lines: Iterable[Row], as_of: date | None = None, **updates: object
+) -> Ledger:
+    return compute_ledger(simple_steps(accounts=accounts, lines=lines, as_of=as_of, **updates))
+
+
+def small_saas_steps(
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
+    as_of: date | None = None,
+    **machine_updates: object,
+) -> StepLog:
+    return read_rows(
+        machine=saas_machine(**machine_updates),
+        accounts=accounts,
+        lines=lines,
+        tables=saas_tables() if tables is None else tables,
+        as_of=as_of,
+    )
+
+
+def small_saas_ledger(
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
+    as_of: date | None = None,
+    **machine_updates: object,
+) -> Ledger:
+    steps = small_saas_steps(accounts=accounts, lines=lines, tables=tables, as_of=as_of, **machine_updates)
+    return compute_ledger(steps)
+
+
+def scaffolded_store(
+    path: Path, *, database: Path | None, mapping: SourceMapping | None = None, machine: StateMachine | None = None
+) -> Path:
+    _ = empty_store(path, database=database)
+    scaffold_datasets(machine=machine or saas_machine(), mapping=mapping or saas_mapping(), storage=path)
+    return path
+
+
+def mentions(*parts: object) -> str:
+    """A regex matching text that contains every part, in any order."""
+    return "(?s)" + "".join(f"(?=.*{re.escape(str(p))})" for p in parts)
+
+
+def line_steps(steps: StepLog, *, line: str) -> list[tuple[date, int, bool]]:
+    """(date, seq, stopped) of a line's steps, in order."""
+    return [(s.date, s.seq, s.stopped) for s in steps.steps if s.line == line]
 
 
 def amounts(ledger: Ledger, **match: object) -> list[tuple[str, float]]:
