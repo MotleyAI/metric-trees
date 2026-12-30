@@ -130,3 +130,15 @@ def test_truth_without_line_compares_with_the_account_total():
     ]
     result = compare_ledger(ledger=seat_ledger(), truth=rows)
     assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
+
+
+def test_unlined_truth_row_keeps_the_account_s_other_rows_per_line():
+    rows = [
+        TruthRow(account="a1", date=JAN, cause="purchase", amount=200),
+        TruthRow(account="a1", line="other", date=FEB, seq=1, cause="seats", amount=20),
+        TruthRow(account="a1", line="main", date=FEB, seq=2, cause="seats", amount=-10),
+    ]
+    result = compare_ledger(ledger=seat_ledger(), truth=rows)
+    assert result.mismatches == []
+    assert [(k.line, k.seq) for k in result.only_in_truth] == [("other", 1)]
+    assert [(k.line, k.seq) for k in result.only_in_ledger] == [("main", 1)]

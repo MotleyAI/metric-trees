@@ -74,15 +74,19 @@ def compare_ledger(
     """Mismatched amounts beyond `tolerance`, and keys on only one side; truth causes renamed by `cause_map`."""
     rows = [r for r in truth if r.amount != 0]
     renamed = {m.truth: m.ledger for m in cause_map}
-    unlined = {r.account for r in rows if r.line is None}
     atomic = mode is CompareMode.ATOMIC
 
+    unlined = {
+        (r.account, r.date, r.seq if atomic else None, renamed.get(r.cause, r.cause)) for r in rows if r.line is None
+    }
+
     def key(*, account: str, line: str | None, day: dt.date, seq: int, cause: str) -> ComparisonKey:
+        kept_seq = seq if atomic else None
         return ComparisonKey(
             account=account,
-            line=None if account in unlined else line,
+            line=None if (account, day, kept_seq, cause) in unlined else line,
             date=day,
-            seq=seq if atomic else None,
+            seq=kept_seq,
             cause=cause,
         )
 

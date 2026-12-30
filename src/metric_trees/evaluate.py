@@ -49,6 +49,7 @@ def evaluate(
     """Every node's actual, baseline and contribution; baselines are set on leaves and summed up."""
     for m in tree.metrics:
         _check_evaluable(m)
+    _check_acyclic(tree)
     evaluator = _Evaluator(tree=tree, actuals=actuals, period=period, providers=providers, override=override)
     segments = sorted({a.segment for a in actuals.values if a.segment is not None})
     nodes = []
@@ -67,6 +68,23 @@ def _check_evaluable(metric: Metric) -> None:
         raise ValueError(f"Metric {metric.name!r}: only one decomposition per metric can be evaluated")
     if metric.decompositions and metric.baseline is not None:
         raise ValueError(f"Metric {metric.name!r} has children, so it cannot set a baseline; set it on its leaves")
+
+
+def _check_acyclic(tree: MetricTree) -> None:
+    children = {m.name: [o for d in m.decompositions for o in d.operands] for m in tree.metrics}
+    done: set[str] = set()
+
+    def visit(name: str, path: list[str]) -> None:
+        if name in path:
+            cycle = " -> ".join(path[path.index(name) :] + [name])
+            raise ValueError(f"Decomposition cycle {cycle} cannot be evaluated")
+        if name not in done:
+            for child in children[name]:
+                visit(child, [*path, name])
+            done.add(name)
+
+    for m in tree.metrics:
+        visit(m.name, [])
 
 
 class _Evaluator:

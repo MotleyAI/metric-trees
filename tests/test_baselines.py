@@ -326,3 +326,33 @@ def test_two_decompositions_refused():
     )
     with pytest.raises(ValueError, match="one decomposition"):
         evaluate(tree=alternatives, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+
+
+def test_decomposition_cycle_refused():
+    cyclic = MetricTree.model_validate(
+        {
+            "metrics": [
+                {"name": "net_change", "decompositions": [{"operator": "sum", "operands": ["a", "c"]}]},
+                {"name": "a", "decompositions": [{"operator": "sum", "operands": ["b"]}]},
+                {"name": "b", "decompositions": [{"operator": "sum", "operands": ["a"]}]},
+                {"name": "c"},
+            ]
+        }
+    )
+    with pytest.raises(ValueError, match="cycle a -> b -> a"):
+        _ = evaluate(tree=cyclic, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+
+
+def test_shared_operand_is_not_a_cycle():
+    shared = MetricTree.model_validate(
+        {
+            "metrics": [
+                {"name": "net_change", "decompositions": [{"operator": "sum", "operands": ["a", "b"]}]},
+                {"name": "a", "decompositions": [{"operator": "sum", "operands": ["c"]}]},
+                {"name": "b", "decompositions": [{"operator": "sum", "operands": ["c"]}]},
+                {"name": "c"},
+            ]
+        }
+    )
+    evaluated = evaluate(tree=shared, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+    assert evaluated.node(metric="a").metric == "a"
