@@ -30,7 +30,7 @@
 ## 5. Example, skill and docs (pr-implement)
 
 - [x] 5.1 Generate `examples/saas/store/` with the scaffold from `mapping.json`, with the datasource `database: ${METRIC_TREES_SAAS_DB}`; rewrite `examples/saas_tree.py` to load the CSVs into a temporary DuckDB file, set the variable and read through the store. Verify: `tests/test_example.py` and "Fixture store is scaffold output" pass.
-- [ ] 5.2 Write `skills/map-source/SKILL.md` as specs `slayer-source` "Mapping skill" describes. Verify: the skill-commands test passes, and one run of the skill against the fixture's DuckDB tables reproduces the checked-in store.
+- [x] 5.2 Write `skills/map-source/SKILL.md` as specs `slayer-source` "Mapping skill" describes. Verify: the skill-commands test passes, and one run of the skill against the fixture's DuckDB tables reproduces the checked-in store.
 - [x] 5.3 Update `README.md` (modules table, the extra, the example) and `docs/design.md` section 4 (input is a change log read through SLayer; backdated rows; the open design question on how the ledger is computed). Verify: no mention of intervals, `EventLog` or the `duckdb` extra remains in either.
 
 ## 6. Verification (pr-implement)
