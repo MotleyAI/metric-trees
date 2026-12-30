@@ -207,8 +207,8 @@ class Queries:
         )
         names: list[str] = []
         for i, table in enumerate(dated):
-            on = AND.join(f"t.{k} = s.{k}" for k in table.keys)
-            on += f" AND t.{VALID_FROM} > s.date AND (s.next_date IS NULL OR t.{VALID_FROM} <= s.next_date)"
+            on = [f"t.{k} = s.{k}" for k in table.keys]
+            on += [f"t.{VALID_FROM} > s.date", f"(s.next_date IS NULL OR t.{VALID_FROM} <= s.next_date)"]
             names.append(f"table_steps_{i}")
             stages.append(
                 {
@@ -216,7 +216,7 @@ class Queries:
                     "population": {
                         "dataset": "spans",
                         "alias": "s",
-                        "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": on}],
+                        "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": _all(on)}],
                     },
                     "dimensions": [
                         "s.account",
@@ -247,12 +247,12 @@ class Queries:
         ]
         for i, table in enumerate(self.machine.tables):
             alias = f"t{i}"
-            on = AND.join(f"{alias}.{k} = {self._alias(k)}.{k}" for k in table.keys)
+            on = [f"{alias}.{k} = {self._alias(k)}.{k}" for k in table.keys]
             if table.dated:
-                on += AND + _band(day=STEP_DATE, row=alias)
-            joins.append({"type": "left", "dataset": self.tables[table.name], "alias": alias, "on": on})
+                on.append(_band(day=STEP_DATE, row=alias))
+            joins.append({"type": "left", "dataset": self.tables[table.name], "alias": alias, "on": _all(on)})
             found = lookup_column(table=table.name, name=FOUND)
-            dimensions.append({"field": f"{alias}.{table.keys[0]}", "alias": found})
+            dimensions.append({"field": f"{alias}.{_held(table)}", "alias": found})
             for c in table.columns:
                 dimensions.append({"field": f"{alias}.{c}", "alias": lookup_column(table=table.name, name=c)})
         query: Query = {
@@ -299,6 +299,16 @@ def _in_effect(*, row: str, entity: str) -> str:
 def _band(*, day: str, row: str) -> str:
     """The dated lookup row `row` applies on `day`."""
     return f"{day} >= {row}.{VALID_FROM} AND ({row}.{VALID_TO} IS NULL OR {day} < {row}.{VALID_TO})"
+
+
+def _all(conditions: list[str]) -> str:
+    """The conditions' conjunction; none join every row, as for a keyless undated table."""
+    return AND.join(conditions) or "TRUE"
+
+
+def _held(table: LookupTable) -> str:
+    """A field every row of the table holds: a key, else the start of a dated table, else a column."""
+    return [*table.keys, *([VALID_FROM] if table.dated else []), *table.columns][0]
 
 
 def _order(prefix: str, *fields: str) -> list[Json]:

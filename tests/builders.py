@@ -11,6 +11,8 @@ from stores import SAAS, empty_store, read_csv
 import metric_trees
 from metric_trees import (
     Ledger,
+    Lookup,
+    LookupTable,
     Movement,
     RateBasis,
     Role,
@@ -103,6 +105,34 @@ def simple_machine(**updates: object) -> StateMachine:
         "attributes": ["region"],
     }
     return StateMachine.model_validate(fields | updates)
+
+
+def keyless_machine() -> StateMachine:
+    """The simple machine with base and seat price from an undated keyless table, and rate from a dated one."""
+    return simple_machine(
+        value_terms=[
+            Term(name="base", role=Role.CONTROLLED, lookup=Lookup(table="list_price", column="base")),
+            Term(name="seat_price", role=Role.CONTROLLED, lookup=Lookup(table="list_price", column="seat_price")),
+            Term(name="seats", role=Role.ENDOGENOUS),
+            Term(name="rate", role=Role.EXOGENOUS, lookup=Lookup(table="rate_index", column="rate")),
+        ],
+        tables=[
+            LookupTable(name="list_price", keys=[], columns=["base", "seat_price"]),
+            LookupTable(name="rate_index", keys=[], columns=["rate"], dated=True),
+        ],
+    )
+
+
+KEYLESS_ROWS: dict[str, list[Row]] = {
+    "account_changes": [{"account": "a1", "date": JAN, "seq": 0, "state": "active", "region": "emea"}],
+    "line_changes": [
+        {"account": "a1", "line": "main", "date": JAN, "seq": 0, "stopped": False, "seats": 10},
+        {"account": "a1", "line": "main", "date": MAY, "seq": 0, "stopped": False, "seats": 12},
+    ],
+    "list_price": [{"base": 100, "seat_price": 10}],
+    "rate_index": [{"valid_from": date(2025, 1, 1), "rate": 1.0}, {"valid_from": MAR, "rate": 2.0}],
+}
+KEYLESS_BY_CAUSE = {"purchase": 200, "rate_index": -100, "seats": 10}  # (100 + 10 × seats) / rate
 
 
 def acct(

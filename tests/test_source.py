@@ -8,10 +8,14 @@ from builders import (
     FEB,
     JAN,
     JUN,
+    KEYLESS_BY_CAUSE,
+    KEYLESS_ROWS,
     MAR,
     MAY,
     by_cause,
     fx_row,
+    keyless_machine,
+    line_steps,
     mentions,
     saas_account,
     saas_ledger,
@@ -28,7 +32,7 @@ from slayer.core.models import DatasetField, SlayerDataset  # pyright: ignore[re
 from stores import SAAS_STORE, delete_dataset, edit_dataset, read_csv
 
 from metric_trees import AccountPeriod, StateStock, StepLog, compute_ledger
-from metric_trees.source import check_store, read_steps
+from metric_trees.source import check_store, read_rows, read_steps
 
 MAY_10 = date(2026, 5, 10)
 
@@ -187,6 +191,16 @@ def test_account_change_gives_a_step_to_every_line():
 def test_dated_table_step_only_for_matching_lines():
     table_steps = {(s.account, s.line, s.date) for s in saas_steps().steps if s.seq == -1}
     assert table_steps == {("a2", "a2-l1", MAR), ("a2", "a2-l1", MAY)}
+
+
+def test_keyless_tables():
+    rows = KEYLESS_ROWS
+    tables = {t: rows[t] for t in ["list_price", "rate_index"]}
+    steps = read_rows(
+        machine=keyless_machine(), accounts=rows["account_changes"], lines=rows["line_changes"], tables=tables
+    )
+    assert line_steps(steps, line="main") == [(JAN, 0, False), (MAR, -1, False), (MAY, 0, False)]
+    assert by_cause(compute_ledger(steps)) == KEYLESS_BY_CAUSE
 
 
 def test_unresolved_lookup():

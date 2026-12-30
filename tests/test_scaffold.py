@@ -3,7 +3,18 @@ from pathlib import Path
 
 import duckdb
 import pytest
-from builders import mentions, saas_ledger, saas_machine, saas_mapping, saas_steps, scaffolded_store
+from builders import (
+    KEYLESS_BY_CAUSE,
+    KEYLESS_ROWS,
+    by_cause,
+    keyless_machine,
+    mentions,
+    saas_ledger,
+    saas_machine,
+    saas_mapping,
+    saas_steps,
+    scaffolded_store,
+)
 from stores import SAAS_STORE, dataset, empty_store, read_csv, saas_database, save_dataset
 
 from metric_trees import compute_ledger
@@ -132,6 +143,35 @@ def test_scaffold_over_a_dataset(tmp_path: Path):
 
     assert rate_on_may_10(date(2026, 6, 1)) == 1.0
     assert rate_on_may_10(None) == 1.25
+
+
+KEYLESS_COLUMNS = {
+    "account_changes": "account VARCHAR, date DATE, seq BIGINT, state VARCHAR, region VARCHAR, recorded_at DATE",
+    "line_changes": "account VARCHAR, line VARCHAR, date DATE, seq BIGINT, stopped BOOLEAN, seats DOUBLE",
+    "list_price": "base DOUBLE, seat_price DOUBLE, recorded_at DATE",
+    "rate_index": "valid_from DATE, rate DOUBLE, recorded_at DATE",
+}
+
+
+def test_scaffold_over_a_dataset_of_keyless_tables(tmp_path: Path):
+    database = tmp_path / "keyless.duckdb"
+    datasets: dict[str, DatasetMapping] = {}
+    with duckdb.connect(str(database)) as con:
+        for name, ddl in KEYLESS_COLUMNS.items():
+            columns = [c.split()[0] for c in ddl.split(", ")]
+            _ = con.execute(f"CREATE TABLE src_{name} ({ddl})")
+            values = [tuple(r.get(c) for c in columns) for r in KEYLESS_ROWS[name]]
+            _ = con.executemany(f"INSERT INTO src_{name} VALUES ({', '.join('?' * len(columns))})", values)
+            datasets[name] = DatasetMapping(dataset=f"raw_{name}", columns={c: c for c in columns})
+    store = empty_store(tmp_path / "store", database=database)
+    for name, d in datasets.items():
+        fields = [{"name": c} for c in d.columns]
+        source = f"SELECT * FROM src_{name}"
+        save_dataset(store, {"name": f"raw_{name}", "data_source": "saas", "source": source, "fields": fields})
+    mapping = SourceMapping(datasource="saas", datasets=datasets)
+    _ = scaffolded_store(store, database=None, mapping=mapping, machine=keyless_machine())
+    assert check_store(storage=store, machine=keyless_machine()) == []
+    assert by_cause(compute_ledger(read_steps(storage=store, machine=keyless_machine()))) == KEYLESS_BY_CAUSE
 
 
 def test_scaffold_refuses_a_mapping_without_a_contract_dataset(tmp_path: Path):

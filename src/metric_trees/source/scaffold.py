@@ -92,13 +92,12 @@ def _over_relation(*, contract: Contract, relation: str, columns: dict[str, str]
         visible = f"{{? ({recorded} IS NULL OR {recorded} <= '{AS_OF_PLACEHOLDER}') ?}}"
         source = f"SELECT * FROM {relation} WHERE {visible}"
         if contract.table is not None:
-            partition = ", ".join(columns[k] for k in _slot(contract))
-            rank = f"RANK() OVER (PARTITION BY {partition} ORDER BY {recorded} DESC NULLS LAST)"
-            source += f" QUALIFY {rank} = 1"
+            partition = [columns[k] for k in _slot(contract)]
+            source += f" QUALIFY RANK() {_over(partition=partition, order=f'{recorded} DESC NULLS LAST')} = 1"
     fields: list[Json] = [_field(name=f, kind=t, column=columns[f]) for f, t in contract.fields.items() if f in columns]
     if contract.dated:
-        partition = ", ".join(columns[k] for k in _keys(contract))
-        end = f"LEAD({columns[VALID_FROM]}) OVER (PARTITION BY {partition} ORDER BY {columns[VALID_FROM]})"
+        start, partition = columns[VALID_FROM], [columns[k] for k in _keys(contract)]
+        end = f"LEAD({start}) {_over(partition=partition, order=start)}"
         fields.append({"name": VALID_TO, "datatype": FieldType.DATE.value, "expression": end})
     return {"source": source, "fields": fields}
 
@@ -118,15 +117,15 @@ def _over_dataset(
         column = f"{dataset}.{recorded}"
         first["filters"] = [f"{column} IS NULL OR {column} <= '{AS_OF_PLACEHOLDER}'"]
         if contract.table is not None:
-            partition = ", ".join(f"{dataset}.{columns[k]}" for k in _slot(contract))
-            rank = f"RANK() OVER (PARTITION BY {partition} ORDER BY {column} DESC NULLS LAST)"
+            partition = [f"{dataset}.{columns[k]}" for k in _slot(contract)]
+            rank = f"RANK() {_over(partition=partition, order=f'{column} DESC NULLS LAST')}"
             dimensions.append({"field": rank, "alias": LATEST_RANK})
             stages.append(_stage(name="latest", over=over, fields=fields, filters=[f"mapped.{LATEST_RANK} = 1"]))
             over = "latest"
     first["dimensions"] = dimensions
     if contract.dated:
-        partition = ", ".join(f"{over}.{k}" for k in _keys(contract))
-        end = f"LEAD({over}.{VALID_FROM}) OVER (PARTITION BY {partition} ORDER BY {over}.{VALID_FROM})"
+        partition = [f"{over}.{k}" for k in _keys(contract)]
+        end = f"LEAD({over}.{VALID_FROM}) {_over(partition=partition, order=f'{over}.{VALID_FROM}')}"
         stages.append(_stage(name="ended", over=over, fields=fields, filters=[], end=end))
     del stages[-1]["name"]
     queries: list[Json] = [*stages]
@@ -167,6 +166,12 @@ _SQL_TYPES = {
     FieldType.BOOLEAN: "BOOLEAN",
     FieldType.DATE: "DATE",
 }
+
+
+def _over(*, partition: list[str], order: str) -> str:
+    """A window clause; a keyless table's rows form one partition."""
+    by = f"PARTITION BY {', '.join(partition)} " if partition else ""
+    return f"OVER ({by}ORDER BY {order})"
 
 
 def _keys(contract: Contract) -> list[str]:
