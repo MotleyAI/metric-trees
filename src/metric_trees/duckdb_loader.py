@@ -3,7 +3,6 @@
 import datetime as dt
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
 try:
     import duckdb
@@ -35,6 +34,6 @@ def read_duckdb(
         )
 
 
-def _rows(*, con: duckdb.DuckDBPyConnection, relation: str) -> list[dict[str, Any]]:
+def _rows(*, con: duckdb.DuckDBPyConnection, relation: str) -> list[dict[str, object]]:
     table = con.table(relation)
     return [dict(zip(table.columns, row, strict=True)) for row in table.fetchall()]

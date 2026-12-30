@@ -28,16 +28,16 @@ def test_valid_initial_state():
     ("initial", "message"),
     [("ghost", "unknown"), ("active", "valued")],
 )
-def test_bad_initial_state_refused(initial, message):
+def test_bad_initial_state_refused(initial: str, message: str):
     with pytest.raises(ValidationError, match=message):
-        simple_machine(initial=initial)
+        _ = simple_machine(initial=initial)
 
 
 def test_missing_initial_state_refused():
     data = simple_machine().model_dump()
     del data["initial"]
     with pytest.raises(ValidationError, match="initial"):
-        StateMachine.model_validate(data)
+        _ = StateMachine.model_validate(data)
 
 
 def test_fixture_machine_is_valid():
@@ -73,19 +73,19 @@ def test_default_product():
         ("'seats' + base + seat_price + rate + seats", "string"),
     ],
 )
-def test_disallowed_syntax_refused(value, construct):
+def test_disallowed_syntax_refused(value: str, construct: str):
     with pytest.raises(ValidationError, match=construct):
-        simple_machine(value=value)
+        _ = simple_machine(value=value)
 
 
 def test_unknown_term_refused():
     with pytest.raises(ValidationError, match="discount"):
-        simple_machine(value="(base + seat_price * seats) * (1 - discount) / rate")
+        _ = simple_machine(value="(base + seat_price * seats) * (1 - discount) / rate")
 
 
 def test_unused_term_refused():
     with pytest.raises(ValidationError, match="rate"):
-        simple_machine(value="base + seat_price * seats")
+        _ = simple_machine(value="base + seat_price * seats")
 
 
 def test_lines_block():
@@ -129,10 +129,10 @@ def test_lookup_declared():
         ({"lookup": Lookup(table="price", column="unit_price")}, "unit_price"),
     ],
 )
-def test_bad_lookup_refused(change, message):
+def test_bad_lookup_refused(change: dict[str, object], message: str):
     terms = [t.model_copy(update=change) if t.name == "seat_price" else t for t in saas_machine().value_terms]
     with pytest.raises(ValidationError, match=message):
-        saas_machine(value_terms=terms)
+        _ = saas_machine(value_terms=terms)
 
 
 def test_undeclared_lookup_key_refused():
@@ -141,7 +141,7 @@ def test_undeclared_lookup_key_refused():
         *[t for t in saas_machine().tables if t.name != "price"],
     ]
     with pytest.raises(ValidationError, match="plan"):
-        saas_machine(tables=tables)
+        _ = saas_machine(tables=tables)
 
 
 def test_default_rate_basis():
@@ -151,38 +151,38 @@ def test_default_rate_basis():
 
 
 @pytest.mark.parametrize("grain", ["month", "quarter", "year"])
-def test_supported_grain(grain):
+def test_supported_grain(grain: str):
     assert simple_machine(grain=grain).grain is Grain(grain)
 
 
 def test_unsupported_grain_refused():
     with pytest.raises(ValidationError):
-        simple_machine(grain="week")
+        _ = simple_machine(grain="week")
 
 
 def test_term_and_transition_clash_refused():
     terms = [*simple_machine().value_terms[:3], Term(name="cancel")]
     with pytest.raises(ValidationError, match="cancel"):
-        simple_machine(value_terms=terms, value="(base + seat_price * seats) / cancel")
+        _ = simple_machine(value_terms=terms, value="(base + seat_price * seats) / cancel")
 
 
 @pytest.mark.parametrize("name", ["residual", "net_change", "endogenous", "churn"])
-def test_reserved_cause_name_refused(name):
+def test_reserved_cause_name_refused(name: str):
     transitions = [*simple_machine().transitions, Transition(name=name, source="churned", target="trial")]
     with pytest.raises(ValidationError, match=name):
-        simple_machine(transitions=transitions)
+        _ = simple_machine(transitions=transitions)
 
 
 def test_attribute_clash_with_line_change_refused():
     attributes = [*saas_machine().attributes, Attribute(name="line_added")]
     with pytest.raises(ValidationError, match="line_added"):
-        saas_machine(attributes=attributes)
+        _ = saas_machine(attributes=attributes)
 
 
 def test_line_change_clash_with_table_refused():
     lines = Lines(added=LineChange(name="fx"), stopped=LineChange(name="line_stopped"))
     with pytest.raises(ValidationError, match="fx"):
-        saas_machine(lines=lines)
+        _ = saas_machine(lines=lines)
 
 
 def test_causes_in_order_with_roles():
@@ -223,7 +223,7 @@ def test_causes_in_order_with_roles():
         (Grain.YEAR, date(2026, 5, 20), date(2026, 1, 1), date(2027, 1, 1)),
     ],
 )
-def test_grain_periods(grain, day, start, next_start):
+def test_grain_periods(grain: Grain, day: date, start: date, next_start: date):
     assert grain.start(day) == start
     assert grain.shift(start, 1) == next_start
     assert grain.shift(next_start, -1) == start

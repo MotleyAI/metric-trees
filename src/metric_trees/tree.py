@@ -1,10 +1,11 @@
 """A metric tree: metrics joined by exact decompositions and by uncertain influences."""
 
 from enum import StrEnum
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from metric_trees.models import Role, _no_duplicates
+from metric_trees.models import Role, no_duplicates
 
 
 class Operator(StrEnum):
@@ -55,7 +56,7 @@ class Decomposition(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "Decomposition":
-        _no_duplicates(kind="operand", names=self.operands)
+        no_duplicates(kind="operand", names=self.operands)
         binary = self.operator in (Operator.RATIO, Operator.DIFFERENCE)
         if binary and len(self.operands) != 2:
             raise ValueError(f"A {self.operator.value} takes exactly two operands")
@@ -81,8 +82,8 @@ class Partition(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "Partition":
-        _no_duplicates(kind="group", names=[g.name for g in self.groups])
-        _no_duplicates(kind="grouped value", names=[v for g in self.groups for v in g.values])
+        no_duplicates(kind="group", names=[g.name for g in self.groups])
+        no_duplicates(kind="grouped value", names=[v for g in self.groups for v in g.values])
         return self
 
 
@@ -100,7 +101,7 @@ class Metric(BaseModel):
     def _check(self) -> "Metric":
         if self.baseline is Scenario.ACTUAL:
             raise ValueError(f"Metric {self.name!r}: the actual cannot be its own baseline")
-        _no_duplicates(kind="partition dimension", names=[p.dimension for p in self.partitions])
+        no_duplicates(kind="partition dimension", names=[p.dimension for p in self.partitions])
         return self
 
     @property
@@ -111,7 +112,7 @@ class Metric(BaseModel):
 class Influence(BaseModel):
     """An influence edge: a change in `from` is believed to move `to`."""
 
-    model_config = ConfigDict(populate_by_name=True, serialize_by_alias=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(populate_by_name=True, serialize_by_alias=True)
 
     source: str = Field(alias="from")
     target: str = Field(alias="to")
@@ -130,7 +131,7 @@ class MetricTree(BaseModel):
 
     @model_validator(mode="after")
     def _check(self) -> "MetricTree":
-        _no_duplicates(kind="metric", names=[m.name for m in self.metrics])
+        no_duplicates(kind="metric", names=[m.name for m in self.metrics])
         known = {m.name for m in self.metrics}
         for m in self.metrics:
             for d in m.decompositions:
@@ -145,5 +146,5 @@ class MetricTree(BaseModel):
                 raise ValueError(f"Influence {i.source!r} -> {i.target!r} refers to unknown metric(s) {unknown}")
             if i.source == i.target:
                 raise ValueError(f"Influence from {i.source!r} to itself")
-        _no_duplicates(kind="influence", names=[f"{i.source} -> {i.target}" for i in self.metric_impacts])
+        no_duplicates(kind="influence", names=[f"{i.source} -> {i.target}" for i in self.metric_impacts])
         return self

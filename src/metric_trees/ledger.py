@@ -6,6 +6,7 @@ from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping
 from itertools import combinations
 from math import factorial
+from typing import final
 
 from pydantic import BaseModel
 
@@ -84,6 +85,7 @@ class Ledger(BaseModel):
         return self.log.machine
 
 
+@final
 class _History:
     """One account's intervals, queried by step key."""
 
@@ -125,6 +127,7 @@ class _History:
         return {name: row for name, row in present.items() if row is not None}
 
 
+@final
 class _Valuer:
     """Line values and their attribution to changed inputs."""
 
@@ -253,6 +256,7 @@ class _Tallies:
 _Snapshot = tuple[AccountInterval | None, dict[str, LineInterval]]  # the account's state after a step
 
 
+@final
 class _AccountSteps:
     """One account's steps booked as entries, with their counts added to the tallies."""
 
@@ -302,7 +306,7 @@ class _AccountSteps:
             where = f"Account {self.account!r} line {line!r} on {day}"
             amount = self.valuer.value(account=after[0], line=after[1].get(line), on=day, where=where)
             amount -= self.valuer.value(account=before[0], line=before[1].get(line), on=on_b, where=where)
-            self._book(key=key, line=line, cause=transition.name, amount=amount, movement=transition.movement)
+            _ = self._book(key=key, line=line, cause=transition.name, amount=amount, movement=transition.movement)
 
     def _in_state(self, *, key: Key, before: _Snapshot, after: _Snapshot) -> None:
         """Lines added or stopped go to the line changes; other lines' changes are split over their inputs."""
@@ -317,7 +321,7 @@ class _AccountSteps:
                     continue
                 split = self.valuer.split(before=(account_b, line_b, on_b), after=(account_a, line_a, day), where=where)
                 for cause, amount in sorted(split, key=lambda s: self.causes[s[0]]):
-                    self._book(key=key, line=line, cause=cause, amount=amount)
+                    _ = self._book(key=key, line=line, cause=cause, amount=amount)
                 continue
             assert self.machine.lines is not None  # implicit lines never start or stop
             if line_b is None:
@@ -383,7 +387,7 @@ def _shapley(*, players: list[str], value: Callable[[frozenset[str]], float]) ->
         return cache[coalition]
 
     n = len(players)
-    shares = []
+    shares: list[tuple[str, float]] = []
     for player in players:
         others = [p for p in players if p != player]
         total = 0.0
@@ -411,7 +415,7 @@ def _periods(*, log: EventLog, histories: Mapping[str, _History], last_date: dt.
         return []
     grain = log.machine.grain
     period, last = grain.start(min(h.start for h in histories.values())), grain.start(last_date)
-    periods = []
+    periods: list[dt.date] = []
     while period <= last:
         periods.append(period)
         period = grain.shift(period, 1)
@@ -445,7 +449,8 @@ def _close(
     by_period: dict[tuple[str, dt.date], list[PeriodEntry]] = defaultdict(list)
     for e in period_entries:
         by_period[(e.entity_id, e.period)].append(e)
-    rolls, states = [], []
+    rolls: list[RollForward] = []
+    states: list[AccountPeriod] = []
     stocks: Counter[tuple[dt.date, str]] = Counter()
 
     def at(history: _History, *, account: str, day: dt.date) -> tuple[float, str]:

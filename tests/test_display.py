@@ -2,9 +2,9 @@ import ast
 import sys
 from pathlib import Path
 
-import metric_trees.display
 from builders import JUN
 
+import metric_trees.display
 from metric_trees import EvaluatedTree, Metric, MetricTree, NodeValue, Partition, Scenario, render
 
 GOLDEN = Path(__file__).parent / "golden"
@@ -102,7 +102,7 @@ def test_cut():
 
 def test_uses_only_the_standard_library():
     source = Path(metric_trees.display.__file__).read_text()
-    imported = set()
+    imported: set[str] = set()
     for statement in ast.walk(ast.parse(source)):
         if isinstance(statement, ast.Import):
             imported |= {a.name.split(".")[0] for a in statement.names}

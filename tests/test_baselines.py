@@ -1,5 +1,5 @@
 from datetime import date
-from typing import ClassVar
+from typing import ClassVar, override
 
 import pytest
 from builders import APR, JUN, MAY
@@ -22,7 +22,7 @@ from metric_trees import (
 PROVIDERS = [PreviousPeriod(), PreviousYear()]
 
 
-def tree(**leaf_updates) -> MetricTree:
+def tree(**leaf_updates: dict[str, object]) -> MetricTree:
     """net_change = a (unspecified, PP) + b (exogenous, PP) + c (endogenous, MD)."""
     leaves = {
         "a": Metric(name="a"),
@@ -115,7 +115,8 @@ def test_custom_provider():
     class FlatPlan(BaselineProvider):
         scenario: ClassVar[Scenario] = Scenario.PLAN
 
-        def baseline(self, *, actuals, metric, period, segment=None):
+        @override
+        def baseline(self, *, actuals: Actuals, metric: str, period: date, segment: str | None = None) -> float | None:
             return 100.0
 
     evaluated = evaluate(
@@ -150,7 +151,8 @@ def test_override_per_leaf():
     class FlatModel(BaselineProvider):
         scenario: ClassVar[Scenario] = Scenario.MODELLED
 
-        def baseline(self, *, actuals, metric, period, segment=None):
+        @override
+        def baseline(self, *, actuals: Actuals, metric: str, period: date, segment: str | None = None) -> float | None:
             return 35.0
 
     evaluated = evaluate(
@@ -284,7 +286,7 @@ def test_baseline_on_a_parent_refused():
     metrics[0] = metrics[0].model_copy(update={"baseline": Scenario.PREVIOUS_YEAR})
     parent_baseline = MetricTree(metrics=metrics)
     with pytest.raises(ValueError, match="net_change"):
-        evaluate(tree=parent_baseline, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+        _ = evaluate(tree=parent_baseline, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
 
 
 def test_product_decomposition_refused():
@@ -298,13 +300,12 @@ def test_product_decomposition_refused():
         }
     )
     with pytest.raises(ValueError, match="only sum decompositions"):
-        evaluate(tree=product, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+        _ = evaluate(tree=product, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
 
 
-def test_provider_base_has_no_baseline():
-    provider = BaselineProvider()
-    with pytest.raises(NotImplementedError):
-        provider.baseline(actuals=ACTUALS, metric="a", period=MAY)
+def test_provider_base_is_abstract():
+    with pytest.raises(TypeError, match="abstract"):
+        _ = BaselineProvider()  # pyright: ignore[reportAbstractUsage]  # deliberate: the base gives no baseline
 
 
 def test_two_decompositions_refused():
@@ -325,7 +326,7 @@ def test_two_decompositions_refused():
         }
     )
     with pytest.raises(ValueError, match="one decomposition"):
-        evaluate(tree=alternatives, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+        _ = evaluate(tree=alternatives, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
 
 
 def test_decomposition_cycle_refused():

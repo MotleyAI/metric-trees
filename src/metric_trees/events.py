@@ -4,7 +4,6 @@ import datetime as dt
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
 from itertools import groupby, pairwise
-from typing import Any
 
 from pydantic import BaseModel, PrivateAttr, model_validator
 
@@ -126,37 +125,33 @@ class EventLog(BaseModel):
         cls,
         *,
         machine: StateMachine,
-        accounts: Iterable[Mapping[str, Any]],
-        lines: Iterable[Mapping[str, Any]],
-        tables: Mapping[str, Iterable[Mapping[str, Any]]] | None = None,
+        accounts: Iterable[Mapping[str, object]],
+        lines: Iterable[Mapping[str, object]],
+        tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
         as_of: dt.date | None = None,
     ) -> "EventLog":
         """Build from flat rows (e.g. `csv.DictReader`): fixed fields plus one column per term or attribute."""
         account_attributes = [a.name for a in machine.attributes_at(Level.ACCOUNT)]
         line_attributes = [a.name for a in machine.attributes_at(Level.LINE)]
         terms = [t.name for t in machine.input_terms]
-        account_rows = []
+        account_rows: list[AccountInterval] = []
         for i, raw in enumerate(accounts):
             row = _clean(raw)
             _known_columns(kind="account", index=i, row=row, known={*ACCOUNT_FIELDS, *account_attributes})
+            attributes = {a: _text(row[a]) for a in account_attributes if a in row}
             account_rows.append(
-                AccountInterval(
-                    **_fields(row=row, names=ACCOUNT_FIELDS),
-                    attributes={a: _text(row[a]) for a in account_attributes if a in row},
-                )
+                AccountInterval.model_validate(_fields(row=row, names=ACCOUNT_FIELDS) | {"attributes": attributes})
             )
-        line_rows = []
+        line_rows: list[LineInterval] = []
         for i, raw in enumerate(lines):
             row = _clean(raw)
             _known_columns(kind="line", index=i, row=row, known={*LINE_FIELDS, *terms, *line_attributes})
-            line_rows.append(
-                LineInterval(
-                    **_fields(row=row, names=LINE_FIELDS),
-                    terms={t: row[t] for t in terms if t in row},
-                    attributes={a: _text(row[a]) for a in line_attributes if a in row},
-                )
-            )
-        lookup_rows = []
+            extra = {
+                "terms": {t: row[t] for t in terms if t in row},
+                "attributes": {a: _text(row[a]) for a in line_attributes if a in row},
+            }
+            line_rows.append(LineInterval.model_validate(_fields(row=row, names=LINE_FIELDS) | extra))
+        lookup_rows: list[LookupRow] = []
         definitions = {t.name: t for t in machine.tables}
         for name, rows in (tables or {}).items():
             table = definitions.get(name)
@@ -165,7 +160,7 @@ class EventLog(BaseModel):
             for i, raw in enumerate(rows):
                 row = _clean(raw)
                 _known_columns(kind=f"{name!r}", index=i, row=row, known={*LOOKUP_FIELDS, *table.keys, *table.columns})
-                fields = {
+                fields: dict[str, object] = {
                     "table": name,
                     "keys": {k: _text(row.get(k)) for k in table.keys},
                     "columns": {c: row.get(c) for c in table.columns},
@@ -189,7 +184,7 @@ class EventLog(BaseModel):
         for s in [*accounts, *lines]:
             if grain.start(s.period) != s.period:
                 raise ValueError(f"Snapshot period {s.period} of {s.account!r} is not the start of a {grain.value}")
-        last = {}
+        last: dict[str, dt.date] = {}
         for s in accounts:
             last[s.account] = max(last.get(s.account, s.period), s.period)
 
@@ -289,14 +284,14 @@ class EventLog(BaseModel):
             if rows[0].valid_from != starts[account] or not contiguous or rows[-1].valid_to is not None:
                 raise ValueError(
                     f"Line {names[0]!r} of account {account!r} starts late or stops, "
-                    "but the machine declares no lines, so line changes cannot occur"
+                    + "but the machine declares no lines, so line changes cannot occur"
                 )
 
     def _check_lookups_resolve(self) -> None:
         tables = sorted({t.lookup.table for t in self.machine.value_terms if t.lookup})
         if not tables:
             return
-        accounts = defaultdict(list)
+        accounts: dict[str, list[AccountInterval]] = defaultdict(list)
         for r in self.accounts:
             accounts[r.account].append(r)
         for line in self.lines:
@@ -310,7 +305,7 @@ class EventLog(BaseModel):
                 on = max(account.valid_from, line.valid_from)
                 for table in tables:
                     try:
-                        self.lookup(table=table, keys=keys, on=on)
+                        _ = self.lookup(table=table, keys=keys, on=on)
                     except ValueError as e:
                         raise ValueError(f"Line {line.line!r} of account {line.account!r} on {on}: {e}") from e
 
@@ -376,20 +371,20 @@ def _overlap(*, a: tuple[dt.date, dt.date | None], b: tuple[dt.date, dt.date | N
     return (a[1] is None or b[0] < a[1]) and (b[1] is None or a[0] < b[1])
 
 
-def _clean(row: Mapping[str, Any]) -> dict[str, Any]:
+def _clean(row: Mapping[str, object]) -> dict[str, object]:
     """Empty strings are nulls."""
     return {k: (None if isinstance(v, str) and v == "" else v) for k, v in row.items()}
 
 
-def _known_columns(*, kind: str, index: int, row: Mapping[str, Any], known: set[str]) -> None:
+def _known_columns(*, kind: str, index: int, row: Mapping[str, object], known: set[str]) -> None:
     unknown = sorted(set(row) - known)
     if unknown:
         raise ValueError(f"{kind} row {index}: unknown column(s) {unknown}")
 
 
-def _fields(*, row: Mapping[str, Any], names: Iterable[str]) -> dict[str, Any]:
+def _fields(*, row: Mapping[str, object], names: Iterable[str]) -> dict[str, object]:
     return {n: row[n] for n in names if row.get(n) is not None}
 
 
-def _text(value: Any) -> str | None:
+def _text(value: object) -> str | None:
     return None if value is None else str(value)

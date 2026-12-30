@@ -54,7 +54,7 @@ SAAS_TREE = {
 }
 
 
-def tree(**overrides) -> MetricTree:
+def tree(**overrides: object) -> MetricTree:
     return MetricTree.model_validate(SAAS_TREE | overrides)
 
 
@@ -95,7 +95,7 @@ def test_baseline_follows_role_unless_set():
 
 def test_actual_as_baseline_refused():
     with pytest.raises(ValidationError, match="its own baseline"):
-        Metric(name="fx", baseline=Scenario.ACTUAL)
+        _ = Metric(name="fx", baseline=Scenario.ACTUAL)
 
 
 @pytest.mark.parametrize(
@@ -107,9 +107,9 @@ def test_actual_as_baseline_refused():
         (Operator.SUM, ["a", "a"], "Duplicate operand"),
     ],
 )
-def test_bad_operands_refused(operator, operands, message):
+def test_bad_operands_refused(operator: Operator, operands: list[str], message: str):
     with pytest.raises(ValidationError, match=message):
-        Decomposition(operator=operator, operands=operands)
+        _ = Decomposition(operator=operator, operands=operands)
 
 
 def test_one_operand_sum_allowed():
@@ -118,41 +118,45 @@ def test_one_operand_sum_allowed():
 
 def test_ratio_and_difference_take_two():
     assert Decomposition(operator=Operator.RATIO, operands=["revenue", "orders"]).operands == ["revenue", "orders"]
-    Decomposition(operator=Operator.DIFFERENCE, operands=["revenue", "cost"])
+    _ = Decomposition(operator=Operator.DIFFERENCE, operands=["revenue", "cost"])
 
 
 def test_duplicate_group_refused():
     groups = [Group(name="emea", values=["uk"]), Group(name="emea", values=["de"])]
     with pytest.raises(ValidationError, match="Duplicate group"):
-        Partition(dimension="region", groups=groups)
+        _ = Partition(dimension="region", groups=groups)
 
 
 def test_value_in_two_groups_refused():
     groups = [Group(name="emea", values=["uk"]), Group(name="north", values=["uk"])]
     with pytest.raises(ValidationError, match="Duplicate grouped value"):
-        Partition(dimension="region", groups=groups)
+        _ = Partition(dimension="region", groups=groups)
 
 
 def test_dimension_partitioned_twice_refused():
     partitions = [Partition(dimension="region"), Partition(dimension="region")]
     with pytest.raises(ValidationError, match="Duplicate partition dimension"):
-        Metric(name="revenue", partitions=partitions)
+        _ = Metric(name="revenue", partitions=partitions)
 
 
 def test_duplicate_metric_refused():
     metrics = [Metric(name="a"), Metric(name="a")]
     with pytest.raises(ValidationError, match="Duplicate metric"):
-        MetricTree(metrics=metrics)
+        _ = MetricTree(metrics=metrics)
 
 
 def test_unknown_operand_refused():
     with pytest.raises(ValidationError, match="unknown metric"):
-        tree(metrics=[{"name": "a", "decompositions": [{"operator": "sum", "operands": ["b", "c"]}]}, {"name": "b"}])
+        _ = tree(
+            metrics=[{"name": "a", "decompositions": [{"operator": "sum", "operands": ["b", "c"]}]}, {"name": "b"}]
+        )
 
 
 def test_self_operand_refused():
     with pytest.raises(ValidationError, match="its own decomposition"):
-        tree(metrics=[{"name": "a", "decompositions": [{"operator": "sum", "operands": ["a", "b"]}]}, {"name": "b"}])
+        _ = tree(
+            metrics=[{"name": "a", "decompositions": [{"operator": "sum", "operands": ["a", "b"]}]}, {"name": "b"}]
+        )
 
 
 def test_alternative_decompositions_allowed():
@@ -180,12 +184,12 @@ def test_alternative_decompositions_allowed():
         ({"from": "list_price", "to": "churn", "lag": -1}, "greater than or equal to 0"),
     ],
 )
-def test_bad_influence_refused(impact, message):
+def test_bad_influence_refused(impact: dict[str, object], message: str):
     with pytest.raises(ValidationError, match=message):
-        tree(metric_impacts=[impact])
+        _ = tree(metric_impacts=[impact])
 
 
 def test_duplicate_influence_refused():
     impact = {"from": "list_price", "to": "churn"}
     with pytest.raises(ValidationError, match="Duplicate influence"):
-        tree(metric_impacts=[impact, impact])
+        _ = tree(metric_impacts=[impact, impact])

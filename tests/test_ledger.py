@@ -23,10 +23,13 @@ from builders import (
 )
 
 from metric_trees import (
+    AccountInterval,
     CohortSize,
     EventLog,
     Grain,
+    Ledger,
     LineChange,
+    LineInterval,
     Lines,
     LookupRow,
     Movement,
@@ -40,7 +43,13 @@ from metric_trees import (
 ACCOUNTS = ["a1", "a2", "a3", "a4", "a5", "a6"]
 
 
-def simple_ledger(*, accounts, lines, as_of=None, **machine_updates):
+def simple_ledger(
+    *,
+    accounts: list[AccountInterval],
+    lines: list[LineInterval],
+    as_of: date | None = None,
+    **machine_updates: object,
+) -> Ledger:
     return compute_ledger(
         EventLog(machine=simple_machine(**machine_updates), accounts=accounts, lines=lines, as_of=as_of)
     )
@@ -102,7 +111,7 @@ def test_undeclared_pair_refused():
     accounts = [acct(start=JAN, end=FEB, state="trial"), acct(start=FEB, state="churned")]
     lines = [simple_line(start=JAN)]
     with pytest.raises(ValueError, match=r"(?s)a1.*2026-02-01.*trial.*churned"):
-        simple_ledger(accounts=accounts, lines=lines)
+        _ = simple_ledger(accounts=accounts, lines=lines)
 
 
 def test_value_less_transition():
@@ -259,7 +268,7 @@ def test_change_on_first_day():
         (Grain.YEAR, [JAN]),
     ],
 )
-def test_every_account_period_closes(grain, periods):
+def test_every_account_period_closes(grain: Grain, periods: list[date]):
     ledger = saas_ledger(grain=grain)
     assert ledger.periods == periods
     for account in ACCOUNTS:
@@ -351,8 +360,8 @@ def test_stock_at_period_start():
 
 
 def test_conversion_cohort():
-    accounts = []
-    lines = []
+    accounts: list[AccountInterval] = []
+    lines: list[LineInterval] = []
     for account, trial, converted in [
         ("a1", date(2026, 1, 5), date(2026, 1, 20)),
         ("a2", date(2026, 1, 10), date(2026, 1, 25)),
@@ -379,10 +388,10 @@ def test_no_cohorts_for_period_stock_transitions():
 def test_non_finite_value_names_account_line_and_date():
     accounts, lines = [acct(start=JAN, state="active")], [simple_line(start=JAN, rate=0)]
     with pytest.raises(ValueError, match=r"(?s)a1.*main.*2026-01-01"):
-        simple_ledger(accounts=accounts, lines=lines)
+        _ = simple_ledger(accounts=accounts, lines=lines)
 
 
 def test_no_lines_machine_refuses_line_change():
     accounts, lines = [acct(start=JAN, state="active")], [simple_line(start=JAN, end=MAR)]
     with pytest.raises(ValueError, match="main"):
-        simple_ledger(accounts=accounts, lines=lines)
+        _ = simple_ledger(accounts=accounts, lines=lines)

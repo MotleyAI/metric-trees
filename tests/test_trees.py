@@ -147,7 +147,7 @@ def test_drivers_actuals():
 
 
 @pytest.mark.parametrize("rule", list(MovementRule))
-def test_movements_children_sum_to_parent(rule):
+def test_movements_children_sum_to_parent(rule: MovementRule):
     assert_children_sum(movements_tree(ledger=LEDGER, rule=rule))
 
 
@@ -213,18 +213,18 @@ def test_line_starting_and_stopping_in_period():
 
 
 @pytest.mark.parametrize("cut", ["region", "tier"])
-def test_segments_sum(cut):
+def test_segments_sum(cut: str):
     assert_segments_sum(drivers_tree(ledger=LEDGER, cut=cut))
     for rule in MovementRule:
         assert_segments_sum(movements_tree(ledger=LEDGER, rule=rule, cut=cut))
 
 
 @pytest.mark.parametrize("cut", ["region", "tier"])
-def test_cut_children_sum_to_parent(cut):
+def test_cut_children_sum_to_parent(cut: str):
     assert_children_sum(drivers_tree(ledger=LEDGER, cut=cut))
     assert_children_sum(movements_tree(ledger=LEDGER, cut=cut))
 
 
 def test_unknown_cut_refused():
     with pytest.raises(ValueError, match="colour"):
-        drivers_tree(ledger=LEDGER, cut="colour")
+        _ = drivers_tree(ledger=LEDGER, cut="colour")

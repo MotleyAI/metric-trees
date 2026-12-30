@@ -2,6 +2,7 @@
 
 import datetime as dt
 from collections.abc import Iterable, Mapping
+from typing import final
 
 from pydantic import BaseModel
 
@@ -52,7 +53,7 @@ def evaluate(
     _check_acyclic(tree)
     evaluator = _Evaluator(tree=tree, actuals=actuals, period=period, providers=providers, override=override)
     segments = sorted({a.segment for a in actuals.values if a.segment is not None})
-    nodes = []
+    nodes: list[NodeValue] = []
     for m in tree.metrics:
         nodes.append(evaluator.roll(name=m.name, segment=None).value)
         if m.partitions:
@@ -87,6 +88,7 @@ def _check_acyclic(tree: MetricTree) -> None:
         visit(m.name, [])
 
 
+@final
 class _Evaluator:
     """Leaf baselines from providers, summed up through the tree, memoised per node and segment."""
 
@@ -145,7 +147,7 @@ class _Evaluator:
     def _parent(self, metric: Metric, segment: str | None) -> _Rolled:
         children = [self.roll(name=o, segment=segment) for o in metric.decompositions[0].operands]
         missing = sum(c.missing for c in children)
-        scenarios = set().union(*(c.scenarios for c in children))
+        scenarios = {s for c in children for s in c.scenarios}
         baseline, flags = None, []
         if missing:
             flags = [f"{missing} {'leaf' if missing == 1 else 'leaves'} without baseline"]

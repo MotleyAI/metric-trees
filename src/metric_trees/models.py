@@ -3,7 +3,7 @@
 import datetime as dt
 from collections import Counter
 from enum import StrEnum
-from typing import Any
+from typing import cast
 
 from pydantic import BaseModel, PrivateAttr, field_validator, model_validator
 
@@ -171,18 +171,18 @@ class StateMachine(BaseModel):
 
     @field_validator("attributes", mode="before")
     @classmethod
-    def _plain_attributes(cls, value: Any) -> Any:
+    def _plain_attributes(cls, value: object) -> object:
         if isinstance(value, list):
-            return [{"name": a} if isinstance(a, str) else a for a in value]
+            return [{"name": a} if isinstance(a, str) else a for a in cast(list[object], value)]
         return value
 
     @model_validator(mode="after")
     def _check(self) -> "StateMachine":
-        _no_duplicates(kind="state", names=[s.name for s in self.states])
-        _no_duplicates(kind="transition", names=[t.name for t in self.transitions])
-        _no_duplicates(kind="value term", names=[t.name for t in self.value_terms])
-        _no_duplicates(kind="attribute", names=[a.name for a in self.attributes])
-        _no_duplicates(kind="table", names=[t.name for t in self.tables])
+        no_duplicates(kind="state", names=[s.name for s in self.states])
+        no_duplicates(kind="transition", names=[t.name for t in self.transitions])
+        no_duplicates(kind="value term", names=[t.name for t in self.value_terms])
+        no_duplicates(kind="attribute", names=[a.name for a in self.attributes])
+        no_duplicates(kind="table", names=[t.name for t in self.tables])
         known = {s.name for s in self.states}
         for t in self.transitions:
             unknown = [s for s in (t.source, t.target) if s not in known]
@@ -347,7 +347,7 @@ def _check_movement(*, transition: Transition, valued: set[str]) -> None:
         raise ValueError(f"Transition {transition.name!r}: {movement.value} must enter a valued state")
 
 
-def _no_duplicates(*, kind: str, names: list[str]) -> None:
+def no_duplicates(*, kind: str, names: list[str]) -> None:
     dupes = sorted(n for n, c in Counter(names).items() if c > 1)
     if dupes:
         raise ValueError(f"Duplicate {kind} name(s): {dupes}")

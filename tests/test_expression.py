@@ -20,13 +20,13 @@ def test_used_terms():
     ("values", "expected"),
     [({"a": None, "b": 7}, 7), ({"a": 3, "b": 7}, 3)],
 )
-def test_coalesce_takes_first_non_null(values, expected):
+def test_coalesce_takes_first_non_null(values: dict[str, float | None], expected: float):
     assert parse("coalesce(a, b)", "a", "b").evaluate(values=values) == expected
 
 
 def test_coalesce_takes_two_arguments():
     with pytest.raises(ValueError, match="coalesce"):
-        parse("coalesce(a, b, c)", "a", "b", "c")
+        _ = parse("coalesce(a, b, c)", "a", "b", "c")
 
 
 def test_default_product():
@@ -48,28 +48,28 @@ def test_default_product():
         ("[a]", "List"),
     ],
 )
-def test_disallowed_constructs(source, construct):
+def test_disallowed_constructs(source: str, construct: str):
     with pytest.raises(ValueError, match=construct):
-        parse(source, "a")
+        _ = parse(source, "a")
 
 
 def test_unknown_term():
     with pytest.raises(ValueError, match="b"):
-        parse("a * b", "a")
+        _ = parse("a * b", "a")
 
 
 def test_unused_term():
     with pytest.raises(ValueError, match="c"):
-        parse("a * b", "a", "b", "c")
+        _ = parse("a * b", "a", "b", "c")
 
 
 def test_syntax_error():
     with pytest.raises(ValueError):
-        parse("a *", "a")
+        _ = parse("a *", "a")
 
 
 @pytest.mark.parametrize("values", [{"a": 1, "b": 0}, {"a": 1e308, "b": 1e-308}])
-def test_non_finite_value(values):
+def test_non_finite_value(values: dict[str, float | None]):
     expr = parse("a / b", "a", "b")
     with pytest.raises(ValueError, match="non-finite"):
-        expr.evaluate(values=values)
+        _ = expr.evaluate(values=values)

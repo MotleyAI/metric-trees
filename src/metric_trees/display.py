@@ -22,7 +22,7 @@ def render(evaluated: EvaluatedTree) -> str:
         for label, n in _rows(evaluated)
     ]
     widths = [max(len(row[i]) for row in cells) for i in range(5)]
-    lines = []
+    lines: list[str] = []
     for name, actual, baseline, contribution, scenario, flags in cells:
         padded = [
             name.ljust(widths[0]),

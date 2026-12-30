@@ -4,7 +4,7 @@ import datetime as dt
 from collections import defaultdict
 from collections.abc import Iterable
 from enum import StrEnum
-from typing import Any
+from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -25,7 +25,7 @@ class TruthRow(BaseModel):
 
     @field_validator("line", "movement", mode="before")
     @classmethod
-    def _empty_is_null(cls, value: Any) -> Any:
+    def _empty_is_null(cls, value: object) -> object:
         return None if value == "" else value
 
 
@@ -40,7 +40,7 @@ class CompareMode(StrEnum):
 
 
 class ComparisonKey(BaseModel):
-    model_config = ConfigDict(frozen=True)
+    model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
     account: str
     line: str | None

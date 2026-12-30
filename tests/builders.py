@@ -14,6 +14,7 @@ from metric_trees import (
     Movement,
     RateBasis,
     Role,
+    RollForward,
     State,
     StateMachine,
     Term,
@@ -31,11 +32,11 @@ def read_csv(name: str) -> list[dict[str, str]]:
         return list(csv.DictReader(f))
 
 
-def saas_machine(**updates) -> StateMachine:
+def saas_machine(**updates: object) -> StateMachine:
     return StateMachine.model_validate(json.loads((SAAS / "machine.json").read_text()) | updates)
 
 
-def saas_log(*, as_of: date | None = None, **machine_updates) -> EventLog:
+def saas_log(*, as_of: date | None = None, **machine_updates: object) -> EventLog:
     return EventLog.from_rows(
         machine=saas_machine(**machine_updates),
         accounts=read_csv("accounts.csv"),
@@ -45,7 +46,7 @@ def saas_log(*, as_of: date | None = None, **machine_updates) -> EventLog:
     )
 
 
-def saas_ledger(*, as_of: date | None = None, **machine_updates) -> Ledger:
+def saas_ledger(*, as_of: date | None = None, **machine_updates: object) -> Ledger:
     return compute_ledger(saas_log(as_of=as_of, **machine_updates))
 
 
@@ -53,9 +54,9 @@ def truth_rows() -> list[TruthRow]:
     return [TruthRow.model_validate(r) for r in read_csv("truth.csv")]
 
 
-def simple_machine(**updates) -> StateMachine:
+def simple_machine(**updates: object) -> StateMachine:
     """No lines, no lookups: value = (base + seat_price × seats) / rate."""
-    fields = {
+    fields: dict[str, object] = {
         "entity": "account",
         "initial": "lead",
         "states": [State(name="lead"), State(name="trial"), State(name="active", valued=True), State(name="churned")],
@@ -85,9 +86,24 @@ def simple_machine(**updates) -> StateMachine:
 
 
 def acct(
-    *, account: str = "a1", start: date, state: str, end: date | None = None, seq: int = 0, **kw
+    *,
+    account: str = "a1",
+    start: date,
+    state: str,
+    end: date | None = None,
+    seq: int = 0,
+    attributes: dict[str, str | None] | None = None,
+    recorded_at: date | None = None,
 ) -> AccountInterval:
-    return AccountInterval(account=account, valid_from=start, valid_to=end, seq=seq, state=state, **kw)
+    return AccountInterval(
+        account=account,
+        valid_from=start,
+        valid_to=end,
+        seq=seq,
+        state=state,
+        attributes=attributes or {},
+        recorded_at=recorded_at,
+    )
 
 
 def simple_line(
@@ -101,10 +117,12 @@ def simple_line(
     rate: float = 1.0,
     base: float = 100,
     seat_price: float = 10,
-    **kw,
+    recorded_at: date | None = None,
 ) -> LineInterval:
     terms: dict[str, float | None] = {"base": base, "seat_price": seat_price, "seats": seats, "rate": rate}
-    return LineInterval(account=account, line=line, valid_from=start, valid_to=end, seq=seq, terms=terms, **kw)
+    return LineInterval(
+        account=account, line=line, valid_from=start, valid_to=end, seq=seq, terms=terms, recorded_at=recorded_at
+    )
 
 
 def saas_line(
@@ -118,7 +136,6 @@ def saas_line(
     product: str = "core",
     tier: str = "basic",
     price_version: str = "v1",
-    **kw,
 ) -> LineInterval:
     """A line of the fixture machine; core basic v1 is worth 20 + 10 × seats."""
     return LineInterval(
@@ -129,11 +146,12 @@ def saas_line(
         seq=seq,
         terms={"seats": seats, "discount": 0, "custom_seat_price": None},
         attributes={"product": product, "tier": tier, "price_version": price_version},
-        **kw,
     )
 
 
-def saas_account(*, account: str = "a1", start: date, state: str, end: date | None = None, seq: int = 0):
+def saas_account(
+    *, account: str = "a1", start: date, state: str, end: date | None = None, seq: int = 0
+) -> AccountInterval:
     return acct(
         account=account,
         start=start,
@@ -154,16 +172,18 @@ def saas_tables() -> list[LookupRow]:
     ).lookups
 
 
-def small_saas_log(*, accounts: list[AccountInterval], lines: list[LineInterval], **machine_updates) -> EventLog:
+def small_saas_log(
+    *, accounts: list[AccountInterval], lines: list[LineInterval], **machine_updates: object
+) -> EventLog:
     return EventLog(machine=saas_machine(**machine_updates), accounts=accounts, lines=lines, lookups=saas_tables())
 
 
-def amounts(ledger: Ledger, **match) -> list[tuple[str, float]]:
+def amounts(ledger: Ledger, **match: object) -> list[tuple[str, float]]:
     """Sorted (cause, amount) of the event-grain entries whose fields equal `match`."""
     return sorted((e.cause, e.amount) for e in ledger.entries if all(getattr(e, k) == v for k, v in match.items()))
 
 
-def by_cause(ledger: Ledger, **match) -> dict[str, float]:
+def by_cause(ledger: Ledger, **match: object) -> dict[str, float]:
     """Event-grain amounts summed per cause, over the entries whose fields equal `match`."""
     totals: dict[str, float] = {}
     for cause, amount in amounts(ledger, **match):
@@ -171,5 +191,5 @@ def by_cause(ledger: Ledger, **match) -> dict[str, float]:
     return totals
 
 
-def roll_forward(ledger: Ledger, *, account: str, period: date):
+def roll_forward(ledger: Ledger, *, account: str, period: date) -> RollForward:
     return next(r for r in ledger.roll_forwards if (r.entity_id, r.period) == (account, period))

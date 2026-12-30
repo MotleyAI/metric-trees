@@ -3,6 +3,7 @@
 import ast
 import math
 from collections.abc import Callable, Mapping
+from typing import final, override
 
 _OPERATORS: dict[type[ast.operator], Callable[[float, float], float]] = {
     ast.Add: lambda a, b: a + b,
@@ -12,14 +13,15 @@ _OPERATORS: dict[type[ast.operator], Callable[[float, float], float]] = {
 }
 
 
+@final
 class Expression:
     """A parsed value expression over named terms."""
 
     def __init__(self, *, source: str, node: ast.expr, terms: set[str], nullable: set[str]):
-        self.source = source
-        self.terms = terms  # every term the expression reads
-        self.nullable = nullable  # terms read only inside coalesce, which may be null
-        self._node = node
+        self.source: str = source
+        self.terms: set[str] = terms  # every term the expression reads
+        self.nullable: set[str] = nullable  # terms read only inside coalesce, which may be null
+        self._node: ast.expr = node
 
     @classmethod
     def parse(cls, *, source: str, terms: list[str]) -> "Expression":
@@ -51,12 +53,15 @@ class Expression:
             raise ValueError(f"Value expression {self.source!r} is non-finite")
         return result
 
+    @override
     def __eq__(self, other: object) -> bool:
         return isinstance(other, Expression) and (self.source, self.terms) == (other.source, other.terms)
 
+    @override
     def __hash__(self) -> int:
         return hash(self.source)
 
+    @override
     def __repr__(self) -> str:
         return f"Expression({self.source!r})"
 
@@ -116,4 +121,5 @@ def _evaluate(*, node: ast.expr, values: Mapping[str, float | None]) -> float | 
         case ast.Call(args=[first, second]):
             value = _evaluate(node=first, values=values)
             return value if value is not None else _evaluate(node=second, values=values)
-    raise AssertionError(f"Unchecked node {ast.dump(node)}")
+        case _:
+            raise AssertionError(f"Unchecked node {ast.dump(node)}")

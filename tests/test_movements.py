@@ -1,4 +1,5 @@
 from collections import defaultdict
+from datetime import date
 
 import pytest
 from builders import APR, JUN, MAR, MAY, saas_ledger
@@ -8,7 +9,7 @@ from metric_trees import Movement, MovementRule, movement_entries
 LEDGER = saas_ledger()
 
 
-def labelled(*, rule: MovementRule, account: str, period) -> dict[Movement | None, float]:
+def labelled(*, rule: MovementRule, account: str, period: date) -> dict[Movement | None, float]:
     totals: dict[Movement | None, float] = defaultdict(float)
     for e in movement_entries(ledger=LEDGER, rule=rule):
         if (e.entity_id, e.period) == (account, period):
@@ -75,7 +76,7 @@ def test_migration_under_term_follows_net_sign():
 
 
 @pytest.mark.parametrize("rule", list(MovementRule))
-def test_rules_sum_to_the_change(rule):
+def test_rules_sum_to_the_change(rule: MovementRule):
     entries = movement_entries(ledger=LEDGER, rule=rule)
     for period in LEDGER.periods:
         rolls = [r for r in LEDGER.roll_forwards if r.period == period]
