@@ -1,11 +1,15 @@
 """Running the reader's queries through one embedded SLayer client."""
 
 import datetime as dt
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
+from decimal import Decimal
 from pathlib import Path
 from typing import cast, final
 
+from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.client.slayer_client import SlayerClient  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.core.models import SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.core.query import SlayerQuery  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 
 from metric_trees.source.contract import AS_OF
@@ -32,6 +36,40 @@ class Runner:
         result = self.client.query_sync(query, variables=variables)
         rows = cast(list[Row], result.data)
         return [{k.split(".", 1)[-1]: v for k, v in row.items()} for row in rows]
+
+
+def fields_of(dataset: SlayerDataset) -> list[str] | None:
+    """Its field names; a query-backed dataset's are its last stage's columns, None when that is not a plain query."""
+    if dataset.fields or not dataset.source_queries:
+        return [f.name for f in dataset.fields]
+    last = dataset.source_queries[-1]
+    if not isinstance(last, SlayerQuery):
+        return None
+    return [d.alias or d.field.rsplit(".", 1)[-1] for d in last.dimensions or []]
+
+
+def read_dataset(
+    *, storage: str | Path, dataset: str, as_of: dt.date | None = None, fields: Sequence[str] | None = None
+) -> list[Row]:
+    """The dataset's rows keyed by field name, repeated rows kept and decimals as floats."""
+    store = open_store(storage)
+    found = run_sync(store.get_dataset(dataset))
+    if found is None:
+        raise ValueError(f"The store holds no dataset {dataset!r}")
+    known = fields_of(found)
+    if fields is None:
+        if known is None:
+            raise ValueError(f"The fields of dataset {dataset!r} cannot be told from its definition: name the fields")
+        fields = known
+    elif known is not None and (unknown := [f for f in fields if f not in known]):
+        raise ValueError(f"Dataset {dataset!r} has no field(s) {unknown}")
+    query: Query = {
+        "population": dataset,
+        "dimensions": [f"{dataset}.{f}" for f in fields],
+        "distinct_dimension_values": False,
+    }
+    rows = Runner(store=store, as_of=as_of).run(query)
+    return [{f: float(v) if isinstance(v, Decimal) else v for f, v in row.items()} for row in rows]
 
 
 def ties(*, runner: Runner, queries: Queries) -> list[str]:

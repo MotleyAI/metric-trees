@@ -15,6 +15,7 @@ VALID_FROM = "valid_from"
 VALID_TO = "valid_to"
 AS_OF = "as_of"
 AS_OF_PLACEHOLDER = "{as_of}"
+NO_CUTOFF = "9999-12-31"  # the as_of default of a dataset reading `recorded_at` through query stages
 
 type Json = str | int | float | bool | None | list[Json] | dict[str, Json]
 type JsonObject = dict[str, Json]

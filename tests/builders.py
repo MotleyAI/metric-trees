@@ -5,8 +5,9 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
+from typing import cast
 
-from stores import SAAS, empty_store, read_csv
+from stores import LINE_KEYS, LINE_LEVELS, SAAS, empty_store, read_csv
 
 import metric_trees
 from metric_trees import (
@@ -278,6 +279,40 @@ def scaffolded_store(
     _ = empty_store(path, database=database)
     _ = scaffold_datasets(machine=machine or saas_machine(), mapping=mapping or saas_mapping(), storage=path)
     return path
+
+
+TRANSFORM_KINDS = {"intervals_to_changes", "changes_to_days", "changes_to_intervals"}
+
+
+def days_entry(*, name: str = "line_days", dataset: str = "raw_lines", **updates: object) -> Row:
+    """A change log → day level entry over the fixture's line changes, as mapping JSON."""
+    entry: Row = {"name": name, "kind": "changes_to_days", "dataset": dataset, "keys": [*LINE_KEYS], "date": "date"}
+    entry |= {"seq": "seq", "levels": [*LINE_LEVELS], "stopped": "stopped", "recorded_at": "recorded_at"}
+    return entry | updates
+
+
+def intervals_entry(*, name: str = "line_intervals", dataset: str = "raw_lines", **updates: object) -> Row:
+    """A change log → intervals entry over the fixture's line changes, as mapping JSON."""
+    return days_entry(name=name, dataset=dataset) | {"kind": "changes_to_intervals"} | updates
+
+
+def changes_entry(*, name: str = "line_log", dataset: str = "line_intervals", **updates: object) -> Row:
+    """An intervals → change log entry over `intervals_entry`'s output, as mapping JSON."""
+    entry: Row = {"name": name, "kind": "intervals_to_changes", "dataset": dataset, "keys": [*LINE_KEYS]}
+    return entry | {"start": "valid_from", "end": "valid_to", "levels": [*LINE_LEVELS]} | updates
+
+
+def transformed_mapping(*, transforms: list[Row], lines: str | None, **columns: str) -> Row:
+    """The fixture's mapping JSON with the transforms and, given `lines`, the line contract dataset over that dataset
+    (the transforms' output names, `columns` replacing some)."""
+    mapping = cast(Row, json.loads((SAAS / "mapping.json").read_text()))
+    mapping["transforms"] = transforms
+    if lines is not None:
+        fields = ["account", "line", "date", "seq", "stopped", *LINE_LEVELS]
+        datasets = mapping["datasets"]
+        assert isinstance(datasets, dict)
+        datasets["line_changes"] = {"dataset": lines, "columns": {f: f for f in fields} | columns}
+    return mapping
 
 
 def mentions(*parts: object) -> str:

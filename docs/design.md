@@ -86,6 +86,15 @@ Conventions the machine does not settle, and the choices taken:
   queries build the steps, resolve lookups (by key, or as of the step's date for a dated table), fetch the key
   combinations Shapley needs and the states at period starts. Rows that are in no database are read the same way,
   through a temporary DuckDB file.
+- **Reading any dataset:** `read_dataset` returns the rows of one dataset of the store, as of a date if asked, with
+  no machine or contract involved.
+- **Reshaping a source:** a mapping may list transforms, each a query-backed dataset over a dataset of the store,
+  written before the contract datasets and taking every field name from its entry. `intervals_to_changes` turns
+  state intervals (exclusive ends) into change rows and stop rows; `changes_to_days` keeps the last row per key and
+  day, without a stop that closes nothing; `changes_to_intervals` merges day-level rows while their levels stay
+  equal, null-safely. A transform filters on `recorded_at` before it derives anything and does not expose it, keeps
+  tied rows for the reader to refuse, and chains with other transforms and contract datasets with nothing
+  materialised.
 - **Several changes at once:** steps run in (date, seq) order, with dated-table changes (FX) first in their day.
   Within one step, the change is split over the inputs that changed (terms, key attributes, dated tables) by exact
   Shapley value, which depends only on the formula's value, not on how it is written.

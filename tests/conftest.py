@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
-from stores import SAAS_DB_VARIABLE, saas_database
+from stores import SAAS_DB_VARIABLE, Place, fixture_place, saas_database
 
 
 @pytest.fixture(scope="session")
@@ -18,3 +18,9 @@ def saas_db_env(saas_db: Path) -> Iterator[Path]:
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(SAAS_DB_VARIABLE, str(saas_db))
         yield saas_db
+
+
+@pytest.fixture
+def place(tmp_path: Path, saas_db: Path) -> Place:
+    """A store with `raw_lines` over a private copy of the fixture database."""
+    return fixture_place(tmp_path, database=saas_db)

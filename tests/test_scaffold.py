@@ -6,7 +6,11 @@ import pytest
 from builders import (
     KEYLESS_BY_CAUSE,
     KEYLESS_ROWS,
+    Row,
     by_cause,
+    changes_entry,
+    days_entry,
+    intervals_entry,
     keyless_machine,
     mentions,
     saas_ledger,
@@ -14,11 +18,33 @@ from builders import (
     saas_mapping,
     saas_steps,
     scaffolded_store,
+    transformed_mapping,
 )
-from stores import SAAS_STORE, dataset, empty_store, read_csv, saas_database, save_dataset
+from stores import (
+    LINE_LEVELS,
+    SAAS_STORE,
+    Place,
+    dataset,
+    empty_store,
+    read_csv,
+    saas_database,
+    save_dataset,
+    store_files,
+    table_dataset,
+)
 
 from metric_trees import compute_ledger
-from metric_trees.source import DatasetMapping, SourceMapping, check_store, data_check, read_steps
+from metric_trees.source import (
+    ChangesToDays,
+    ChangesToIntervals,
+    DatasetMapping,
+    IntervalsToChanges,
+    SourceMapping,
+    check_store,
+    data_check,
+    read_steps,
+    scaffold_datasets,
+)
 from metric_trees.source.checks import validation_findings
 from metric_trees.source.run import open_store
 
@@ -190,6 +216,103 @@ def test_scaffold_refuses_a_mapping_without_a_required_column(tmp_path: Path):
     )
     with pytest.raises(ValueError, match=mentions("line_changes", "seats")):
         _ = scaffolded_store(tmp_path / "store", database=None, mapping=mapping)
+
+
+# Transforms
+
+DATED_SPANS = {"k": "VARCHAR", "begins": "DATE", "ends": "DATE", "date": "DOUBLE"}
+DATED_LOG = changes_entry(
+    name="dated_log", dataset="dated_spans", keys=["k"], start="begins", end="ends", levels=["date"]
+)
+
+
+def test_mapping_accepts_the_three_kinds():
+    transforms = [days_entry(), intervals_entry(), changes_entry()]
+    mapping = SourceMapping.model_validate(transformed_mapping(transforms=transforms, lines=None))
+    days, intervals, changes = mapping.transforms
+    assert isinstance(days, ChangesToDays)
+    assert isinstance(intervals, ChangesToIntervals)
+    assert isinstance(changes, IntervalsToChanges)
+    assert (intervals.carried, changes.stops, changes.recorded_at) == ([], True, None)
+    unknown = transformed_mapping(transforms=[days_entry(kind="days_to_changes")], lines=None)
+    with pytest.raises(ValueError, match="days_to_changes"):
+        _ = SourceMapping.model_validate(unknown)
+
+
+def test_transforms_written_first(place: Place):
+    mapping = transformed_mapping(transforms=[intervals_entry(), changes_entry()], lines="line_log")
+    written = scaffold_datasets(
+        machine=saas_machine(), mapping=SourceMapping.model_validate(mapping), storage=place.store
+    )
+    assert written[:2] == ["line_intervals", "line_log"]
+    assert sorted(written[2:]) == sorted(CONTRACT)
+    assert all(dataset(place.store, name) is not None for name in written)
+    assert check_store(storage=place.store, machine=saas_machine()) == []
+
+
+# Mapping JSON → what the refusal names.
+REFUSED: dict[str, tuple[Row, tuple[str, ...]]] = {
+    "unknown_transform_source": (
+        transformed_mapping(transforms=[days_entry(dataset="absent")], lines="line_days"),
+        ("line_days", "absent"),
+    ),
+    "bare_relation_as_source": (
+        transformed_mapping(transforms=[days_entry(dataset="price")], lines="line_days"),
+        ("line_days", "price"),
+    ),
+    "later_transform_as_source": (
+        transformed_mapping(transforms=[changes_entry(), intervals_entry()], lines="line_log"),
+        ("line_log", "line_intervals"),
+    ),
+    "unknown_transform_field": (
+        transformed_mapping(transforms=[days_entry(levels=[*LINE_LEVELS, "nope"])], lines="line_days"),
+        ("line_days", "nope"),
+    ),
+    "field_an_earlier_transform_does_not_expose": (
+        transformed_mapping(transforms=[intervals_entry(), changes_entry(recorded_at="recorded_at")], lines="line_log"),
+        ("line_log", "recorded_at"),
+    ),
+    "named_like_a_contract_dataset": (
+        transformed_mapping(transforms=[days_entry(name="line_changes")], lines=None),
+        ("line_changes",),
+    ),
+    "two_transforms_share_a_name": (
+        transformed_mapping(transforms=[days_entry(), intervals_entry(name="line_days")], lines="line_days"),
+        ("line_days",),
+    ),
+    "named_like_its_source": (
+        transformed_mapping(transforms=[days_entry(name="raw_lines")], lines=None),
+        ("raw_lines",),
+    ),
+    "no_key": (transformed_mapping(transforms=[days_entry(keys=[])], lines="line_days"), ("line_days",)),
+    "generated_name_taken": (transformed_mapping(transforms=[DATED_LOG], lines=None), ("dated_log", "date")),
+    "field_named_twice": (
+        transformed_mapping(transforms=[days_entry(levels=[*LINE_LEVELS, "seats"])], lines="line_days"),
+        ("line_days", "seats"),
+    ),
+    "key_named_as_a_level": (
+        transformed_mapping(transforms=[days_entry(levels=[*LINE_LEVELS, "line"])], lines="line_days"),
+        ("line_days", "line"),
+    ),
+    "contract_column_missing_from_a_transform": (
+        transformed_mapping(transforms=[days_entry()], lines="line_days", seats="nope"),
+        ("line_changes", "nope"),
+    ),
+    "contract_recorded_at_over_a_transform": (
+        transformed_mapping(transforms=[days_entry()], lines="line_days", recorded_at="recorded_at"),
+        ("line_changes", "recorded_at"),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", REFUSED)
+def test_refused_transforms(place: Place, case: str):
+    table_dataset(place.store, database=place.database, name="dated_spans", columns=DATED_SPANS)
+    mapping, named = REFUSED[case]
+    machine, before, parsed = saas_machine(), store_files(place.store), SourceMapping.model_validate(mapping)
+    with pytest.raises(ValueError, match=mentions(*named)):
+        _ = scaffold_datasets(machine=machine, mapping=parsed, storage=place.store)
+    assert store_files(place.store) == before
 
 
 # Data check

@@ -38,6 +38,8 @@ Ask, for each contract dataset:
   the latest recorded lookup row per key and start.
 - **Lookup tables:** the key columns, the value columns, and for a dated table the start column. A stored end column is
   not mapped; the end is derived after the as-of filter.
+- **The shape of each source:** a change log, state intervals, or several changes per day. Anything but a change log
+  with the rows wanted needs a transform (section 3).
 
 Write the answers as a mapping file:
 
@@ -48,14 +50,49 @@ Write the answers as a mapping file:
 }}
 ```
 
-## 3. Scaffold and edit
+## 3. Transforms
+
+A source that does not hold a change log is reshaped by a transform: an entry in the mapping's `"transforms"` list,
+written by the scaffold as a query-backed dataset before the contract datasets. A contract dataset, or a later
+transform, names a transform's output as its `dataset`.
+
+| Use | When | Names | Gives |
+|---|---|---|---|
+| `intervals_to_changes` | the source holds state intervals | `keys`, `start`, `end`, `levels`; `stops` (default true) | `date`, `seq` 0, `stopped`, the keys and levels: a change row per start, and a stop row where an interval ends and none of its key starts that day |
+| `changes_to_days` | the source has several changes per day and only the day's last matters | `keys`, `date`, `seq`, `levels`; `stopped` (optional) | the last row per key and day; with `stopped`, without a stop that closes nothing |
+| `changes_to_intervals` | a consumer wants intervals | as the day level, plus `carried` (default empty) | `valid_from`, `valid_to`, the keys, levels and carried fields of each interval's opening row, with a range key |
+
+What a transform expects of its source:
+
+- **A dataset, not a bare relation.** Ingest the table, or write a dataset over it, and name that.
+- **Exclusive ends.** An interval's end is the first day it no longer holds; a null end is an open interval, and an
+  interval whose end is on or before its start does not exist.
+- **No overlapping intervals of one key.** They are not detected, and give a wrong change log.
+- **`stops: false` for a log with no stop,** such as account changes.
+- **No key, level or carried field named like a generated field** (`date`, `seq`, `stopped`, `valid_from`, `valid_to`).
+- **`recorded_at` named in the transform, not in the contract dataset over it.** The transform drops the rows recorded
+  after `as_of` before it derives anything and does not expose the field. Interval rows sharing keys and start keep the
+  one recorded latest; change rows are not deduplicated.
+
+Tied rows pass through a transform, and the data check or the read refuses them.
+
+```json
+{"datasource": "<datasource>",
+ "transforms": [
+   {"name": "line_log", "kind": "intervals_to_changes", "dataset": "<dataset>",
+    "keys": ["<account field>", "<line field>"], "start": "<field>", "end": "<field>", "levels": ["<field>", "..."]}
+ ],
+ "datasets": {"line_changes": {"dataset": "line_log", "columns": {"date": "date", "seq": "seq", "...": "..."}}}}
+```
+
+## 4. Scaffold and edit
 
 1. `metric-trees scaffold --machine <machine.json> --mapping <mapping.json> --store <store>` writes the contract
-   datasets.
+   datasets, after the mapping's transforms, and prints each name it wrote.
 2. Edit them for what a name mapping cannot express (a filter on rows that move no value, a derived stop flag, a
    cast), keeping the `as_of` condition first and the derived end after it.
 
-## 4. Check and read
+## 5. Check and read
 
 1. `metric-trees check --machine <machine.json> --store <store>` checks the contract datasets without reading rows.
 2. `metric-trees check --machine <machine.json> --store <store> --data` also reports tied rows and what SLayer's own
