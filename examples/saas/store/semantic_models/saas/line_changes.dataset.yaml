@@ -1,0 +1,57 @@
+version: 0.3.0.dev0
+dataset:
+  name: line_changes
+  source: SELECT * FROM line_changes WHERE {? (recorded_at IS NULL OR recorded_at <= '{as_of}') ?}
+  fields:
+  - name: account
+    expression:
+      sql: account
+    datatype: String
+  - name: line
+    expression:
+      sql: line
+    datatype: String
+  - name: date
+    expression:
+      sql: date
+    datatype: Date
+  - name: seq
+    expression:
+      sql: seq
+    datatype: Integer
+  - name: stopped
+    expression:
+      sql: stopped
+    datatype: Boolean
+  - name: seats
+    expression:
+      sql: seats
+    datatype: Float
+  - name: discount
+    expression:
+      sql: discount
+    datatype: Float
+  - name: custom_seat_price
+    expression:
+      sql: custom_seat_price
+    datatype: Float
+  - name: product
+    expression:
+      sql: product
+    datatype: String
+  - name: tier
+    expression:
+      sql: tier
+    datatype: String
+  - name: price_version
+    expression:
+      sql: price_version
+    datatype: String
+  - name: recorded_at
+    expression:
+      sql: recorded_at
+    datatype: Date
+  - name: booked_value
+    expression:
+      sql: booked_value
+    datatype: Float

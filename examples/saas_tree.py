@@ -1,13 +1,15 @@
-"""The generic SaaS fixture end to end: event log, ledger, trees, grouping, baselines and display, for June 2026."""
+"""The SaaS fixture end to end: change log read through SLayer, ledger, trees, grouping, baselines and display."""
 
-import csv
 import datetime as dt
 import json
+import os
+import tempfile
 from pathlib import Path
+
+import duckdb
 
 from metric_trees import (
     CauseGrouping,
-    EventLog,
     PreviousPeriod,
     PreviousYear,
     Scenario,
@@ -19,26 +21,39 @@ from metric_trees import (
     movements_tree,
     render,
 )
+from metric_trees.source import read_steps
 
 SAAS = Path(__file__).parent / "saas"
 JUNE = dt.date(2026, 6, 1)
 PROVIDERS = [PreviousPeriod(), PreviousYear()]
+TABLES = {
+    "account_changes": ("accounts.csv", {"date": "DATE", "seq": "BIGINT", "recorded_at": "DATE"}),
+    "line_changes": (
+        "lines.csv",
+        {"date": "DATE", "seq": "BIGINT", "stopped": "BOOLEAN", "recorded_at": "DATE", "booked_value": "DOUBLE"},
+    ),
+    "price": ("price.csv", {"base_fee": "DOUBLE", "seat_price": "DOUBLE"}),
+    "fx": ("fx.csv", {"valid_from": "DATE", "recorded_at": "DATE", "rate": "DOUBLE"}),
+}
 
 
-def read_csv(name: str) -> list[dict[str, str]]:
-    with (SAAS / name).open(newline="") as f:
-        return list(csv.DictReader(f))
+def load_csvs(database: Path) -> None:
+    """The fixture's CSV files as the DuckDB tables the checked-in store reads."""
+    with duckdb.connect(str(database)) as con:
+        for table, (name, types) in TABLES.items():
+            typed = ", ".join(f"'{c}': '{t}'" for c, t in types.items())
+            _ = con.execute(
+                f"CREATE TABLE {table} AS SELECT * FROM read_csv('{SAAS / name}', header = true, types = {{{typed}}})"
+            )
 
 
 def main() -> None:
     machine = StateMachine.model_validate(json.loads((SAAS / "machine.json").read_text()))
-    log = EventLog.from_rows(
-        machine=machine,
-        accounts=read_csv("accounts.csv"),
-        lines=read_csv("lines.csv"),
-        tables={"price": read_csv("price.csv"), "fx": read_csv("fx.csv")},
-    )
-    ledger = compute_ledger(log)
+    with tempfile.TemporaryDirectory() as tmp:
+        database = Path(tmp) / "saas.duckdb"
+        load_csvs(database)
+        os.environ["METRIC_TREES_SAAS_DB"] = str(database)
+        ledger = compute_ledger(read_steps(storage=SAAS / "store", machine=machine))
 
     movements = movements_tree(ledger=ledger)
     print("Movements (account_net), 2026-06 against the previous period")

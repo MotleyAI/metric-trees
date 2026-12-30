@@ -11,9 +11,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-duckdb = [
-    "duckdb>=2.0.1",
+slayer = [
+    "motley-slayer>=2.7,<3",
 ]
+
+[project.scripts]
+metric-trees = "metric_trees.source.cli:main"
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14.0"]
@@ -22,6 +25,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "duckdb>=2.0.1",
+    "motley-slayer>=2.7,<3",
     "pytest>=9.2.0",
     "ruff>=0.17.8",
 ]

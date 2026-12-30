@@ -1,29 +1,22 @@
 from datetime import date
 
 import pytest
-from builders import FEB, JAN, MAR, acct, group, grouped, saas_ledger, simple_line, simple_machine, truth_rows
+from builders import FEB, JAN, MAR, acct, group, grouped, saas_ledger, simple_ledger, simple_line, truth_rows
 
 from metric_trees import (
     CauseMapping,
     CompareMode,
-    EventLog,
     Movement,
     Role,
     TruthRow,
     compare_ledger,
-    compute_ledger,
 )
 
 
 def seat_ledger():
     """Seats 10 → 12 (seq 1) and 12 → 11 (seq 2) on Feb 1: +20 then −10."""
-    lines = [
-        simple_line(start=JAN, end=FEB),
-        simple_line(start=FEB, end=FEB, seq=1, seats=12),
-        simple_line(start=FEB, seq=2, seats=11),
-    ]
-    log = EventLog(machine=simple_machine(), accounts=[acct(start=JAN, state="active")], lines=lines)
-    return compute_ledger(log)
+    lines = [simple_line(on=JAN), simple_line(on=FEB, seq=1, seats=12), simple_line(on=FEB, seq=2, seats=11)]
+    return simple_ledger(accounts=[acct(on=JAN, state="active")], lines=lines)
 
 
 def truth(*rows: tuple[date, int, str, float]) -> list[TruthRow]:
@@ -100,12 +93,8 @@ def test_zero_truth_rows_ignored():
 
 
 def test_cause_mapping():
-    lines = [
-        simple_line(start=JAN, end=FEB),
-        simple_line(start=FEB, end=MAR, base=85),
-        simple_line(start=MAR, base=100),
-    ]
-    ledger = compute_ledger(EventLog(machine=simple_machine(), accounts=[acct(start=JAN, state="active")], lines=lines))
+    lines = [simple_line(on=JAN), simple_line(on=FEB, base=85), simple_line(on=MAR, base=100)]
+    ledger = simple_ledger(accounts=[acct(on=JAN, state="active")], lines=lines)
     rows = truth(PURCHASE, (FEB, 0, "discount_started", -15), (MAR, 0, "discount_ended", 15))
     unmapped = compare_ledger(ledger=ledger, truth=rows)
     assert {k.cause for k in unmapped.only_in_truth} == {"discount_started", "discount_ended"}

@@ -18,13 +18,13 @@ from builders import (
     roll_forward,
     saas_grouping,
     saas_ledger,
+    simple_ledger,
     simple_line,
-    simple_machine,
     three_line_ledger,
 )
 
 import metric_trees
-from metric_trees import CauseKind, EventLog, Ledger, Movement, Role, compute_ledger
+from metric_trees import CauseKind, Ledger, Movement, Role
 
 LEDGER = saas_ledger()
 PRICING = ("pricing", "discount", "custom_seat_price", "price_version")
@@ -63,10 +63,10 @@ def entries_at(ledger: Ledger, *, account: str, day: date) -> list[tuple[str, in
 def one_step_ledger(*, base: float, seats: float, seat_price: float = 10) -> Ledger:
     """Base 100 → `base` and seats 10 → `seats` in one step on Feb 1."""
     lines = [
-        simple_line(start=JAN, end=FEB, seat_price=seat_price),
-        simple_line(start=FEB, base=base, seats=seats, seat_price=seat_price),
+        simple_line(on=JAN, seat_price=seat_price),
+        simple_line(on=FEB, base=base, seats=seats, seat_price=seat_price),
     ]
-    return compute_ledger(EventLog(machine=simple_machine(), accounts=[acct(start=JAN, state="active")], lines=lines))
+    return simple_ledger(accounts=[acct(on=JAN, state="active")], lines=lines)
 
 
 def test_exported():
@@ -382,7 +382,7 @@ def test_counts_periods_and_input_pass_through():
     assert "lost" not in may
     assert ledger.periods == LEDGER.periods
     assert ledger.account_periods == LEDGER.account_periods
-    assert ledger.log == LEDGER.log
+    assert ledger.steps == LEDGER.steps
     assert ledger.machine == LEDGER.machine
 
 

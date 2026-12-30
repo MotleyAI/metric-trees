@@ -1,0 +1,6 @@
+version: 6
+name: saas
+type: duckdb
+database: ${METRIC_TREES_SAAS_DB}
+transaction_pooler: false
+granularities: []

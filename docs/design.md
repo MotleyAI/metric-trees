@@ -79,8 +79,13 @@ as seasonality are covariates or baseline choices, not states.
 
 Conventions the machine does not settle, and the choices taken:
 
-- **Input:** dated validity intervals per entity and line, plus dated lookup tables, are the source of truth. A
-  period snapshot is the special case where every change between two period ends is one unordered step.
+- **Input:** a change log is the source of truth: one row per change of an entity or line, keyed by date and `seq`
+  and carrying every level after the change, with a line stop as an explicit row, plus lookup tables (dated ones by
+  start). A period snapshot is the special case where every change between two period ends is one unordered step.
+- **Reading the source:** only through a SLayer store. Contract datasets hold the mapping from a source schema; SLayer
+  queries build the steps, resolve lookups (by key, or as of the step's date for a dated table), fetch the key
+  combinations Shapley needs and the states at period starts. Rows that are in no database are read the same way,
+  through a temporary DuckDB file.
 - **Several changes at once:** steps run in (date, seq) order, with dated-table changes (FX) first in their day.
   Within one step, the change is split over the inputs that changed (terms, key attributes, dated tables) by exact
   Shapley value, which depends only on the formula's value, not on how it is written.
@@ -93,11 +98,13 @@ Conventions the machine does not settle, and the choices taken:
   not generated yet.
 - **Lines:** an entity may have several lines (e.g. subscriptions); adding or stopping one is a line change, and a
   same-day stop and start can be declared a migration.
-- **Backdated rows:** rows may carry `recorded_at`; reading `as_of` a date drops what was recorded later.
+- **Backdated rows:** rows may carry `recorded_at`; reading `as_of` a date drops what was recorded later, before any end
+  is derived, so a hidden change leaves the earlier levels in effect. For one lookup key and start the latest
+  recorded row wins, and an exact tie is refused.
 - **Baselines** are set on leaves and summed up, so contributions add up through any tree; a baseline set on a
   parent is refused. A leaf whose scenario has no provider gets no baseline and is flagged; a run may override the
   scenario for all leaves or per leaf.
-- **The machine is the contract:** a state change between two intervals that no transition declares is refused.
+- **The machine is the contract:** a state change between two changes that no transition declares is refused.
 - **Grain:** calendar month (default), quarter or year; periods are keyed by their first day and half-open.
 - **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`)
   or summed over a day (`aggregate`), with a mapping between cause names.
@@ -199,5 +206,6 @@ on a lever's net effect.
 
 - Whether a storage standard (e.g. in Ossie) should store the machine with trees as views, or the tree with the
   machine as a generator pattern. Trees with no entity behind them need the tree format either way.
-- How the ledger is computed. Answered: in this package, from the dated event log (section 4), because only per-event
-  order makes FX, tier and price-list causes separable; a semantic layer can supply the intervals.
+- How the ledger is computed. Answered: the attribution arithmetic (sequential, Shapley within an unordered step,
+  migration, residual) runs in this package, because only per-change order makes FX, tier and price-list causes
+  separable; everything read from the source, steps and lookups included, is a SLayer query (section 4).

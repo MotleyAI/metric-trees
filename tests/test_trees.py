@@ -15,21 +15,21 @@ from builders import (
     saas_account,
     saas_ledger,
     saas_line,
+    simple_ledger,
     simple_line,
     simple_machine,
-    small_saas_log,
+    small_saas_ledger,
+    stop,
     three_line_ledger,
 )
 
 from metric_trees import (
-    EventLog,
     GeneratedTree,
     Metric,
     MovementRule,
     Operator,
     Partition,
     Role,
-    compute_ledger,
     drivers_tree,
     movements_tree,
 )
@@ -131,12 +131,8 @@ def test_one_cause_role():
 def test_role_without_causes_left_out():
     machine = simple_machine()
     terms = [t.model_copy(update={"role": Role.CONTROLLED}) if t.name == "rate" else t for t in machine.value_terms]
-    log = EventLog(
-        machine=simple_machine(value_terms=terms),
-        accounts=[acct(start=JAN, state="active")],
-        lines=[simple_line(start=JAN)],
-    )
-    generated = drivers_tree(ledger=compute_ledger(log))
+    ledger = simple_ledger(accounts=[acct(on=JAN, state="active")], lines=[simple_line(on=JAN)], value_terms=terms)
+    generated = drivers_tree(ledger=ledger)
     assert operands(generated, "net_change") == ["controlled", "endogenous", "unspecified"]
     assert operands(generated, "controlled") == ["base", "seat_price", "rate"]
 
@@ -206,10 +202,11 @@ def test_line_starting_in_period_uses_first_value():
 
 def test_line_starting_and_stopping_in_period():
     lines = [
-        saas_line(line="l1", start=JAN),
-        saas_line(line="l2", start=date(2026, 1, 5), end=date(2026, 1, 20), tier="pro"),
+        saas_line(line="l1", on=JAN),
+        saas_line(line="l2", on=date(2026, 1, 5), tier="pro"),
+        stop(line="l2", on=date(2026, 1, 20)),
     ]
-    ledger = compute_ledger(small_saas_log(accounts=[saas_account(start=JAN, state="active")], lines=lines))
+    ledger = small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
     actuals = drivers_tree(ledger=ledger, cut="tier").actuals
     assert actuals.get(metric="line_added", period=JAN, segment="pro") == 55
     assert actuals.get(metric="line_stopped", period=JAN, segment="pro") == -55

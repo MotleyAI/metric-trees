@@ -1,0 +1,25 @@
+version: 0.3.0.dev0
+dataset:
+  name: price
+  source: price
+  fields:
+  - name: product
+    expression:
+      sql: product
+    datatype: String
+  - name: tier
+    expression:
+      sql: tier
+    datatype: String
+  - name: price_version
+    expression:
+      sql: price_version
+    datatype: String
+  - name: base_fee
+    expression:
+      sql: base_fee
+    datatype: Float
+  - name: seat_price
+    expression:
+      sql: seat_price
+    datatype: Float

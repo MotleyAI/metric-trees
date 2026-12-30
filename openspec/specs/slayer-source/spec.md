@@ -1,9 +1,10 @@
-## Purpose
+# slayer-source Specification
 
+## Purpose
 Reads a source database through a SLayer store in embedded local mode, so that the mapping from a source schema lives
 in SLayer datasets and everything the ledger needs from the source is a SLayer query.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Optional extra
 Reading a source SHALL need the `slayer` extra. The package SHALL import, and the ledger, trees, evaluation and
@@ -129,10 +130,13 @@ rows that share their key.
 - **THEN** the read fails naming them
 
 ### Requirement: Scaffold
-Given a machine and a mapping (a datasource name and, per contract dataset, a source relation and the source column
-of each contract field), the scaffold SHALL write datasets that conform. Where the mapping names a `recorded_at`
-column, the dataset SHALL filter on `as_of` and a lookup dataset SHALL keep the latest `recorded_at` per key and
-start. The checked-in fixture store SHALL equal what the scaffold writes from the fixture's mapping.
+Given a machine and a mapping (a datasource name and, per contract dataset, a source relation or a dataset already in
+the store, and the source column of each contract field), the scaffold SHALL write datasets that conform. Where the
+mapping names a `recorded_at` column, the dataset SHALL filter on `as_of` and a lookup dataset SHALL keep the latest
+`recorded_at` per key and start. The checked-in fixture store SHALL equal what the scaffold writes from the fixture's
+mapping. For a dataset source the scaffold SHALL write a query-backed contract dataset over it, mapping contract
+fields to that dataset's fields, and generate the `as_of` condition, the latest-`recorded_at` dedupe, the derived end
+and the as-of key exactly as for a relation, with the `as_of` filter applied before the end is derived.
 
 #### Scenario: Scaffolded store reads
 - **WHEN** datasets are scaffolded over the fixture's tables under other column names, with a mapping naming them
@@ -145,6 +149,10 @@ start. The checked-in fixture store SHALL equal what the scaffold writes from th
 #### Scenario: Source without recorded_at
 - **WHEN** a mapping names no `recorded_at` column
 - **THEN** the datasets have no `as_of` condition, conform, and a read with `as_of` returns every row
+
+#### Scenario: Scaffold over a dataset
+- **WHEN** the fixture's tables are exposed through intermediate datasets that rename columns and drop some rows, and the mapping names those datasets
+- **THEN** the store conforms and its ledger equals the fixture's, and the "End derived after the as-of filter" scenario holds on that store
 
 ### Requirement: Data check
 A data check SHALL report, without raising, tied rows and what SLayer's own dataset validation finds, including

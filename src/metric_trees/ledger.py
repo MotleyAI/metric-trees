@@ -10,23 +10,21 @@ from typing import final
 
 from pydantic import BaseModel
 
-from metric_trees.events import AccountInterval, EventLog, LineInterval
 from metric_trees.models import (
     RESIDUAL,
     Cause,
     CauseGrouping,
     LedgerEntry,
+    LookupTable,
     Movement,
     PeriodEntry,
     RateBasis,
     RollForward,
     StateMachine,
 )
+from metric_trees.steps import AccountChange, Key, LineStep, StepLog
 
-Key = tuple[dt.date, int]  # (date, seq): the order of steps
-TABLE_SEQ = -1  # dated-table steps come before every entity step of their date
 BEFORE_DAY = -2  # a key before every step of its date
-ONE_DAY = dt.timedelta(days=1)
 
 
 class TransitionCount(BaseModel):
@@ -82,7 +80,7 @@ class AccountPeriod(BaseModel):
 class Ledger(BaseModel):
     """Event-grain entries, their per-period aggregation, roll-forwards and counts."""
 
-    log: EventLog
+    steps: StepLog
     causes: list[Cause]  # in display order; readers take causes from here, not from the machine
     grouping: CauseGrouping | None = None  # the grouping applied, if any
     periods: list[dt.date]
@@ -94,159 +92,141 @@ class Ledger(BaseModel):
 
     @property
     def machine(self) -> StateMachine:
-        return self.log.machine
+        return self.steps.machine
 
 
 @final
 class _History:
-    """One account's intervals, queried by step key."""
+    """One account's changes and line steps, queried by step key."""
 
-    def __init__(self, *, accounts: list[AccountInterval], lines: Mapping[str, list[LineInterval]]):
+    def __init__(self, *, accounts: list[AccountChange], lines: Mapping[str, list[LineStep]]):
         self.accounts = accounts
-        self._account_keys = [(r.valid_from, r.seq) for r in accounts]
+        self._account_keys = [r.key for r in accounts]
         self.lines = dict(lines)
-        self._line_keys = {name: [(r.valid_from, r.seq) for r in rows] for name, rows in lines.items()}
-        self._stops: dict[str, set[int]] = {}
-        for name, rows in lines.items():
-            starts = {r.valid_from for r in rows}
-            self._stops[name] = {i for i, r in enumerate(rows) if r.valid_to is not None and r.valid_to not in starts}
+        self._line_keys = {name: [s.key for s in steps] for name, steps in lines.items()}
 
     @property
     def start(self) -> dt.date:
-        return self.accounts[0].valid_from
+        return self.accounts[0].date
 
     def keys(self) -> set[Key]:
-        keys = set(self._account_keys) | {k for ks in self._line_keys.values() for k in ks}
-        for name, stops in self._stops.items():
-            keys |= {(end, 0) for i in stops if (end := self.lines[name][i].valid_to) is not None}
-        return keys
+        return set(self._account_keys) | {k for keys in self._line_keys.values() for k in keys}
 
-    def account_at(self, key: Key) -> AccountInterval | None:
+    def state_at(self, key: Key) -> str | None:
         i = bisect_right(self._account_keys, key)
-        return self.accounts[i - 1] if i else None
+        return self.accounts[i - 1].state if i else None
 
-    def line_at(self, *, line: str, key: Key) -> LineInterval | None:
+    def line_at(self, *, line: str, key: Key) -> LineStep | None:
+        """The line's levels after every step up to `key`; None while it is not present."""
         i = bisect_right(self._line_keys[line], key)
-        if not i:
-            return None
-        row = self.lines[line][i - 1]
-        if i - 1 in self._stops[line] and row.valid_to is not None and (row.valid_to, 0) <= key:
-            return None
-        return row
+        step = self.lines[line][i - 1] if i else None
+        return None if step is None or step.stopped else step
 
-    def lines_at(self, key: Key) -> dict[str, LineInterval]:
+    def lines_at(self, key: Key) -> dict[str, LineStep]:
         present = {name: self.line_at(line=name, key=key) for name in self.lines}
-        return {name: row for name, row in present.items() if row is not None}
+        return {name: step for name, step in present.items() if step is not None}
 
 
 @final
 class _Valuer:
     """Line values and their attribution to changed inputs."""
 
-    def __init__(self, *, log: EventLog):
-        self.log = log
-        machine = log.machine
+    def __init__(self, *, steps: StepLog):
+        self.steps = steps
+        machine = steps.machine
         self.valued = machine.valued_states
         self.expression = machine.expression
         self.terms = [t.name for t in machine.input_terms]
         self.lookups = [(t.name, t.lookup) for t in machine.value_terms if t.lookup is not None]
         self.keys = [a.name for a in machine.key_attributes]
-        used = {lookup.table for _, lookup in self.lookups}
-        self.tables = [t for t in machine.tables if t.name in used]
+        self.tables = machine.tables
 
     def formula(
-        self,
-        *,
-        terms: Mapping[str, float | None],
-        attributes: Mapping[str, str | None],
-        dates: Mapping[str, dt.date],
-        where: str,
+        self, *, terms: Mapping[str, float | None], lookups: Mapping[str, Mapping[str, float]], where: str
     ) -> float:
         values = dict(terms)
         try:
             for name, lookup in self.lookups:
-                row = self.log.lookup(table=lookup.table, keys=attributes, on=dates[lookup.table])
-                values[name] = row[lookup.column]
+                values[name] = lookups[lookup.table][lookup.column]
             return self.expression.evaluate(values=values)
         except ValueError as e:
             raise ValueError(f"{where}: {e}") from e
 
-    def value(self, *, account: AccountInterval | None, line: LineInterval | None, on: dt.date, where: str) -> float:
-        if account is None or line is None or account.state not in self.valued:
+    def value(self, *, state: str | None, line: LineStep | None, where: str) -> float:
+        if line is None or state not in self.valued:
             return 0.0
         if line.booked_value is not None:
             return line.booked_value
-        return self.formula(
-            terms=line.terms,
-            attributes=account.attributes | line.attributes,
-            dates={t.name: on for t in self.tables},
-            where=where,
-        )
+        return self.formula(terms=line.terms, lookups=line.lookups, where=where)
 
-    def split(
-        self,
-        *,
-        before: tuple[AccountInterval, LineInterval, dt.date],
-        after: tuple[AccountInterval, LineInterval, dt.date],
-        where: str,
-    ) -> list[tuple[str, float]]:
+    def split(self, *, state: str, before: LineStep, after: LineStep, where: str) -> list[tuple[str, float]]:
         """(cause, amount) for a line present before and after an in-state step."""
-        (account_b, line_b, on_b), (account_a, line_a, on_a) = before, after
-        attributes_b = account_b.attributes | line_b.attributes
-        attributes_a = account_a.attributes | line_a.attributes
-        inputs = [t for t in self.terms if line_b.terms[t] != line_a.terms[t]]
-        inputs += [a for a in self.keys if attributes_b.get(a) != attributes_a.get(a)]
-        if on_b != on_a:
-            for table in self.tables:
-                same_keys = all(attributes_b.get(k) == attributes_a.get(k) for k in table.keys)
-                if (
-                    table.dated
-                    and same_keys
-                    and self.log.lookup(table=table.name, keys=attributes_b, on=on_b)
-                    != self.log.lookup(table=table.name, keys=attributes_b, on=on_a)
-                ):
-                    inputs.append(table.name)
-        booked = line_b.booked_value is not None or line_a.booked_value is not None
+        changed = {t.name: _changed_keys(table=t, before=before, after=after) for t in self.tables}
+        inputs = self._inputs(before=before, after=after, changed=changed)
+        booked = before.booked_value is not None or after.booked_value is not None
         if not inputs and not booked:
             return []
 
         def formula(chosen: frozenset[str]) -> float:
-            return self.formula(
-                terms={t: (line_a if t in chosen else line_b).terms[t] for t in self.terms},
-                attributes=attributes_b | {a: attributes_a.get(a) for a in self.keys if a in chosen},
-                dates={t.name: on_a if t.name in chosen else on_b for t in self.tables},
-                where=where,
-            )
+            terms = {t: (after if t in chosen else before).terms[t] for t in self.terms}
+            lookups = self._lookups(before=before, after=after, changed=changed, chosen=chosen)
+            return self.formula(terms=terms, lookups=lookups, where=where)
 
         shares = _shapley(players=inputs, value=formula)
         formula_change = formula(frozenset(inputs)) - formula(frozenset())
-        change = self.value(account=account_a, line=line_a, on=on_a, where=where) - self.value(
-            account=account_b, line=line_b, on=on_b, where=where
-        )
+        change = self.value(state=state, line=after, where=where) - self.value(state=state, line=before, where=where)
         return [*shares, (RESIDUAL, change - formula_change)]
 
+    def _inputs(self, *, before: LineStep, after: LineStep, changed: Mapping[str, list[str]]) -> list[str]:
+        """Changed terms, changed key attributes, and dated tables whose row changed under unchanged keys."""
+        inputs = [t for t in self.terms if before.terms[t] != after.terms[t]]
+        inputs += [a for a in self.keys if before.attributes.get(a) != after.attributes.get(a)]
+        return inputs + [
+            t.name
+            for t in self.tables
+            if t.dated and not changed[t.name] and before.lookups[t.name] != after.lookups[t.name]
+        ]
 
-def compute_ledger(log: EventLog) -> Ledger:
+    def _lookups(
+        self, *, before: LineStep, after: LineStep, changed: Mapping[str, list[str]], chosen: frozenset[str]
+    ) -> dict[str, dict[str, float]]:
+        """Each table's columns for a coalition: a combination row where its keys changed, else before or after."""
+        out: dict[str, dict[str, float]] = {}
+        for table in self.tables:
+            if changed[table.name]:
+                values = tuple(str((after if k in chosen else before).attributes.get(k)) for k in table.keys)
+                rows = self.steps.combination_rows[(after.account, after.line, after.key, table.name)]
+                out[table.name] = rows[values]
+            else:
+                out[table.name] = (after if table.name in chosen else before).lookups[table.name]
+        return out
+
+
+def _changed_keys(*, table: LookupTable, before: LineStep, after: LineStep) -> list[str]:
+    return [k for k in table.keys if before.attributes.get(k) != after.attributes.get(k)]
+
+
+def compute_ledger(steps: StepLog) -> Ledger:
     """Attribute every step of every account to causes, and close every account × period."""
-    machine = log.machine
-    valuer = _Valuer(log=log)
-    histories = _histories(log)
+    machine = steps.machine
+    valuer = _Valuer(steps=steps)
+    histories = _histories(steps)
     causes = {c.name: i for i, c in enumerate(machine.causes)}
     tallies = _Tallies()
     entries: list[LedgerEntry] = []
     last_date: dt.date | None = None
     for account, history in histories.items():
-        keys = sorted(history.keys() | {(d, TABLE_SEQ) for d in log.table_dates if d > history.start})
-        steps = _AccountSteps(account=account, history=history, valuer=valuer, causes=causes, tallies=tallies)
-        entries += steps.run(keys)
+        keys = sorted(history.keys())
+        account_steps = _AccountSteps(account=account, history=history, valuer=valuer, causes=causes, tallies=tallies)
+        entries += account_steps.run(keys)
         last_date = keys[-1][0] if last_date is None else max(last_date, keys[-1][0])
-    periods = _periods(log=log, histories=histories, last_date=last_date)
+    periods = _periods(machine=machine, histories=histories, last_date=last_date)
     period_entries = aggregate_entries(entries=entries, causes=machine.causes)
     roll_forwards, account_periods, stocks = _close(
-        log=log, valuer=valuer, histories=histories, periods=periods, period_entries=period_entries
+        steps=steps, valuer=valuer, histories=histories, periods=periods, period_entries=period_entries
     )
     return Ledger(
-        log=log,
+        steps=steps,
         causes=machine.causes,
         periods=periods,
         entries=entries,
@@ -266,7 +246,7 @@ class _Tallies:
         self.cohort_transitions: Counter[tuple[str, dt.date, dt.date]] = Counter()
 
 
-_Snapshot = tuple[AccountInterval | None, dict[str, LineInterval]]  # the account's state after a step
+_Snapshot = tuple[str, dict[str, LineStep]]  # the account's state and present lines after a step
 
 
 @final
@@ -279,7 +259,7 @@ class _AccountSteps:
         self.account = account
         self.history = history
         self.valuer = valuer
-        self.machine = valuer.log.machine
+        self.machine = valuer.steps.machine
         self.causes = causes
         self.tallies = tallies
         self.entries: list[LedgerEntry] = []
@@ -287,10 +267,10 @@ class _AccountSteps:
         self.entered: dict[str, dt.date] = {}  # state → period the account last entered it
 
     def run(self, keys: list[Key]) -> list[LedgerEntry]:
-        before: _Snapshot = (None, {})
+        before: _Snapshot = (self.machine.initial, {})
         for key in keys:
-            after: _Snapshot = (self.history.account_at(key), self.history.lines_at(key))
-            state_b, state_a = (a.state if a else self.machine.initial for a in (before[0], after[0]))
+            after: _Snapshot = (self.history.state_at(key) or self.machine.initial, self.history.lines_at(key))
+            state_b, state_a = before[0], after[0]
             if state_b != state_a:
                 self._transition(key=key, before=before, after=after, states=(state_b, state_a))
             elif state_a in self.valuer.valued:
@@ -314,35 +294,33 @@ class _AccountSteps:
         if any(t.source == target and t.rate_basis is RateBasis.ENTRY_COHORT for t in self.machine.transitions):
             self.entered[target] = period
             self.tallies.cohorts[(target, period)] += 1
-        on_b = _before_date(key)
         for line in sorted(before[1].keys() | after[1].keys()):
             where = f"Account {self.account!r} line {line!r} on {day}"
-            amount = self.valuer.value(account=after[0], line=after[1].get(line), on=day, where=where)
-            amount -= self.valuer.value(account=before[0], line=before[1].get(line), on=on_b, where=where)
+            amount = self.valuer.value(state=target, line=after[1].get(line), where=where)
+            amount -= self.valuer.value(state=source, line=before[1].get(line), where=where)
             _ = self._book(key=key, line=line, cause=transition.name, amount=amount, movement=transition.movement)
 
     def _in_state(self, *, key: Key, before: _Snapshot, after: _Snapshot) -> None:
         """Lines added or stopped go to the line changes; other lines' changes are split over their inputs."""
-        (account_b, lines_b), (account_a, lines_a) = before, after
-        assert account_b is not None and account_a is not None  # a valued state is never the initial one
-        day, on_b = key[0], _before_date(key)
+        (state, lines_b), (_, lines_a) = before, after
+        day = key[0]
         for line in sorted(lines_b.keys() | lines_a.keys()):
             where = f"Account {self.account!r} line {line!r} on {day}"
             line_b, line_a = lines_b.get(line), lines_a.get(line)
             if line_b is not None and line_a is not None:
-                if line_b is line_a and account_b is account_a and on_b == day:
+                if line_b is line_a:
                     continue
-                split = self.valuer.split(before=(account_b, line_b, on_b), after=(account_a, line_a, day), where=where)
+                split = self.valuer.split(state=state, before=line_b, after=line_a, where=where)
                 for cause, amount in sorted(split, key=lambda s: self.causes[s[0]]):
                     _ = self._book(key=key, line=line, cause=cause, amount=amount)
                 continue
             assert self.machine.lines is not None  # implicit lines never start or stop
             if line_b is None:
                 change = self.machine.lines.added.name
-                amount = self.valuer.value(account=account_a, line=line_a, on=day, where=where)
+                amount = self.valuer.value(state=state, line=line_a, where=where)
             else:
                 change = self.machine.lines.stopped.name
-                amount = -self.valuer.value(account=account_b, line=line_b, on=on_b, where=where)
+                amount = -self.valuer.value(state=state, line=line_b, where=where)
             self.legs[day].append((self._book(key=key, line=line, cause=change, amount=amount), change))
 
     def _book(self, *, key: Key, line: str, cause: str, amount: float, movement: Movement | None = None) -> int:
@@ -384,12 +362,6 @@ class _AccountSteps:
             self.tallies.transitions[(period, lines.migration.name)] += len(group)
 
 
-def _before_date(key: Key) -> dt.date:
-    """The lookup date before a step: the previous day for a dated-table step, else the step's own date."""
-    day, seq = key
-    return day - ONE_DAY if seq == TABLE_SEQ else day
-
-
 def _shapley(*, players: list[str], value: Callable[[frozenset[str]], float]) -> list[tuple[str, float]]:
     """Exact Shapley values of `value` over `players`."""
     cache: dict[frozenset[str], float] = {}
@@ -413,20 +385,20 @@ def _shapley(*, players: list[str], value: Callable[[frozenset[str]], float]) ->
     return shares
 
 
-def _histories(log: EventLog) -> dict[str, _History]:
-    accounts: dict[str, list[AccountInterval]] = defaultdict(list)
-    for r in log.accounts:
-        accounts[r.account].append(r)
-    lines: dict[str, dict[str, list[LineInterval]]] = defaultdict(lambda: defaultdict(list))
-    for r in log.lines:
-        lines[r.account][r.line].append(r)
-    return {name: _History(accounts=rows, lines=lines[name]) for name, rows in accounts.items()}
+def _histories(steps: StepLog) -> dict[str, _History]:
+    lines: dict[str, dict[str, list[LineStep]]] = defaultdict(dict)
+    for (account, line), rows in steps.line_steps.items():
+        lines[account][line] = rows
+    return {
+        account: _History(accounts=rows, lines=lines.get(account, {}))
+        for account, rows in steps.account_changes.items()
+    }
 
 
-def _periods(*, log: EventLog, histories: Mapping[str, _History], last_date: dt.date | None) -> list[dt.date]:
+def _periods(*, machine: StateMachine, histories: Mapping[str, _History], last_date: dt.date | None) -> list[dt.date]:
     if not histories or last_date is None:
         return []
-    grain = log.machine.grain
+    grain = machine.grain
     period, last = grain.start(min(h.start for h in histories.values())), grain.start(last_date)
     periods: list[dt.date] = []
     while period <= last:
@@ -452,14 +424,14 @@ def aggregate_entries(*, entries: list[LedgerEntry], causes: list[Cause]) -> lis
 
 def _close(
     *,
-    log: EventLog,
+    steps: StepLog,
     valuer: _Valuer,
     histories: Mapping[str, _History],
     periods: list[dt.date],
     period_entries: list[PeriodEntry],
 ) -> tuple[list[RollForward], list[AccountPeriod], Counter[tuple[dt.date, str]]]:
     """Roll-forwards, opening and closing states, and stocks at period start, for every account × period."""
-    machine = log.machine
+    machine = steps.machine
     grain = machine.grain
     by_period: dict[tuple[str, dt.date], list[PeriodEntry]] = defaultdict(list)
     for e in period_entries:
@@ -469,15 +441,15 @@ def _close(
     stocks: Counter[tuple[dt.date, str]] = Counter()
 
     def at(history: _History, *, account: str, day: dt.date) -> tuple[float, str]:
-        """Value and state after every step dated before `day`."""
-        key = (day, BEFORE_DAY)
-        row = history.account_at(key)
+        """Value and state after every step dated before `day`, the state read at that period start."""
+        if history.start >= day:
+            return 0.0, machine.initial
+        state = steps.period_states.get((account, day))
+        if state is None:
+            raise ValueError(f"Account {account!r}: no state read at the period start {day}")
         where = f"Account {account!r} before {day}"
-        value = sum(
-            valuer.value(account=row, line=line, on=day - ONE_DAY, where=where)
-            for line in history.lines_at(key).values()
-        )
-        return value, row.state if row else machine.initial
+        lines = history.lines_at((day, BEFORE_DAY)).values()
+        return sum(valuer.value(state=state, line=line, where=where) for line in lines), state
 
     for account, history in histories.items():
         for period in periods:
@@ -499,7 +471,7 @@ def _close(
                     period=period,
                     opening_state=opening_state,
                     closing_state=closing_state,
-                    valued_before=any(r.valid_from < period and r.state in valuer.valued for r in history.accounts),
+                    valued_before=any(r.date < period and r.state in valuer.valued for r in history.accounts),
                 )
             )
             if history.start < period:
