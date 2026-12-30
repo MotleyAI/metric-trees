@@ -169,6 +169,13 @@ def test_no_lines_block_allows_one_line_per_account():
         _ = simple_log(accounts=accounts, lines=lines)
 
 
+def test_no_lines_block_requires_a_line_per_account():
+    accounts = [acct(start=JAN, state="active"), acct(account="a2", start=JAN, state="active")]
+    lines = [simple_line(start=JAN)]
+    with pytest.raises(ValueError, match=r"\['a2'\] have no line"):
+        _ = simple_log(accounts=accounts, lines=lines)
+
+
 def test_lookup_resolves():
     log = saas_log()
     assert log.lookup(table="price", keys={"product": "core", "tier": "pro", "price_version": "v1"}) == {

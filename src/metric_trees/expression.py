@@ -76,7 +76,7 @@ def _check(*, node: ast.AST, declared: set[str], inside: set[str], outside: set[
                 raise ValueError(f"Operator {type(op).__name__} is not allowed in a value expression")
             recurse(left)
             recurse(right)
-        case ast.UnaryOp(op=ast.USub() | ast.UAdd(), operand=operand):
+        case ast.UnaryOp(op=ast.USub(), operand=operand):
             recurse(operand)
         case ast.Constant(value=value):
             _check_constant(value)
@@ -109,11 +109,9 @@ def _evaluate(*, node: ast.expr, values: Mapping[str, float | None]) -> float | 
             if a is None or b is None:
                 return None
             return _OPERATORS[type(op)](a, b)
-        case ast.UnaryOp(op=op, operand=operand):
+        case ast.UnaryOp(operand=operand):
             value = _evaluate(node=operand, values=values)
-            if value is None:
-                return None
-            return -value if isinstance(op, ast.USub) else value
+            return None if value is None else -value
         case ast.Constant(value=int() | float() as value):
             return float(value)
         case ast.Name(id=name):

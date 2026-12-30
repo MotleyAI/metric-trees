@@ -275,6 +275,9 @@ class EventLog(BaseModel):
             self._check_implicit_lines(starts=starts)
 
     def _check_implicit_lines(self, *, starts: dict[str, dt.date]) -> None:
+        lineless = sorted(set(starts) - {r.account for r in self.lines})
+        if lineless:
+            raise ValueError(f"Account(s) {lineless} have no line; a machine without lines needs one per account")
         for account, group in groupby(self.lines, key=lambda r: r.account):
             rows = list(group)
             names = sorted({r.line for r in rows})

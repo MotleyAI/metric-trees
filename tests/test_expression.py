@@ -46,6 +46,8 @@ def test_default_product():
         ("'a'", "string"),
         ("a % 2", "Mod"),
         ("[a]", "List"),
+        ("+a", "UnaryOp"),
+        ("not a", "UnaryOp"),
     ],
 )
 def test_disallowed_constructs(source: str, construct: str):
