@@ -4,6 +4,7 @@ import csv
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import duckdb
 from pydantic import BaseModel
@@ -186,4 +187,5 @@ def store_files(store: Path) -> dict[str, bytes]:
 
 def tables(database: Path) -> list[str]:
     with duckdb.connect(str(database), read_only=True) as con:
-        return sorted(str(row[0]) for row in con.execute("SHOW TABLES").fetchall())
+        rows = cast(list[tuple[object, ...]], con.execute("SHOW TABLES").fetchall())
+        return sorted(str(row[0]) for row in rows)

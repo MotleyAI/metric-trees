@@ -5,6 +5,7 @@ import re
 from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 from stores import LINE_KEYS, LINE_LEVELS, SAAS, empty_store, read_csv
 
@@ -304,7 +305,7 @@ def changes_entry(*, name: str = "line_log", dataset: str = "line_intervals", **
 def transformed_mapping(*, transforms: list[Row], lines: str | None, **columns: str) -> Row:
     """The fixture's mapping JSON with the transforms and, given `lines`, the line contract dataset over that dataset
     (the transforms' output names, `columns` replacing some)."""
-    mapping: Row = json.loads((SAAS / "mapping.json").read_text())
+    mapping = cast(Row, json.loads((SAAS / "mapping.json").read_text()))
     mapping["transforms"] = transforms
     if lines is not None:
         fields = ["account", "line", "date", "seq", "stopped", *LINE_LEVELS]

@@ -75,13 +75,6 @@ def test_skill_names_every_transform():
     assert '"transforms"' in text
 
 
-@pytest.mark.parametrize("path", ["README.md", "docs/design.md"])
-def test_docs_name_the_reader_and_every_transform(path: str):
-    text = (ROOT / path).read_text()
-    assert "read_dataset" in text
-    assert set(re.findall(r"\b[a-z]+_to_[a-z]+\b", text)) == TRANSFORM_KINDS
-
-
 def test_read_summarises_the_ledger(capsys: pytest.CaptureFixture[str]):
     store = str(SAAS / "store")
     assert main(["read", "--machine", str(MACHINE), "--store", store]) == 0

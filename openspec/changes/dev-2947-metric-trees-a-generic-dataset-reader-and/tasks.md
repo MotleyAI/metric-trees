@@ -11,19 +11,19 @@
 
 ## 3. Reader (pr-implement)
 
-- [ ] 3.1 `source/run.py`: `read_dataset` as `specs/slayer-source` "Dataset reader" says, on `open_store` and `Runner`, with the field-reading helper of `source/checks.py` shared (design.md decision 17). Export `open_store`, `Runner` and `read_dataset` from `source/__init__.py`. Verify: 2.1 passes.
+- [x] 3.1 `source/run.py`: `read_dataset` as `specs/slayer-source` "Dataset reader" says, on `open_store` and `Runner`, with the field-reading helper of `source/checks.py` shared (design.md decision 17). Export `open_store`, `Runner` and `read_dataset` from `source/__init__.py`. Verify: 2.1 passes.
 
 ## 4. Transforms (pr-implement)
 
-- [ ] 4.1 `source/transforms.py`: the three entry models as a union discriminated by `kind`, each giving its output fields; the stage builders of design.md "Stages" (the day-level stages shared by two kinds, carried fields kept through them); one exported function per kind. Verify: the transform scenarios of 2.2 that need no contract dataset pass.
-- [ ] 4.2 `source/scaffold.py`: `SourceMapping.transforms`, the validation of `specs/slayer-source` "Scaffold" before any write, transforms written in list order before the contract datasets, every written name returned. Verify: 2.3's scaffold tests and the rest of 2.2 pass, and "Fixture store is scaffold output" still passes.
-- [ ] 4.3 `source/cli.py`: `scaffold` prints every name returned. Verify: 2.3's command-line test passes.
+- [x] 4.1 `source/transforms.py`: the three entry models as a union discriminated by `kind`, each giving its output fields; the stage builders of design.md "Stages" (the day-level stages shared by two kinds, carried fields kept through them); one exported function per kind. Verify: the transform scenarios of 2.2 that need no contract dataset pass.
+- [x] 4.2 `source/scaffold.py`: `SourceMapping.transforms`, the validation of `specs/slayer-source` "Scaffold" before any write, transforms written in list order before the contract datasets, every written name returned. Verify: 2.3's scaffold tests and the rest of 2.2 pass, and "Fixture store is scaffold output" still passes.
+- [x] 4.3 `source/cli.py`: `scaffold` prints every name returned. Verify: 2.3's command-line test passes.
 
 ## 5. Skill and docs (pr-implement)
 
-- [ ] 5.1 `skills/map-source/SKILL.md`: a section on when each transform applies and what it expects of its source, and a `transforms` entry in the mapping example, as `specs/slayer-source` "Mapping skill" says. Verify: both skill scenarios pass.
-- [ ] 5.2 `README.md` and `docs/design.md`: a short section on `read_dataset` and the transforms. Verify: both name the three kinds and `read_dataset`, and no source-specific name appears.
+- [x] 5.1 `skills/map-source/SKILL.md`: a section on when each transform applies and what it expects of its source, and a `transforms` entry in the mapping example, as `specs/slayer-source` "Mapping skill" says. Verify: both skill scenarios pass.
+- [x] 5.2 `README.md` and `docs/design.md`: a short section on `read_dataset` and the transforms. Verify: both name the three kinds and `read_dataset`, and no source-specific name appears.
 
 ## 6. Verification (pr-implement)
 
-- [ ] 6.1 Run the tests in the flow's local scope, `uv run ruff check src tests examples` and the type check. Verify: all pass with no new warnings, and `git status` shows no change under `examples/saas/store/` or `tests/golden/`.
+- [x] 6.1 Run the tests in the flow's local scope, `uv run ruff check src tests examples` and the type check. Verify: all pass with no new warnings, and `git status` shows no change under `examples/saas/store/` or `tests/golden/`.

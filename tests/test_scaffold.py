@@ -34,7 +34,17 @@ from stores import (
 )
 
 from metric_trees import compute_ledger
-from metric_trees.source import DatasetMapping, SourceMapping, check_store, data_check, read_steps, scaffold_datasets
+from metric_trees.source import (
+    ChangesToDays,
+    ChangesToIntervals,
+    DatasetMapping,
+    IntervalsToChanges,
+    SourceMapping,
+    check_store,
+    data_check,
+    read_steps,
+    scaffold_datasets,
+)
 from metric_trees.source.checks import validation_findings
 from metric_trees.source.run import open_store
 
@@ -219,17 +229,14 @@ DATED_LOG = changes_entry(
 def test_mapping_accepts_the_three_kinds():
     transforms = [days_entry(), intervals_entry(), changes_entry()]
     mapping = SourceMapping.model_validate(transformed_mapping(transforms=transforms, lines=None))
-    days, intervals, changes = mapping.transforms  # pyright: ignore[reportAttributeAccessIssue]  # until the field exists
-    assert [t.kind for t in (days, intervals, changes)] == [
-        "changes_to_days",
-        "changes_to_intervals",
-        "intervals_to_changes",
-    ]
+    days, intervals, changes = mapping.transforms
+    assert isinstance(days, ChangesToDays)
+    assert isinstance(intervals, ChangesToIntervals)
+    assert isinstance(changes, IntervalsToChanges)
     assert (intervals.carried, changes.stops, changes.recorded_at) == ([], True, None)
+    unknown = transformed_mapping(transforms=[days_entry(kind="days_to_changes")], lines=None)
     with pytest.raises(ValueError, match="days_to_changes"):
-        _ = SourceMapping.model_validate(
-            transformed_mapping(transforms=[days_entry(kind="days_to_changes")], lines=None)
-        )
+        _ = SourceMapping.model_validate(unknown)
 
 
 def test_transforms_written_first(place: Place):
@@ -302,9 +309,9 @@ REFUSED: dict[str, tuple[Row, tuple[str, ...]]] = {
 def test_refused_transforms(place: Place, case: str):
     table_dataset(place.store, database=place.database, name="dated_spans", columns=DATED_SPANS)
     mapping, named = REFUSED[case]
-    machine, before = saas_machine(), store_files(place.store)
+    machine, before, parsed = saas_machine(), store_files(place.store), SourceMapping.model_validate(mapping)
     with pytest.raises(ValueError, match=mentions(*named)):
-        _ = scaffold_datasets(machine=machine, mapping=SourceMapping.model_validate(mapping), storage=place.store)
+        _ = scaffold_datasets(machine=machine, mapping=parsed, storage=place.store)
     assert store_files(place.store) == before
 
 

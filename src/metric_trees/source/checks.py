@@ -5,7 +5,6 @@ from pathlib import Path
 
 from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.core.models import SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.query import SlayerQuery  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.engine.query_engine import SlayerQueryEngine  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.live_schema.range_key_check import RangeKeyFinding  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.live_schema.schema_drift import WholeDatasetDelete  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
@@ -25,7 +24,7 @@ from metric_trees.source.contract import (
     dataset_names,
 )
 from metric_trees.source.queries import Queries
-from metric_trees.source.run import Runner, nulls, open_store, ties
+from metric_trees.source.run import Runner, fields_of, nulls, open_store, ties
 
 
 def check_store(
@@ -117,13 +116,7 @@ def _datasets(*, store: YAMLStorage, names: Iterable[str]) -> list[SlayerDataset
 
 
 def _fields(dataset: SlayerDataset) -> set[str]:
-    """Its field names; a query-backed dataset's are its last stage's columns."""
-    if dataset.fields or not dataset.source_queries:
-        return {f.name for f in dataset.fields}
-    last = dataset.source_queries[-1]
-    if not isinstance(last, SlayerQuery):
-        return set()
-    return {d.alias or d.field.rsplit(".", 1)[-1] for d in last.dimensions or []}
+    return set(fields_of(dataset) or [])
 
 
 def _source_text(dataset: SlayerDataset) -> str:
