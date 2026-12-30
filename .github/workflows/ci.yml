@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -17,12 +18,47 @@ env:
   UV_LOCKED: "1"
 
 jobs:
+  gate:
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      tree: ${{ steps.tree.outputs.tree }}
+      skip: ${{ steps.marker.outputs.skip }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Tree hash
+        id: tree
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      # A push skips lint and tests when a run already passed on the same tree.
+      - name: Look up the pass marker
+        id: marker
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ steps.tree.outputs.tree }}
+        run: |
+          run_id=""
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            run_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-passed-$TREE" \
+              --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty') || run_id=""
+          fi
+          if [ -n "$run_id" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Tree \`$TREE\` already passed in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$run_id; lint and tests skipped." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   lint:
     name: Lint and type check
+    needs: gate
+    if: needs.gate.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # Python comes from .python-version, the floor of requires-python in pyproject.toml.
@@ -40,10 +76,12 @@ jobs:
 
   test:
     name: Tests
+    needs: gate
+    if: needs.gate.outputs.skip != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -53,3 +91,19 @@ jobs:
         run: uv sync
       - name: Run tests
         run: uv run pytest
+
+  passed:
+    name: Record the pass
+    needs: [gate, lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Write the marker
+        env:
+          TREE: ${{ needs.gate.outputs.tree }}
+        run: printf '%s\n%s\n' "$TREE" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > ci-passed.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-passed-${{ needs.gate.outputs.tree }}
+          path: ci-passed.txt
+          overwrite: true
