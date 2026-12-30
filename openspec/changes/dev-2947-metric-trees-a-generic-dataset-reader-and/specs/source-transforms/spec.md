@@ -120,7 +120,7 @@ take the opening row's values and SHALL NOT affect merging. The output SHALL hol
 
 #### Scenario: Round trip
 - **WHEN** the fixture's line changes are transformed to intervals and those to a change log
-- **THEN** the rows equal, ignoring `seq`, the day-level rows computed in Python without the rows that repeat the previous row's levels
+- **THEN** the rows equal, ignoring `seq` and the levels of stop rows, the day-level rows computed in Python without the rows that repeat the previous row's levels
 
 ### Requirement: Null levels
 Levels SHALL be compared null-safely: two nulls are equal, and a null differs from any value.

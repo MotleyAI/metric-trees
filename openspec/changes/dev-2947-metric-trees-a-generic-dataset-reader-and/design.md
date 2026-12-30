@@ -110,7 +110,8 @@ stage over whatever precedes it, so its output fields are its last stage's dimen
     input. (default)
 11. **Overlapping intervals of one key are a documented precondition,** not detected. (default)
 12. **Round-trip equality** is against the day-level rows without those that repeat the previous levels, ignoring
-    `seq`: merging removes the former and the constant `seq` replaces the latter. (default)
+    `seq` and the levels of stop rows: merging removes the former, the constant `seq` replaces the latter, and a stop
+    row carries the ended interval's levels whatever the source's stop row held. (default)
 13. **No new command;** `read_dataset` is Python only. (default)
 14. **A new capability `source-transforms`;** the reader and the scaffold changes go to `slayer-source`. (default)
 15. **Carried fields survive the day-level stages** and are projected away only in `changes_to_days`' output.
