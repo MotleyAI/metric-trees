@@ -101,6 +101,19 @@ Conventions the machine does not settle, and the choices taken:
 - **Grain:** calendar month (default), quarter or year; periods are keyed by their first day and half-open.
 - **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`)
   or summed over a day (`aggregate`), with a mapping between cause names.
+- **Grouping causes:** one business action may change several inputs, and a reader may want "pricing" rather than
+  each price term. A `CauseGrouping` maps causes to group names, many to one, and is declared apart from the machine,
+  since a display may want several groupings of one ledger. `group_causes` returns a ledger in which entries of one
+  group at one entity, line and step are summed, after attribution; a sum within 1e-9 of zero books nothing, and no
+  other total changes. The ledger carries its own cause list, so the comparator, the trees and the display read a
+  grouped ledger like any other, and a baseline is set on the group's leaf.
+  - **Role:** the one the group declares, else the one its members share; members that differ with no declared role
+    are refused. Role subtotals equal the ungrouped tree's only where no group declares a role.
+  - **Movement:** a summed entry keeps the movement its parts share, else takes the sign of the sum. Under `term`, a
+    group carries a declared movement only when all its members are transitions declaring the same one; a group mixing
+    new and churn is labelled by sign, and exact movements come from the ungrouped ledger.
+  - **Counts** stay keyed by the machine's transitions and line changes, each the rate of its own stock or cohort.
+  - A grouped ledger is not grouped again.
 
 What it cannot infer:
 

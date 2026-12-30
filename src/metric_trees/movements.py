@@ -5,7 +5,7 @@ from collections import defaultdict
 from enum import StrEnum
 
 from metric_trees.ledger import Ledger
-from metric_trees.models import CauseKind, Movement, PeriodEntry
+from metric_trees.models import Movement, PeriodEntry
 
 ZERO = 1e-9
 
@@ -14,7 +14,7 @@ class MovementRule(StrEnum):
     """How amounts get a movement; each rule's movements sum to closing minus opening."""
 
     EVENT = "event"  # each entry's own movement
-    TERM = "term"  # per account × period × cause: the transition's movement, else the sign of the sum
+    TERM = "term"  # per account × period × cause: the cause's declared movement, else the sign of the sum
     ACCOUNT_NET = "account_net"  # per account × period, from the states at its start and end
 
 
@@ -42,15 +42,11 @@ def _labelled(*, ledger: Ledger, rule: MovementRule) -> list[PeriodEntry]:
 
 
 def _term_labels(ledger: Ledger) -> dict[tuple[str, dt.date, str], Movement | None]:
-    transitions = {t.name: t.movement for t in ledger.machine.transitions}
-    kinds = {c.name: c.kind for c in ledger.machine.causes}
+    declared = {c.name: c.movement for c in ledger.causes}
     sums: dict[tuple[str, dt.date, str], float] = defaultdict(float)
     for e in ledger.period_entries:
         sums[(e.entity_id, e.period, e.cause)] += e.amount
-    return {
-        key: (transitions[key[2]] if kinds[key[2]] is CauseKind.TRANSITION else None) or _sign(total)
-        for key, total in sums.items()
-    }
+    return {key: declared[key[2]] or sign(total) for key, total in sums.items()}
 
 
 def _account_labels(ledger: Ledger) -> dict[tuple[str, dt.date], Movement | None]:
@@ -65,13 +61,14 @@ def _account_labels(ledger: Ledger) -> dict[tuple[str, dt.date], Movement | None
         elif opening and not closing:
             labels[key] = Movement.CHURN
         elif opening and closing:
-            labels[key] = _sign(changes[key])
+            labels[key] = sign(changes[key])
         else:
             labels[key] = None
     return labels
 
 
-def _sign(amount: float) -> Movement | None:
+def sign(amount: float) -> Movement | None:
+    """Expansion or contraction by sign; None within `ZERO` of zero."""
     if amount > ZERO:
         return Movement.EXPANSION
     if amount < -ZERO:

@@ -19,6 +19,7 @@ from metric_trees.events import (
     LookupRow,
 )
 from metric_trees.expression import Expression
+from metric_trees.grouping import group_causes
 from metric_trees.ledger import (
     AccountPeriod,
     CohortSize,
@@ -32,6 +33,8 @@ from metric_trees.ledger import (
 from metric_trees.models import (
     Attribute,
     Cause,
+    CauseGroup,
+    CauseGrouping,
     CauseKind,
     Grain,
     LedgerEntry,
@@ -76,6 +79,8 @@ __all__ = [
     "Attribute",
     "BaselineProvider",
     "Cause",
+    "CauseGroup",
+    "CauseGrouping",
     "CauseKind",
     "CauseMapping",
     "CohortSize",
@@ -130,6 +135,7 @@ __all__ = [
     "compute_ledger",
     "drivers_tree",
     "evaluate",
+    "group_causes",
     "movement_entries",
     "movements_tree",
     "render",

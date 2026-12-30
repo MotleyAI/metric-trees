@@ -64,7 +64,7 @@ def movements_tree(
 def drivers_tree(*, ledger: Ledger, cut: str | None = None) -> GeneratedTree:
     """net_change = Σ role, each role = Σ its causes."""
     partitions = _partitions(ledger=ledger, cut=cut)
-    causes = ledger.machine.causes
+    causes = ledger.causes
     roles = [r for r in Role if any(c.role is r for c in causes)]
     metrics = [_sum(name=NET_CHANGE, operands=[r.value for r in roles], partitions=partitions)]
     for role in roles:
