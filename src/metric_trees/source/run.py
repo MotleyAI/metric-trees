@@ -1,6 +1,7 @@
 """Running the reader's queries through one embedded SLayer client."""
 
 import datetime as dt
+from collections.abc import Collection
 from pathlib import Path
 from typing import cast, final
 
@@ -41,4 +42,17 @@ def ties(*, runner: Runner, queries: Queries) -> list[str]:
             shared = ", ".join(f"{f} {row[f]}" for f in fields)
             kind = f"{what} change rows" if what in ("account", "line") else f"{what!r} rows"
             problems.append(f"{row['rows']} visible {kind} share {shared}")
+    return problems
+
+
+def nulls(*, runner: Runner, queries: Queries, skip: Collection[str] = ()) -> list[str]:
+    """Visible rows holding a null required field, in the datasets not in `skip`."""
+    problems: list[str] = []
+    for dataset, fields, required, query in queries.nulls():
+        if dataset in skip:
+            continue
+        for row in runner.run(query):
+            held = ", ".join(f"{f} {row[f]}" for f in fields if row[f] is not None)
+            missing = ", ".join(f for f in required if row[f] is None)
+            problems.append(f"{row['rows']} visible {dataset!r} rows with {held} have a null {missing}")
     return problems

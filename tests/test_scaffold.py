@@ -219,6 +219,16 @@ def test_data_check_does_not_raise_on_ties(tmp_path: Path, saas_db: Path):
     assert any(all(part in problem for part in ("price", "core", "pro", "v1")) for problem in report), report
 
 
+def test_data_check_reports_null_fields(tmp_path: Path, saas_db: Path):
+    database = tmp_path / "saas.duckdb"
+    _ = database.write_bytes(saas_db.read_bytes())
+    with duckdb.connect(str(database)) as con:
+        _ = con.execute("UPDATE account_changes SET state = NULL WHERE account = 'a1'")
+    store = scaffolded_store(tmp_path / "store", database=database)
+    report = data_check(storage=store, machine=saas_machine())
+    assert any(all(part in problem for part in ("account_changes", "a1", "null state")) for problem in report), report
+
+
 def test_drift_still_reported(tmp_path: Path, saas_db: Path):
     database = tmp_path / "saas.duckdb"
     _ = database.write_bytes(saas_db.read_bytes())

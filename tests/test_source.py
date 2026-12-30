@@ -216,6 +216,37 @@ def test_null_lookup_key():
         _ = small_saas_steps(accounts=accounts, lines=lines)
 
 
+def test_null_line_refused():
+    accounts = [saas_account(on=JAN, state="active")]
+    lines = [saas_line(on=JAN), saas_line(on=FEB, seats=9) | {"line": None}]
+    with pytest.raises(ValueError, match=mentions("line_changes", "a1", "2026-02-01", "null line")):
+        _ = small_saas_steps(accounts=accounts, lines=lines)
+
+
+def test_null_account_refused():
+    accounts = [saas_account(on=JAN, state="active"), saas_account(on=FEB, state="active") | {"account": None}]
+    lines = [saas_line(on=JAN)]
+    with pytest.raises(ValueError, match=mentions("account_changes", "2026-02-01", "null account")):
+        _ = small_saas_steps(accounts=accounts, lines=lines)
+
+
+def test_null_stopped_refused(store: Path, tmp_path: Path):
+    with duckdb.connect(str(tmp_path / "saas.duckdb")) as con:
+        _ = con.execute("UPDATE line_changes SET stopped = NULL WHERE line = 'a1-l1' AND date = DATE '2026-02-15'")
+    machine = saas_machine()
+    with pytest.raises(ValueError, match=mentions("line_changes", "a1-l1", "2026-02-15", "null stopped")):
+        _ = read_steps(storage=store, machine=machine)
+
+
+def test_null_lookup_column_refused():
+    price = read_csv("price.csv")
+    price[0] = price[0] | {"base_fee": ""}
+    tables = {"price": price, "fx": saas_tables()["fx"]}
+    accounts, lines = [saas_account(on=JAN, state="active")], [saas_line(on=JAN)]
+    with pytest.raises(ValueError, match=mentions("price", price[0]["product"], price[0]["tier"], "null base_fee")):
+        _ = small_saas_steps(accounts=accounts, lines=lines, tables=tables)
+
+
 def test_decimal_column(store: Path, tmp_path: Path):
     with duckdb.connect(str(tmp_path / "saas.duckdb")) as con:
         _ = con.execute("ALTER TABLE line_changes ALTER seats TYPE DECIMAL(6, 2)")

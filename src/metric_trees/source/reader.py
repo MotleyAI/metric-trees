@@ -13,7 +13,7 @@ from metric_trees.models import LookupTable, StateMachine
 from metric_trees.source.checks import check_store, dataset_fields
 from metric_trees.source.contract import ACCOUNTS, BOOKED_VALUE, LINES, dataset_names
 from metric_trees.source.queries import COLUMN_PREFIX, FOUND, KEY_PREFIX, Queries, Query, lookup_column
-from metric_trees.source.run import Row, Runner, open_store, ties
+from metric_trees.source.run import Row, Runner, nulls, open_store, ties
 from metric_trees.steps import AccountChange, Combination, LineStep, PeriodState, StepLog, expected_combinations
 
 
@@ -32,9 +32,9 @@ def read_steps(
     if problems:
         raise ValueError("The store does not conform: " + "; ".join(problems))
     source = Source(storage=storage, machine=machine, names=names, as_of=as_of)
-    tied = ties(runner=source.runner, queries=source.queries)
-    if tied:
-        raise ValueError("; ".join(tied))
+    problems = nulls(runner=source.runner, queries=source.queries) + ties(runner=source.runner, queries=source.queries)
+    if problems:
+        raise ValueError("; ".join(problems))
     return source.read()
 
 
