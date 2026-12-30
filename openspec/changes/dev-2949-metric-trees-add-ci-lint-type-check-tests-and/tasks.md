@@ -1,6 +1,6 @@
 ## 1. Tests (pr-tests)
 
-- [ ] 1.1 Nothing to write: this change adds no pytest tests (design decision 9) and has no spec scenarios (`skip_specs: true`). Verify: `git diff --name-only main...HEAD -- tests` lists only files that came from merging `main`. Go on to group 2.
+- [x] 1.1 Nothing to write: this change adds no pytest tests (design decision 9) and has no spec scenarios (`skip_specs: true`). Verify: `git diff --name-only main...HEAD -- tests` lists only files that came from merging `main`. Go on to group 2.
 
 ## 2. Workflow (pr-implement)
 
