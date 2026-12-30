@@ -110,3 +110,12 @@ Per period, the ledger SHALL report:
 #### Scenario: Conversion cohort
 - **WHEN** three accounts start trials in January, and two convert in January and one in February
 - **THEN** the January trial cohort has size 3, with 2 conversions at age 0 and 1 at age 1
+
+### Requirement: Cause list
+The ledger SHALL carry its causes in display order, each with a name, a role, a kind and a declared movement where it
+has one. For a computed ledger they SHALL be the machine's causes, a transition carrying its declared movement.
+Readers of a ledger SHALL take causes from the ledger, not from the machine.
+
+#### Scenario: Computed ledger
+- **WHEN** the ledger is computed for the fixture
+- **THEN** its causes are the machine's, in the machine's order, `cancel` carries churn, and `seats` carries no movement
