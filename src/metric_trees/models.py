@@ -1,10 +1,17 @@
 """The state machine a metric tree is generated from, and the ledger it produces."""
 
+import datetime as dt
 from collections import Counter
-from datetime import date
 from enum import StrEnum
+from typing import cast
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, PrivateAttr, field_validator, model_validator
+
+from metric_trees.expression import Expression
+
+RESIDUAL = "residual"
+NET_CHANGE = "net_change"
+NONE_SEGMENT = "(none)"  # the cut segment of a null attribute value; reserved
 
 
 class Role(StrEnum):
@@ -14,6 +21,59 @@ class Role(StrEnum):
     CONTROLLED = "controlled"  # company lever, e.g. list price; baseline: plan
     ENDOGENOUS = "endogenous"  # customer behaviour, e.g. churn; baseline: modelled
     UNSPECIFIED = "unspecified"  # not labelled yet; naive baseline
+
+
+class Movement(StrEnum):
+    """Growth-accounting class of a value change; the five sum to closing minus opening value."""
+
+    NEW = "new"  # first entry into a valued state
+    EXPANSION = "expansion"  # value up while staying valued
+    CONTRACTION = "contraction"  # value down while staying valued
+    CHURN = "churn"  # exit from a valued state
+    REACTIVATION = "reactivation"  # re-entry into a valued state
+
+
+class Grain(StrEnum):
+    """Calendar period length; periods are keyed by their first day."""
+
+    MONTH = "month"
+    QUARTER = "quarter"
+    YEAR = "year"
+
+    @property
+    def months(self) -> int:
+        return {Grain.MONTH: 1, Grain.QUARTER: 3, Grain.YEAR: 12}[self]
+
+    def start(self, day: dt.date) -> dt.date:
+        """First day of the period containing `day`."""
+        month = (day.month - 1) // self.months * self.months + 1
+        return dt.date(day.year, month, 1)
+
+    def shift(self, period: dt.date, steps: int) -> dt.date:
+        """The period `steps` periods after `period` (before, if negative)."""
+        index = period.year * 12 + period.month - 1 + steps * self.months
+        return dt.date(index // 12, index % 12 + 1, 1)
+
+
+class Level(StrEnum):
+    ACCOUNT = "account"
+    LINE = "line"
+
+
+class RateBasis(StrEnum):
+    """What a transition's rate is measured against."""
+
+    PERIOD_STOCK = "period_stock"  # accounts in the source state at period start
+    ENTRY_COHORT = "entry_cohort"  # accounts that entered the source state in one period
+
+
+class CauseKind(StrEnum):
+    TRANSITION = "transition"
+    LINE_CHANGE = "line_change"
+    TERM = "term"
+    ATTRIBUTE = "attribute"
+    TABLE = "table"
+    RESIDUAL = "residual"
 
 
 class State(BaseModel):
@@ -27,32 +87,103 @@ class Transition(BaseModel):
     source: str
     target: str
     role: Role = Role.ENDOGENOUS
+    movement: Movement | None = None  # None: labelled by sign, if the transition moves value at all
+    rate_basis: RateBasis = RateBasis.PERIOD_STOCK
     description: str = ""
 
 
+class Lookup(BaseModel):
+    """A term read from a lookup table's column at the line's key attribute values."""
+
+    table: str
+    column: str
+
+
 class Term(BaseModel):
-    """One factor of the per-entity value formula."""
+    """One input of the per-line value expression."""
 
     name: str
+    role: Role = Role.UNSPECIFIED
+    lookup: Lookup | None = None
+    description: str = ""
+
+
+class LineChange(BaseModel):
+    name: str
+    role: Role = Role.ENDOGENOUS
+    description: str = ""
+
+
+class Lines(BaseModel):
+    """The line changes of an account with several lines."""
+
+    added: LineChange
+    stopped: LineChange
+    migration: LineChange | None = None  # a stop and a start on one account on one date
+
+    @property
+    def changes(self) -> list[LineChange]:
+        return [c for c in (self.added, self.stopped, self.migration) if c is not None]
+
+
+class Attribute(BaseModel):
+    """A property of an account or line outside the value terms, e.g. payment period or tier."""
+
+    name: str
+    role: Role = Role.UNSPECIFIED
+    level: Level | None = None  # None: line when the machine declares lines, else account
+    description: str = ""
+
+
+class LookupTable(BaseModel):
+    """Values keyed by attributes, e.g. a price list by product and tier, or FX rates by currency."""
+
+    name: str
+    keys: list[str]
+    columns: list[str]
+    dated: bool = False  # rows carry valid_from; a new row is a change caused by the table
     role: Role = Role.UNSPECIFIED
     description: str = ""
 
 
+class Cause(BaseModel):
+    """Something a ledger entry can be attributed to."""
+
+    name: str
+    role: Role
+    kind: CauseKind
+
+
 class StateMachine(BaseModel):
-    """Per-entity lifecycle plus a value formula, from which the ledger and trees follow."""
+    """Per-account lifecycle plus a per-line value expression, from which the ledger and trees follow."""
 
     entity: str
-    grain: str = "month"
+    grain: Grain = Grain.MONTH
+    initial: str  # unvalued state every account is in before its first interval
     states: list[State]
     transitions: list[Transition]
-    value_terms: list[Term]  # value = product of the terms, in a valued state
-    attributes: list[str] = []  # state properties outside the formula, e.g. payment period
+    value_terms: list[Term]
+    value: str | None = None  # None: the product of the value terms
+    lines: Lines | None = None  # None: each account has one implicit line
+    attributes: list[Attribute] = []
+    tables: list[LookupTable] = []
+
+    _expression: Expression = PrivateAttr()
+
+    @field_validator("attributes", mode="before")
+    @classmethod
+    def _plain_attributes(cls, value: object) -> object:
+        if isinstance(value, list):
+            return [{"name": a} if isinstance(a, str) else a for a in cast(list[object], value)]
+        return value
 
     @model_validator(mode="after")
     def _check(self) -> "StateMachine":
-        _no_duplicates(kind="state", names=[s.name for s in self.states])
-        _no_duplicates(kind="transition", names=[t.name for t in self.transitions])
-        _no_duplicates(kind="value term", names=[t.name for t in self.value_terms])
+        no_duplicates(kind="state", names=[s.name for s in self.states])
+        no_duplicates(kind="transition", names=[t.name for t in self.transitions])
+        no_duplicates(kind="value term", names=[t.name for t in self.value_terms])
+        no_duplicates(kind="attribute", names=[a.name for a in self.attributes])
+        no_duplicates(kind="table", names=[t.name for t in self.tables])
         known = {s.name for s in self.states}
         for t in self.transitions:
             unknown = [s for s in (t.source, t.target) if s not in known]
@@ -60,23 +191,164 @@ class StateMachine(BaseModel):
                 raise ValueError(f"Transition {t.name!r} refers to unknown state(s) {unknown}")
             if t.source == t.target:
                 raise ValueError(f"Transition {t.name!r} starts and ends in {t.source!r}")
-        if not any(s.valued for s in self.states):
+        valued = {s.name for s in self.states if s.valued}
+        for t in self.transitions:
+            _check_movement(transition=t, valued=valued)
+        if not valued:
             raise ValueError("At least one state must be valued")
+        if self.initial not in known:
+            raise ValueError(f"Initial state {self.initial!r} is unknown")
+        if self.initial in valued:
+            raise ValueError(f"Initial state {self.initial!r} must not be valued")
         if not self.value_terms:
             raise ValueError("The value formula needs at least one term")
+        default_level = Level.LINE if self.lines else Level.ACCOUNT
+        self.attributes = [a if a.level else a.model_copy(update={"level": default_level}) for a in self.attributes]
+        self._check_lookups()
+        terms = [t.name for t in self.value_terms]
+        self._expression = (
+            Expression.parse(source=self.value, terms=terms) if self.value else Expression.product(terms=terms)
+        )
+        self._check_names()
         return self
+
+    def _check_lookups(self) -> None:
+        attributes = {a.name for a in self.attributes}
+        tables = {t.name: t for t in self.tables}
+        for table in self.tables:
+            unknown = [k for k in table.keys if k not in attributes]
+            if unknown:
+                raise ValueError(f"Table {table.name!r} is keyed by undeclared attribute(s) {unknown}")
+        for term in self.value_terms:
+            if term.lookup is None:
+                continue
+            table = tables.get(term.lookup.table)
+            if table is None:
+                raise ValueError(f"Term {term.name!r} looks up undeclared table {term.lookup.table!r}")
+            if term.lookup.column not in table.columns:
+                raise ValueError(f"Term {term.name!r} looks up column {term.lookup.column!r}, not in {table.name!r}")
+
+    def _check_names(self) -> None:
+        names = (
+            [t.name for t in self.transitions]
+            + [c.name for c in (self.lines.changes if self.lines else [])]
+            + [t.name for t in self.value_terms]
+            + [a.name for a in self.attributes]
+            + [t.name for t in self.tables]
+        )
+        clashes = sorted(n for n, c in Counter(names).items() if c > 1)
+        if clashes:
+            raise ValueError(f"Names shared between causes, terms, attributes or tables: {clashes}")
+        reserved = {RESIDUAL, NET_CHANGE, *Role, *Movement}
+        taken = sorted(n for n in names if n in reserved)
+        if taken:
+            raise ValueError(f"Reserved name(s) used: {taken}")
+
+    @property
+    def expression(self) -> Expression:
+        return self._expression
+
+    @property
+    def valued_states(self) -> set[str]:
+        return {s.name for s in self.states if s.valued}
+
+    @property
+    def input_terms(self) -> list[Term]:
+        """Terms carried by line rows, not looked up."""
+        return [t for t in self.value_terms if t.lookup is None]
+
+    @property
+    def key_attributes(self) -> list[Attribute]:
+        keys = {k for t in self.tables for k in t.keys}
+        return [a for a in self.attributes if a.name in keys]
+
+    @property
+    def dated_tables(self) -> list[LookupTable]:
+        return [t for t in self.tables if t.dated]
+
+    def attributes_at(self, level: Level) -> list[Attribute]:
+        return [a for a in self.attributes if a.level is level]
+
+    def transition(self, *, source: str, target: str) -> Transition | None:
+        return next((t for t in self.transitions if (t.source, t.target) == (source, target)), None)
+
+    @property
+    def causes(self) -> list[Cause]:
+        """Every cause, in display order: transitions, line changes, terms, key attributes, dated tables, residual."""
+        line_changes = self.lines.changes if self.lines else []
+        return (
+            [Cause(name=t.name, role=t.role, kind=CauseKind.TRANSITION) for t in self.transitions]
+            + [Cause(name=c.name, role=c.role, kind=CauseKind.LINE_CHANGE) for c in line_changes]
+            + [Cause(name=t.name, role=t.role, kind=CauseKind.TERM) for t in self.input_terms]
+            + [Cause(name=a.name, role=a.role, kind=CauseKind.ATTRIBUTE) for a in self.key_attributes]
+            + [Cause(name=t.name, role=t.role, kind=CauseKind.TABLE) for t in self.dated_tables]
+            + [Cause(name=RESIDUAL, role=Role.UNSPECIFIED, kind=CauseKind.RESIDUAL)]
+        )
 
 
 class LedgerEntry(BaseModel):
-    """A signed change in one entity's value in one period, attributed to one cause."""
+    """A signed change in one line's value at one step, attributed to one cause."""
 
     entity_id: str
-    period: date
-    cause: str  # a transition name, or a value term name for in-state changes
+    line_id: str
+    date: dt.date  # value date of the step
+    seq: int = 0  # order within the date; dated-table steps come first and carry 0
+    period: dt.date
+    cause: str  # a transition, line change, term, key attribute or dated table name, or residual
     amount: float
+    movement: Movement | None = None  # the event rule's label
 
 
-def _no_duplicates(*, kind: str, names: list[str]) -> None:
+class PeriodEntry(BaseModel):
+    """Ledger entries summed per account × line × period × cause."""
+
+    entity_id: str
+    line_id: str
+    period: dt.date
+    cause: str
+    amount: float
+    movement: Movement | None = None  # set by a movement rule
+
+
+class RollForward(BaseModel):
+    """One entity's period: opening value plus its period entries equals closing value."""
+
+    entity_id: str
+    period: dt.date
+    opening: float
+    closing: float
+    entries: list[PeriodEntry] = []
+    tolerance: float = 1e-6
+
+    @model_validator(mode="after")
+    def _check(self) -> "RollForward":
+        for e in self.entries:
+            if (e.entity_id, e.period) != (self.entity_id, self.period):
+                raise ValueError(f"Entry for {e.entity_id!r} {e.period} is outside {self.entity_id!r} {self.period}")
+        gap = self.opening + sum(e.amount for e in self.entries) - self.closing
+        if abs(gap) > self.tolerance:
+            raise ValueError(
+                f"Roll-forward of {self.entity_id!r} {self.period} does not close: opening + entries - closing = {gap}"
+            )
+        return self
+
+
+def _check_movement(*, transition: Transition, valued: set[str]) -> None:
+    """A transition's movement must agree with whether its states are valued."""
+    movement = transition.movement
+    if movement is None:
+        return
+    if movement in (Movement.EXPANSION, Movement.CONTRACTION):
+        raise ValueError(f"Transition {transition.name!r}: {movement.value} happens within a valued state")
+    enters = transition.source not in valued and transition.target in valued
+    leaves = transition.source in valued and transition.target not in valued
+    if movement is Movement.CHURN and not leaves:
+        raise ValueError(f"Transition {transition.name!r}: churn must leave a valued state for an unvalued one")
+    if movement in (Movement.NEW, Movement.REACTIVATION) and not enters:
+        raise ValueError(f"Transition {transition.name!r}: {movement.value} must enter a valued state")
+
+
+def no_duplicates(*, kind: str, names: list[str]) -> None:
     dupes = sorted(n for n, c in Counter(names).items() if c > 1)
     if dupes:
         raise ValueError(f"Duplicate {kind} name(s): {dupes}")

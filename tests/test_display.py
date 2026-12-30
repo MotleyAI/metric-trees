@@ -1,0 +1,111 @@
+import ast
+import sys
+from pathlib import Path
+
+from builders import JUN
+
+import metric_trees.display
+from metric_trees import EvaluatedTree, Metric, MetricTree, NodeValue, Partition, Scenario, render
+
+GOLDEN = Path(__file__).parent / "golden"
+PP, MD = Scenario.PREVIOUS_PERIOD, Scenario.MODELLED
+
+
+def sum_tree(root: str, children: list[str], *, cut: str | None = None) -> MetricTree:
+    partitions = [Partition(dimension=cut)] if cut else []
+    parent = Metric.model_validate(
+        {"name": root, "decompositions": [{"operator": "sum", "operands": children}], "partitions": partitions}
+    )
+    return MetricTree(metrics=[parent, *(Metric(name=c, partitions=partitions) for c in children)])
+
+
+def node(
+    metric: str,
+    actual: float | None,
+    baseline: float | None,
+    contribution: float | None,
+    *,
+    scenario: Scenario | None = PP,
+    flags: list[str] | None = None,
+    segment: str | None = None,
+) -> NodeValue:
+    return NodeValue(
+        metric=metric,
+        segment=segment,
+        actual=actual,
+        baseline=baseline,
+        contribution=contribution,
+        scenario=scenario,
+        flags=flags or [],
+    )
+
+
+def golden(name: str) -> str:
+    return (GOLDEN / f"{name}.txt").read_text().rstrip("\n")
+
+
+def test_movements_tree():
+    movements = ["new", "expansion", "contraction", "churn", "reactivation"]
+    evaluated = EvaluatedTree(
+        tree=sum_tree("net_change", movements),
+        period=JUN,
+        nodes=[
+            node("net_change", 137, -54, 191),
+            node("new", 0, 0, 0),
+            node("expansion", 0, 0, 0),
+            node("contraction", -36, -26, -10),
+            node("churn", 0, -28, 28),
+            node("reactivation", 173, 0, 173),
+        ],
+    )
+    assert render(evaluated) == golden("movements")
+
+
+def test_missing_baseline():
+    evaluated = EvaluatedTree(
+        tree=sum_tree("net_change", ["seats", "churn"]),
+        period=JUN,
+        nodes=[
+            node("net_change", 1234567.5, None, None, scenario=None, flags=["1 leaf without baseline"]),
+            node("seats", 1234000, 1000, 1233000),
+            node("churn", 567.5, None, None, scenario=MD, flags=["no provider: MD"]),
+        ],
+    )
+    text = render(evaluated)
+    assert text == golden("missing")
+    churn = next(line for line in text.splitlines() if "churn" in line)
+    assert churn.count("—") == 2
+    assert churn.endswith("no provider: MD")
+
+
+def test_cut():
+    rows = [
+        ("net_change", None, 100, 80, 20),
+        ("net_change", "americas", 60, 50, 10),
+        ("net_change", "emea", 30, 25, 5),
+        ("net_change", "(none)", 10, 5, 5),
+        ("new", None, 120, 90, 30),
+        ("new", "emea", 50, 30, 20),
+        ("new", "americas", 70, 60, 10),
+        ("churn", None, -20, -10, -10),
+        ("churn", "(none)", 10, 5, 5),
+        ("churn", "americas", -10, -10, 0),
+        ("churn", "emea", -20, -5, -15),
+    ]
+    evaluated = EvaluatedTree(
+        tree=sum_tree("net_change", ["new", "churn"], cut="region"),
+        period=JUN,
+        nodes=[node(m, a, b, c, segment=s) for m, s, a, b, c in rows],
+    )
+    assert render(evaluated) == golden("cut")
+
+
+def test_uses_only_the_standard_library():
+    source = Path(metric_trees.display.__file__).read_text()
+    imported: set[str] = set()
+    for statement in ast.walk(ast.parse(source)):
+        if isinstance(statement, ast.Import):
+            imported |= {a.name.split(".")[0] for a in statement.names}
+        elif isinstance(statement, ast.ImportFrom) and statement.level == 0 and statement.module:
+            imported.add(statement.module.split(".")[0])
+    assert imported - {"metric_trees", "__future__"} <= set(sys.stdlib_module_names)

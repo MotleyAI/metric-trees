@@ -1,0 +1,12 @@
+metric          actual  baseline  contribution  scenario  flags
+net_change      100.00     80.00        +20.00  PP
+├─ americas      60.00     50.00        +10.00  PP
+├─ emea          30.00     25.00         +5.00  PP
+├─ (none)        10.00      5.00         +5.00  PP
+├─ new          120.00     90.00        +30.00  PP
+│  ├─ americas   70.00     60.00        +10.00  PP
+│  └─ emea       50.00     30.00        +20.00  PP
+└─ churn        -20.00    -10.00        -10.00  PP
+   ├─ americas  -10.00    -10.00         +0.00  PP
+   ├─ emea      -20.00     -5.00        -15.00  PP
+   └─ (none)     10.00      5.00         +5.00  PP

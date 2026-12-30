@@ -1,0 +1,47 @@
+{
+  "entity": "account",
+  "grain": "month",
+  "initial": "lead",
+  "states": [
+    {"name": "lead"},
+    {"name": "trial"},
+    {"name": "active", "valued": true},
+    {"name": "suspended"},
+    {"name": "churned"}
+  ],
+  "transitions": [
+    {"name": "trial_start", "source": "lead", "target": "trial"},
+    {"name": "conversion", "source": "trial", "target": "active", "movement": "new", "rate_basis": "entry_cohort"},
+    {"name": "purchase", "source": "lead", "target": "active", "movement": "new"},
+    {"name": "cancel", "source": "active", "target": "churned", "movement": "churn"},
+    {"name": "win_back", "source": "churned", "target": "active", "movement": "reactivation"},
+    {"name": "suspend", "source": "active", "target": "suspended", "movement": "churn"},
+    {"name": "unsuspend", "source": "suspended", "target": "active", "movement": "reactivation"}
+  ],
+  "value_terms": [
+    {"name": "seats", "role": "endogenous"},
+    {"name": "discount", "role": "controlled"},
+    {"name": "custom_seat_price", "role": "controlled"},
+    {"name": "base_fee", "lookup": {"table": "price", "column": "base_fee"}},
+    {"name": "seat_price", "lookup": {"table": "price", "column": "seat_price"}},
+    {"name": "fx_rate", "lookup": {"table": "fx", "column": "rate"}}
+  ],
+  "value": "(base_fee + coalesce(custom_seat_price, seat_price) * seats) * (1 - discount) / fx_rate",
+  "lines": {
+    "added": {"name": "line_added"},
+    "stopped": {"name": "line_stopped"},
+    "migration": {"name": "migration"}
+  },
+  "attributes": [
+    {"name": "currency", "level": "account"},
+    {"name": "region", "level": "account"},
+    {"name": "payment_period", "level": "account"},
+    {"name": "product", "role": "endogenous"},
+    {"name": "tier", "role": "endogenous"},
+    {"name": "price_version", "role": "controlled"}
+  ],
+  "tables": [
+    {"name": "price", "keys": ["product", "tier", "price_version"], "columns": ["base_fee", "seat_price"], "role": "controlled"},
+    {"name": "fx", "keys": ["currency"], "columns": ["rate"], "dated": true, "role": "exogenous"}
+  ]
+}
