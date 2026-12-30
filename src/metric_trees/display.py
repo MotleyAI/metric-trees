@@ -1,10 +1,10 @@
 """Plain-text rendering of an evaluated metric tree."""
 
 from metric_trees.evaluate import EvaluatedTree, NodeValue
+from metric_trees.models import NONE_SEGMENT
 from metric_trees.tree import Metric
 
 MISSING = "—"
-NONE_SEGMENT = "(none)"
 HEADER = ("metric", "actual", "baseline", "contribution", "scenario", "flags")
 
 

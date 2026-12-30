@@ -11,6 +11,7 @@ from metric_trees.expression import Expression
 
 RESIDUAL = "residual"
 NET_CHANGE = "net_change"
+NONE_SEGMENT = "(none)"  # the cut segment of a null attribute value; reserved
 
 
 class Role(StrEnum):

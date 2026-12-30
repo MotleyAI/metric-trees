@@ -7,7 +7,7 @@ from itertools import groupby, pairwise
 
 from pydantic import BaseModel, PrivateAttr, model_validator
 
-from metric_trees.models import Level, LookupTable, StateMachine
+from metric_trees.models import NONE_SEGMENT, Level, LookupTable, StateMachine
 
 ACCOUNT_FIELDS = ("account", "valid_from", "valid_to", "seq", "state", "recorded_at")
 LINE_FIELDS = ("account", "line", "valid_from", "valid_to", "seq", "recorded_at", "booked_value")
@@ -247,6 +247,7 @@ class EventLog(BaseModel):
             if r.state not in states:
                 raise ValueError(f"{where}: unknown state {r.state!r}")
             _refuse(where=where, problem="unknown account attribute(s)", names=set(r.attributes) - attributes)
+            _refuse_reserved(where=where, attributes=r.attributes)
             _check_order(where=where, interval=r)
         for account, group in groupby(self.accounts, key=lambda r: r.account):
             _check_contiguous(account=account, rows=list(group))
@@ -267,6 +268,7 @@ class EventLog(BaseModel):
             nulls = {t for t, v in r.terms.items() if v is None and t not in nullable}
             _refuse(where=where, problem="null term(s) read outside coalesce", names=nulls)
             _refuse(where=where, problem="unknown line attribute(s)", names=set(r.attributes) - attributes)
+            _refuse_reserved(where=where, attributes=r.attributes)
             _check_order(where=where, interval=r)
         for (account, line), group in groupby(self.lines, key=lambda r: (r.account, r.line)):
             if any(b.valid_to is None or b.valid_to > a.valid_from for b, a in pairwise(group)):
@@ -340,6 +342,11 @@ def _check_contiguous(*, account: str, rows: list[AccountInterval]) -> None:
 def _refuse(*, where: str, problem: str, names: set[str]) -> None:
     if names:
         raise ValueError(f"{where}: {problem} {sorted(names)}")
+
+
+def _refuse_reserved(*, where: str, attributes: Mapping[str, str | None]) -> None:
+    names = {a for a, v in attributes.items() if v == NONE_SEGMENT}
+    _refuse(where=where, problem=f"attribute(s) set to the reserved value {NONE_SEGMENT!r}", names=names)
 
 
 def _visible(*, recorded_at: dt.date | None, as_of: dt.date) -> bool:

@@ -8,11 +8,9 @@ from pydantic import BaseModel, PrivateAttr, model_validator
 
 from metric_trees.events import AccountInterval, LineInterval
 from metric_trees.ledger import Ledger
-from metric_trees.models import NET_CHANGE, Grain, Level, Movement, PeriodEntry, Role
+from metric_trees.models import NET_CHANGE, NONE_SEGMENT, Grain, Level, Movement, PeriodEntry, Role
 from metric_trees.movements import MovementRule, movement_entries
 from metric_trees.tree import Decomposition, Metric, MetricTree, Operator, Partition
-
-NONE_SEGMENT = "(none)"
 
 
 class Actual(BaseModel):

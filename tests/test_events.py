@@ -169,6 +169,18 @@ def test_no_lines_block_allows_one_line_per_account():
         _ = simple_log(accounts=accounts, lines=lines)
 
 
+@pytest.mark.parametrize("level", ["account", "line"])
+def test_reserved_segment_value_refused(level: str):
+    accounts = [saas_account(start=JAN, state="active")]
+    lines = [saas_line(start=JAN)]
+    if level == "account":
+        accounts = [accounts[0].model_copy(update={"attributes": accounts[0].attributes | {"region": "(none)"}})]
+    else:
+        lines = [lines[0].model_copy(update={"attributes": lines[0].attributes | {"tier": "(none)"}})]
+    with pytest.raises(ValueError, match=r"reserved value '\(none\)'"):
+        _ = small_saas_log(accounts=accounts, lines=lines)
+
+
 def test_no_lines_block_requires_a_line_per_account():
     accounts = [acct(start=JAN, state="active"), acct(account="a2", start=JAN, state="active")]
     lines = [simple_line(start=JAN)]
