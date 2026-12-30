@@ -81,7 +81,12 @@ metric-trees read --machine machine.json --store store
 uv sync
 uv run pytest
 uv run ruff check src tests examples
+uv run ruff format --check src tests examples
+uv run --with basedpyright==1.40.2 basedpyright
 ```
+
+`uv run pytest` runs the tests in parallel, one `pytest-xdist` worker per core; `uv run pytest -n 0` runs them in one
+process, which a debugger needs. CI runs the same four checks on every pull request and on pushes to `main`.
 
 ## License
 
