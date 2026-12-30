@@ -11,6 +11,7 @@ from metric_trees.models import StateMachine
 from metric_trees.source.contract import (
     AS_OF,
     AS_OF_PLACEHOLDER,
+    NO_CUTOFF,
     RECORDED_AT,
     VALID_FROM,
     VALID_TO,
@@ -20,9 +21,10 @@ from metric_trees.source.contract import (
     JsonObject,
     contracts,
 )
+from metric_trees.source.run import fields_of, open_store
+from metric_trees.source.transforms import Transform, check_entry
 
 LATEST_RANK = "latest_rank"
-NO_CUTOFF = "9999-12-31"  # the as_of default of a dataset-backed contract dataset
 
 
 class DatasetMapping(BaseModel):
@@ -40,22 +42,57 @@ class DatasetMapping(BaseModel):
 
 
 class SourceMapping(BaseModel):
-    """A datasource and, per contract dataset name, its mapping."""
+    """A datasource, the transforms to write first and, per contract dataset name, its mapping."""
 
     datasource: str
+    transforms: list[Transform] = []
     datasets: dict[str, DatasetMapping]
 
 
 def scaffold_datasets(*, machine: StateMachine, mapping: SourceMapping, storage: str | Path) -> list[str]:
-    """Write a conforming contract dataset per mapping entry into the YAML store; the names written."""
-    definitions = [
-        _definition(contract=c, mapping=_mapping_of(contract=c, mapping=mapping), datasource=mapping.datasource)
-        for c in contracts(machine)
-    ]
+    """Write the mapping's transforms, then a conforming contract dataset per entry, into the YAML store; the names
+    written."""
+    needed = contracts(machine)
+    outputs = _transform_outputs(mapping=mapping, storage=storage, taken={c.name for c in needed})
+    definitions = [t.definition(datasource=mapping.datasource) for t in mapping.transforms]
+    for contract in needed:
+        found = _mapping_of(contract=contract, mapping=mapping)
+        given = outputs.get(found.dataset or "")
+        missing = [] if given is None else sorted(set(found.columns.values()) - set(given))
+        if missing:
+            raise ValueError(
+                f"The mapping of {contract.name!r} names column(s) {missing} that transform {found.dataset!r} lacks"
+            )
+        definitions.append(_definition(contract=contract, mapping=found, datasource=mapping.datasource))
     store = YAMLStorage(base_dir=str(storage), embeddings=False)
     for definition in definitions:
         run_sync(store.save_dataset(SlayerDataset.model_validate(definition)))
-    return [c.name for c in contracts(machine)]
+    return [*outputs, *(c.name for c in needed)]
+
+
+def _transform_outputs(*, mapping: SourceMapping, storage: str | Path, taken: set[str]) -> dict[str, list[str]]:
+    """Each transform's output fields by its name, in list order; refuses what cannot be written."""
+    outputs: dict[str, list[str]] = {}
+    if not mapping.transforms:
+        return outputs
+    store = open_store(storage)
+    for entry in mapping.transforms:
+        if entry.name in outputs:
+            raise ValueError(f"Two transforms are named {entry.name!r}")
+        if entry.name in taken:
+            raise ValueError(f"Transform {entry.name!r} is named like a contract dataset")
+        fields = outputs.get(entry.dataset)
+        if entry.dataset not in outputs:
+            source = run_sync(store.get_dataset(entry.dataset))
+            if source is None:
+                raise ValueError(
+                    f"Transform {entry.name!r} reads {entry.dataset!r}, which is neither a dataset in the store "
+                    + "nor a transform listed before it"
+                )
+            fields = fields_of(source)
+        check_entry(entry=entry, fields=fields)
+        outputs[entry.name] = entry.output()
+    return outputs
 
 
 def _mapping_of(*, contract: Contract, mapping: SourceMapping) -> DatasetMapping:

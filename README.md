@@ -75,6 +75,30 @@ metric-trees read --machine machine.json --store store
 `read_snapshot` read rows that are in no database. The fixture's store reads its DuckDB file from
 `${METRIC_TREES_SAAS_DB}`, which SLayer 2.7 resolves on every read of the store, `check` included.
 
+`read_dataset(storage=..., dataset=..., as_of=None, fields=None)` returns the rows of any dataset in the store, keyed
+by field name, with no machine involved; `open_store` and `Runner` run other queries the same way.
+
+### Reshaping a source
+
+A source that holds state intervals, or several changes per day, is reshaped by a transform: an entry in the
+mapping's `transforms` list, which `scaffold` writes as a query-backed dataset before the contract datasets. Nothing
+is materialised, and a contract dataset or a later transform can read a transform's output by name.
+
+| Kind | Reads | Gives |
+|---|---|---|
+| `intervals_to_changes` | intervals with a start and an exclusive end | a change row per start, and a stop row where an interval ends and none starts |
+| `changes_to_days` | a change log | the last row per key and day |
+| `changes_to_intervals` | a change log | intervals, merged while the levels stay equal, with a range key |
+
+```json
+{"datasource": "saas",
+ "transforms": [
+   {"name": "line_log", "kind": "intervals_to_changes", "dataset": "line_intervals",
+    "keys": ["account", "line"], "start": "valid_from", "end": "valid_to", "levels": ["seats", "tier"]}
+ ],
+ "datasets": {"line_changes": {"dataset": "line_log", "columns": {"account": "account", "...": "..."}}}}
+```
+
 ## Development
 
 ```bash

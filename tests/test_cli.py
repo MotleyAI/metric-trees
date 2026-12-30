@@ -1,10 +1,12 @@
+import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
-from stores import SAAS, delete_dataset, empty_store
+from builders import TRANSFORM_KINDS, days_entry, transformed_mapping
+from stores import SAAS, Place, delete_dataset, empty_store
 
 from metric_trees.source.cli import main
 
@@ -54,6 +56,23 @@ def test_skill_commands_exist():
         with pytest.raises(SystemExit) as exit_info:
             _ = main([command, "--help"])
         assert exit_info.value.code == 0, command
+
+
+def test_scaffold_with_transforms(place: Place, tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    mapping = tmp_path / "mapping.json"
+    _ = mapping.write_text(json.dumps(transformed_mapping(transforms=[days_entry()], lines="line_days")))
+    store = str(place.store)
+    assert main(["scaffold", "--machine", str(MACHINE), "--mapping", str(mapping), "--store", store]) == 0
+    printed = capsys.readouterr()
+    for name in ("line_days", "account_changes", "line_changes", "price", "fx"):
+        assert name in printed.out + printed.err
+    assert main(["check", "--machine", str(MACHINE), "--store", store]) == 0
+
+
+def test_skill_names_every_transform():
+    text = SKILL.read_text()
+    assert set(re.findall(r"\b[a-z]+_to_[a-z]+\b", text)) == TRANSFORM_KINDS
+    assert '"transforms"' in text
 
 
 def test_read_summarises_the_ledger(capsys: pytest.CaptureFixture[str]):
