@@ -6,6 +6,6 @@ reviewers:
   codex: true
 commands:
   test: uv run pytest
-  lint: uv run ruff check src tests
+  lint: uv run ruff check src tests examples
   typecheck:
     python: uv run --with basedpyright==1.40.2 basedpyright

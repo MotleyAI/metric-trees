@@ -105,7 +105,15 @@ is materialised, and a contract dataset or a later transform can read a transfor
 uv sync
 uv run pytest
 uv run ruff check src tests examples
+uv run ruff format --check src tests examples
+uv run --with basedpyright==1.40.2 basedpyright
 ```
+
+`uv run pytest` runs the tests in parallel, one `pytest-xdist` worker per core; `uv run pytest -n 0` runs them in one
+process, which a debugger needs. CI runs the same four checks on every pull request and on pushes to `main`.
+
+Run `uv run lefthook install` once per clone: the commit hook then fixes lint findings in the staged Python files,
+reformats them and re-stages them, and a finding it cannot fix stops the commit.
 
 ## License
 
