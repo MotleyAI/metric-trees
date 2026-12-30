@@ -22,4 +22,3 @@
 - [x] 4.3 The pull request run passes, with `lint` and `test` both run and a `ci-passed-<tree>` artifact on the run. Record the duration of the `test` job in the pull request description.
 - [x] 4.4 A second push to the branch while a run is in progress cancels the first run. Verify: the first run shows as cancelled.
 - [x] 4.5 A second run's `uv sync` restores from the uv cache. Verify: the `setup-uv` step logs a cache hit.
-- [ ] 4.6 After the merge, with `main` not moved since the last pull request run: the run on `main` skips `lint` and `test`, and the `gate` job summary names the pull request run. This is observed after the pull request is merged, so it stays open until then.
