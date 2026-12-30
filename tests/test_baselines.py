@@ -2,7 +2,7 @@ from datetime import date
 from typing import ClassVar, override
 
 import pytest
-from builders import APR, JUN, MAY
+from builders import APR, JUN, MAY, grouped_saas_ledger
 
 from metric_trees import (
     Actual,
@@ -16,6 +16,7 @@ from metric_trees import (
     PreviousYear,
     Role,
     Scenario,
+    drivers_tree,
     evaluate,
 )
 
@@ -357,3 +358,24 @@ def test_shared_operand_is_not_a_cycle():
     )
     evaluated = evaluate(tree=shared, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
     assert evaluated.node(metric="a").metric == "a"
+
+
+def test_baseline_on_a_group_leaf():
+    class TwoPeriodsBack(BaselineProvider):
+        scenario: ClassVar[Scenario] = Scenario.PLAN
+
+        @override
+        def baseline(self, *, actuals: Actuals, metric: str, period: date, segment: str | None = None) -> float | None:
+            return actuals.get(metric=metric, period=actuals.grain.shift(period, -2), segment=segment)
+
+    drivers = drivers_tree(ledger=grouped_saas_ledger())
+    evaluated = evaluate(
+        tree=drivers.tree, actuals=drivers.actuals, period=JUN, providers=[*PROVIDERS, TwoPeriodsBack()]
+    )
+    assert [n.metric for n in evaluated.nodes].count("pricing") == 1
+    node = evaluated.node(metric="pricing")
+    assert (node.scenario, node.actual, node.baseline, node.contribution) == (Scenario.PLAN, 0, 14, -14)
+    controlled = evaluated.node(metric="controlled")
+    assert (controlled.baseline, controlled.flags) == (14, [])
+    lost = evaluated.node(metric="lost")
+    assert (lost.scenario, lost.baseline, lost.flags) == (Scenario.MODELLED, None, ["no provider: MD"])

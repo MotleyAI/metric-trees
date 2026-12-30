@@ -9,6 +9,9 @@ from builders import (
     MAR,
     MAY,
     acct,
+    group,
+    grouped,
+    grouped_saas_ledger,
     saas_account,
     saas_ledger,
     saas_line,
@@ -17,6 +20,7 @@ from builders import (
     simple_machine,
     small_saas_ledger,
     stop,
+    three_line_ledger,
 )
 
 from metric_trees import (
@@ -225,3 +229,95 @@ def test_cut_children_sum_to_parent(cut: str):
 def test_unknown_cut_refused():
     with pytest.raises(ValueError, match="colour"):
         _ = drivers_tree(ledger=LEDGER, cut="colour")
+
+
+GROUP_MEMBERS = ["discount", "custom_seat_price", "price_version", "cancel", "suspend", "win_back", "unsuspend"]
+
+
+def test_grouped_drivers_tree_shape():
+    generated = drivers_tree(ledger=grouped_saas_ledger())
+    assert operands(generated, "net_change") == ["exogenous", "controlled", "endogenous", "unspecified"]
+    assert operands(generated, "controlled") == ["pricing"]
+    assert operands(generated, "endogenous") == [
+        "trial_start",
+        "conversion",
+        "purchase",
+        "lost",
+        "regained",
+        "line_added",
+        "line_stopped",
+        "migration",
+        "seats",
+        "product",
+        "tier",
+    ]
+    metrics = by_name(generated)
+    assert not set(GROUP_MEMBERS) & set(metrics)
+    for name, role in [("pricing", Role.CONTROLLED), ("lost", Role.ENDOGENOUS), ("regained", Role.ENDOGENOUS)]:
+        assert (metrics[name].role, metrics[name].decompositions) == (role, [])
+
+
+def test_group_with_a_declared_role_sits_under_it():
+    ledger = grouped(LEDGER, group("contract", "seats", "discount", role=Role.CONTROLLED))
+    generated = drivers_tree(ledger=ledger)
+    assert operands(generated, "controlled") == ["contract", "custom_seat_price", "price_version"]
+    assert "contract" not in operands(generated, "endogenous")
+    metrics = by_name(generated)
+    assert metrics["contract"].decompositions == []
+    assert not {"seats", "discount"} & set(metrics)
+
+
+def test_grouped_drivers_actuals():
+    generated = drivers_tree(ledger=grouped_saas_ledger())
+    actuals = generated.actuals
+    assert actuals.get(metric="regained", period=JUN) == 173
+    assert actuals.get(metric="lost", period=MAY) == -108
+    assert actuals.get(metric="pricing", period=APR) == 14
+    assert actuals.get(metric="controlled", period=APR) == 14
+    assert actuals.get(metric="pricing", period=JUN) == 0
+    assert_children_sum(generated)
+
+
+def test_grouping_keeps_net_change_and_role_totals():
+    ungrouped = drivers_tree(ledger=LEDGER).actuals
+    regrouped = drivers_tree(ledger=grouped_saas_ledger()).actuals
+    for metric in ["net_change", "exogenous", "controlled", "endogenous", "unspecified"]:
+        for period in LEDGER.periods:
+            assert regrouped.get(metric=metric, period=period) == pytest.approx(
+                ungrouped.get(metric=metric, period=period)
+            )
+
+
+def test_movements_tree_of_a_grouped_ledger():
+    ungrouped = movements_tree(ledger=LEDGER).actuals
+    regrouped = movements_tree(ledger=grouped_saas_ledger()).actuals
+    for metric in ["net_change", *MOVEMENTS]:
+        for period in LEDGER.periods:
+            assert regrouped.get(metric=metric, period=period) == pytest.approx(
+                ungrouped.get(metric=metric, period=period)
+            )
+
+
+@pytest.mark.parametrize("cut", ["region", "tier"])
+def test_cut_on_a_grouped_ledger(cut: str):
+    ledger = grouped_saas_ledger()
+    generated = drivers_tree(ledger=ledger, cut=cut)
+    assert_segments_sum(generated)
+    assert_children_sum(generated)
+    for rule in MovementRule:
+        assert_segments_sum(movements_tree(ledger=ledger, rule=rule, cut=cut))
+
+
+def test_cut_segments_of_a_group_node():
+    actuals = drivers_tree(ledger=grouped_saas_ledger(), cut="region").actuals
+    assert actuals.get(metric="regained", period=JUN, segment="americas") == 145
+    assert actuals.get(metric="regained", period=JUN, segment="emea") == 28
+    assert actuals.get(metric="lost", period=MAY, segment="(none)") == -80
+
+
+def test_cut_on_a_grouped_ledger_with_a_dropped_entry():
+    generated = drivers_tree(ledger=grouped(three_line_ledger(), group("plan", "seats", "tier")), cut="tier")
+    assert_segments_sum(generated)
+    assert_children_sum(generated)
+    assert value(generated, metric="plan", period=FEB, segment="basic") == pytest.approx(95.41666666666666)
+    assert value(generated, metric="plan", period=FEB) == pytest.approx(95.41666666666666)

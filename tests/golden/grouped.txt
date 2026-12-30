@@ -1,0 +1,21 @@
+metric              actual  baseline  contribution  scenario  flags
+net_change          137.00         —             —  —         12 leaves without baseline
+├─ exogenous          0.00    -26.00        +26.00  PP
+│  └─ fx              0.00    -26.00        +26.00  PP
+├─ controlled         0.00         —             —  PL        1 leaf without baseline
+│  └─ pricing         0.00         —             —  PL        no provider: PL
+├─ endogenous       137.00         —             —  MD        11 leaves without baseline
+│  ├─ trial_start     0.00         —             —  MD        no provider: MD
+│  ├─ conversion      0.00         —             —  MD        no provider: MD
+│  ├─ purchase        0.00         —             —  MD        no provider: MD
+│  ├─ lost            0.00         —             —  MD        no provider: MD
+│  ├─ regained      173.00         —             —  MD        no provider: MD
+│  ├─ line_added      0.00         —             —  MD        no provider: MD
+│  ├─ line_stopped    0.00         —             —  MD        no provider: MD
+│  ├─ migration       0.00         —             —  MD        no provider: MD
+│  ├─ seats         -36.00         —             —  MD        no provider: MD
+│  ├─ product         0.00         —             —  MD        no provider: MD
+│  └─ tier            0.00         —             —  MD        no provider: MD
+└─ unspecified        0.00      0.00         +0.00  PP
+   ├─ currency        0.00      0.00         +0.00  PP
+   └─ residual        0.00      0.00         +0.00  PP

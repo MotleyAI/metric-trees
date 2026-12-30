@@ -12,6 +12,8 @@ from pydantic import BaseModel
 
 from metric_trees.models import (
     RESIDUAL,
+    Cause,
+    CauseGrouping,
     LedgerEntry,
     LookupTable,
     Movement,
@@ -79,6 +81,8 @@ class Ledger(BaseModel):
     """Event-grain entries, their per-period aggregation, roll-forwards and counts."""
 
     steps: StepLog
+    causes: list[Cause]  # in display order; readers take causes from here, not from the machine
+    grouping: CauseGrouping | None = None  # the grouping applied, if any
     periods: list[dt.date]
     entries: list[LedgerEntry]
     period_entries: list[PeriodEntry]
@@ -217,12 +221,13 @@ def compute_ledger(steps: StepLog) -> Ledger:
         entries += account_steps.run(keys)
         last_date = keys[-1][0] if last_date is None else max(last_date, keys[-1][0])
     periods = _periods(machine=machine, histories=histories, last_date=last_date)
-    period_entries = _period_entries(entries=entries, causes=causes)
+    period_entries = aggregate_entries(entries=entries, causes=machine.causes)
     roll_forwards, account_periods, stocks = _close(
         steps=steps, valuer=valuer, histories=histories, periods=periods, period_entries=period_entries
     )
     return Ledger(
         steps=steps,
+        causes=machine.causes,
         periods=periods,
         entries=entries,
         period_entries=period_entries,
@@ -402,11 +407,13 @@ def _periods(*, machine: StateMachine, histories: Mapping[str, _History], last_d
     return periods
 
 
-def _period_entries(*, entries: list[LedgerEntry], causes: Mapping[str, int]) -> list[PeriodEntry]:
+def aggregate_entries(*, entries: list[LedgerEntry], causes: list[Cause]) -> list[PeriodEntry]:
+    """Entries summed per account × period × line × cause, in the order of `causes`."""
+    position = {c.name: i for i, c in enumerate(causes)}
     totals: dict[tuple[str, dt.date, str, str], float] = defaultdict(float)
     for e in entries:
         totals[(e.entity_id, e.period, e.line_id, e.cause)] += e.amount
-    order = sorted(totals, key=lambda k: (k[0], k[1], k[2], causes[k[3]]))
+    order = sorted(totals, key=lambda k: (k[0], k[1], k[2], position[k[3]]))
     return [
         PeriodEntry(
             entity_id=account, line_id=line, period=period, cause=cause, amount=totals[(account, period, line, cause)]

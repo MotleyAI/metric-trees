@@ -2,9 +2,9 @@ from collections import defaultdict
 from datetime import date
 
 import pytest
-from builders import APR, JUN, MAR, MAY, saas_ledger
+from builders import APR, JUN, MAR, MAY, group, grouped, grouped_saas_ledger, saas_ledger
 
-from metric_trees import Movement, MovementRule, movement_entries
+from metric_trees import Ledger, Movement, MovementRule, movement_entries
 
 LEDGER = saas_ledger()
 
@@ -85,3 +85,64 @@ def test_rules_sum_to_the_change(rule: MovementRule):
         assert moved == pytest.approx(change)
         unlabelled = sum(e.amount for e in entries if e.period == period and e.movement is None)
         assert unlabelled == pytest.approx(0)
+
+
+def by_movement(*, ledger: Ledger, rule: MovementRule, cause: str) -> dict[tuple[str, date, Movement | None], float]:
+    """Amounts of one cause per account, period and movement."""
+    totals: dict[tuple[str, date, Movement | None], float] = defaultdict(float)
+    for e in movement_entries(ledger=ledger, rule=rule):
+        if e.cause == cause:
+            totals[(e.entity_id, e.period, e.movement)] += e.amount
+    return dict(totals)
+
+
+def test_group_of_churn_transitions_under_term():
+    ledger = grouped(LEDGER, group("lost", "cancel", "suspend"))
+    assert by_movement(ledger=ledger, rule=MovementRule.TERM, cause="lost") == {
+        ("a4", MAY, Movement.CHURN): -80,
+        ("a5", APR, Movement.CHURN): -145,
+        ("a6", MAY, Movement.CHURN): -28,
+    }
+
+
+def test_mixed_group_under_term_follows_the_sign():
+    ledger = grouped(LEDGER, group("came_and_went", "cancel", "win_back"))
+    assert by_movement(ledger=ledger, rule=MovementRule.TERM, cause="came_and_went") == {
+        ("a6", MAY, Movement.CONTRACTION): -28,
+        ("a6", JUN, Movement.EXPANSION): 28,
+    }
+
+
+def test_mixed_group_under_event_keeps_transition_movements():
+    ledger = grouped(LEDGER, group("came_and_went", "cancel", "win_back"))
+    assert by_movement(ledger=ledger, rule=MovementRule.EVENT, cause="came_and_went") == {
+        ("a6", MAY, Movement.CHURN): -28,
+        ("a6", JUN, Movement.REACTIVATION): 28,
+    }
+
+
+def test_group_with_an_unlabelled_transition_under_term_follows_the_sign():
+    ledger = grouped(LEDGER, group("lifecycle", "cancel", "trial_start"))
+    assert by_movement(ledger=ledger, rule=MovementRule.TERM, cause="lifecycle") == {
+        ("a6", MAY, Movement.CONTRACTION): -28
+    }
+
+
+def test_account_net_ignores_grouping():
+    def per_movement(ledger: Ledger) -> dict[tuple[str, date, Movement | None], float]:
+        totals: dict[tuple[str, date, Movement | None], float] = defaultdict(float)
+        for e in movement_entries(ledger=ledger):
+            totals[(e.entity_id, e.period, e.movement)] += e.amount
+        return dict(totals)
+
+    assert per_movement(grouped_saas_ledger()) == pytest.approx(per_movement(LEDGER))
+
+
+@pytest.mark.parametrize("rule", list(MovementRule))
+def test_rules_sum_to_the_change_when_grouped(rule: MovementRule):
+    ledger = grouped_saas_ledger()
+    entries = movement_entries(ledger=ledger, rule=rule)
+    for period in ledger.periods:
+        rolls = [r for r in ledger.roll_forwards if r.period == period]
+        change = sum(r.closing for r in rolls) - sum(r.opening for r in rolls)
+        assert sum(e.amount for e in entries if e.period == period) == pytest.approx(change)

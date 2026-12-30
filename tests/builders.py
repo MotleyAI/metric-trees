@@ -8,6 +8,7 @@ from pathlib import Path
 
 from stores import SAAS, empty_store, read_csv
 
+import metric_trees
 from metric_trees import (
     Ledger,
     Movement,
@@ -163,11 +164,12 @@ def saas_line(
     on: date,
     seq: int = 0,
     seats: float | None = 1,
+    discount: float = 0,
     product: str = "core",
     tier: str = "basic",
     price_version: str = "v1",
 ) -> Row:
-    """A line change row of the fixture machine; core basic v1 is worth 20 + 10 × seats."""
+    """A line change row of the fixture machine; core basic v1 is worth (20 + 10 × seats) × (1 − discount)."""
     return {
         "account": account,
         "line": line,
@@ -175,7 +177,7 @@ def saas_line(
         "seq": seq,
         "stopped": False,
         "seats": seats,
-        "discount": 0,
+        "discount": discount,
         "custom_seat_price": None,
         "product": product,
         "tier": tier,
@@ -273,3 +275,43 @@ def by_cause(ledger: Ledger, **match: object) -> dict[str, float]:
 
 def roll_forward(ledger: Ledger, *, account: str, period: date) -> RollForward:
     return next(r for r in ledger.roll_forwards if (r.entity_id, r.period) == (account, period))
+
+
+# The grouping names are read off the package at call time, so this module imports before they exist.
+
+
+def saas_grouping() -> "metric_trees.CauseGrouping":
+    return metric_trees.CauseGrouping.model_validate(json.loads((SAAS / "grouping.json").read_text()))
+
+
+def group(name: str, *members: str, role: Role | None = None) -> "metric_trees.CauseGroup":
+    return metric_trees.CauseGroup(name=name, members=list(members), role=role)
+
+
+def grouping(*groups: "metric_trees.CauseGroup") -> "metric_trees.CauseGrouping":
+    return metric_trees.CauseGrouping(name="test", groups=list(groups))
+
+
+def grouped(ledger: Ledger, *groups: "metric_trees.CauseGroup") -> Ledger:
+    return metric_trees.group_causes(ledger=ledger, grouping=grouping(*groups))
+
+
+def grouped_saas_ledger() -> Ledger:
+    """The fixture's ledger under the example's grouping."""
+    return metric_trees.group_causes(ledger=saas_ledger(), grouping=saas_grouping())
+
+
+STEP = date(2026, 2, 10)
+
+
+def three_line_ledger() -> Ledger:
+    """One step changing seats and tier on three lines: l1 +25 and +30, l2 cancelling to 3e-10, l3 also discounted."""
+    lines = [
+        saas_line(line="l1", on=JAN),
+        saas_line(line="l1", on=STEP, seats=3, tier="pro"),
+        saas_line(line="l2", on=JAN, seats=5),
+        saas_line(line="l2", on=STEP, seats=2 + 2e-11, tier="pro"),
+        saas_line(line="l3", on=JAN),
+        saas_line(line="l3", on=STEP, seats=3, tier="pro", discount=0.5),
+    ]
+    return small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)

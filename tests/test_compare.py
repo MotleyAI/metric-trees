@@ -1,12 +1,13 @@
 from datetime import date
 
 import pytest
-from builders import FEB, JAN, MAR, acct, saas_ledger, simple_ledger, simple_line, truth_rows
+from builders import FEB, JAN, MAR, acct, group, grouped, saas_ledger, simple_ledger, simple_line, truth_rows
 
 from metric_trees import (
     CauseMapping,
     CompareMode,
     Movement,
+    Role,
     TruthRow,
     compare_ledger,
 )
@@ -131,3 +132,50 @@ def test_unlined_truth_row_keeps_the_account_s_other_rows_per_line():
     assert result.mismatches == []
     assert [(k.line, k.seq) for k in result.only_in_truth] == [("other", 1)]
     assert [(k.line, k.seq) for k in result.only_in_ledger] == [("main", 1)]
+
+
+DEAL = date(2026, 4, 10)
+
+
+def contract_truth() -> list[TruthRow]:
+    """The fixture's truth with one `contract` row of −2.5 for the step that changed seats and discount."""
+    rows = [r for r in truth_rows() if (r.account, r.date) != ("a3", DEAL)]
+    return [*rows, TruthRow(account="a3", line="a3-l1", date=DEAL, cause="contract", amount=-2.5)]
+
+
+def contract_ledger():
+    return grouped(saas_ledger(), group("contract", "seats", "discount", role=Role.CONTROLLED))
+
+
+def test_two_terms_one_truth_cause():
+    result = compare_ledger(ledger=contract_ledger(), truth=contract_truth())
+    at_step = [k for k in [*result.only_in_truth, *result.only_in_ledger] if (k.account, k.date) == ("a3", DEAL)]
+    assert at_step == []
+    assert [m for m in result.mismatches if (m.key.account, m.key.date) == ("a3", DEAL)] == []
+    assert result.ledger_total == pytest.approx(result.truth_total)
+
+
+def test_truth_causes_map_to_a_group():
+    mapping = [CauseMapping(truth="seats", ledger="contract")]
+    result = compare_ledger(ledger=contract_ledger(), truth=contract_truth(), cause_map=mapping)
+    assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
+
+
+def test_several_transitions_one_truth_cause():
+    rows = [r.model_copy(update={"cause": "left"}) if r.cause in ("cancel", "suspend") else r for r in truth_rows()]
+    assert sum(r.cause == "left" for r in rows) == 4
+    ledger = grouped(saas_ledger(), group("lost", "cancel", "suspend"))
+    result = compare_ledger(ledger=ledger, truth=rows, cause_map=[CauseMapping(truth="left", ledger="lost")])
+    assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
+
+
+def test_ungrouped_ledger_against_a_grouped_truth():
+    result = compare_ledger(ledger=saas_ledger(), truth=contract_truth())
+    assert [(k.account, k.line, k.date, k.seq, k.cause) for k in result.only_in_truth] == [
+        ("a3", "a3-l1", DEAL, 0, "contract")
+    ]
+    assert [(k.account, k.date, k.cause) for k in result.only_in_ledger] == [
+        ("a3", DEAL, "discount"),
+        ("a3", DEAL, "seats"),
+    ]
+    assert result.mismatches == []

@@ -33,6 +33,9 @@ class Movement(StrEnum):
     REACTIVATION = "reactivation"  # re-entry into a valued state
 
 
+RESERVED_NAMES: frozenset[str] = frozenset({RESIDUAL, NET_CHANGE, *Role, *Movement})
+
+
 class Grain(StrEnum):
     """Calendar period length; periods are keyed by their first day."""
 
@@ -74,6 +77,7 @@ class CauseKind(StrEnum):
     ATTRIBUTE = "attribute"
     TABLE = "table"
     RESIDUAL = "residual"
+    GROUP = "group"
 
 
 class State(BaseModel):
@@ -152,6 +156,39 @@ class Cause(BaseModel):
     name: str
     role: Role
     kind: CauseKind
+    movement: Movement | None = None  # declared; None: labelled by sign
+
+
+class CauseGroup(BaseModel):
+    """Ledger causes read as one cause."""
+
+    name: str
+    members: list[str]
+    role: Role | None = None  # None: the role the members share
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> "CauseGroup":
+        if not self.members:
+            raise ValueError(f"Group '{self.name}' has no members")
+        if self.name in RESERVED_NAMES:
+            raise ValueError(f"Group name '{self.name}' is reserved")
+        no_duplicates(kind=f"member of group '{self.name}'", names=self.members)
+        return self
+
+
+class CauseGrouping(BaseModel):
+    """A named many-to-one mapping from ledger causes to groups; a cause in no group keeps its name."""
+
+    name: str
+    groups: list[CauseGroup] = []
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> "CauseGrouping":
+        no_duplicates(kind="group", names=[g.name for g in self.groups])
+        no_duplicates(kind="grouped cause", names=[m for g in self.groups for m in g.members])
+        return self
 
 
 class StateMachine(BaseModel):
@@ -239,8 +276,7 @@ class StateMachine(BaseModel):
         clashes = sorted(n for n, c in Counter(names).items() if c > 1)
         if clashes:
             raise ValueError(f"Names shared between causes, terms, attributes or tables: {clashes}")
-        reserved = {RESIDUAL, NET_CHANGE, *Role, *Movement}
-        taken = sorted(n for n in names if n in reserved)
+        taken = sorted(n for n in names if n in RESERVED_NAMES)
         if taken:
             raise ValueError(f"Reserved name(s) used: {taken}")
 
@@ -277,7 +313,7 @@ class StateMachine(BaseModel):
         """Every cause, in display order: transitions, line changes, terms, key attributes, dated tables, residual."""
         line_changes = self.lines.changes if self.lines else []
         return (
-            [Cause(name=t.name, role=t.role, kind=CauseKind.TRANSITION) for t in self.transitions]
+            [Cause(name=t.name, role=t.role, kind=CauseKind.TRANSITION, movement=t.movement) for t in self.transitions]
             + [Cause(name=c.name, role=c.role, kind=CauseKind.LINE_CHANGE) for c in line_changes]
             + [Cause(name=t.name, role=t.role, kind=CauseKind.TERM) for t in self.input_terms]
             + [Cause(name=a.name, role=a.role, kind=CauseKind.ATTRIBUTE) for a in self.key_attributes]
@@ -294,7 +330,7 @@ class LedgerEntry(BaseModel):
     date: dt.date  # value date of the step
     seq: int = 0  # order within the date; dated-table steps come first and carry 0
     period: dt.date
-    cause: str  # a transition, line change, term, key attribute or dated table name, or residual
+    cause: str  # a name from the ledger's cause list
     amount: float
     movement: Movement | None = None  # the event rule's label
 

@@ -31,6 +31,7 @@ from builders import (
 from stores import read_csv
 
 from metric_trees import (
+    CauseKind,
     CohortSize,
     Grain,
     LineChange,
@@ -448,3 +449,20 @@ def test_non_finite_value_names_account_line_and_date():
     accounts, lines = [acct(on=JAN, state="active")], [simple_line(on=JAN, rate=0)]
     with pytest.raises(ValueError, match=r"(?s)a1.*main.*2026-01-01"):
         _ = simple_ledger(accounts=accounts, lines=lines)
+
+
+def test_no_lines_machine_refuses_line_change():
+    accounts, lines = [acct(on=JAN, state="active")], [simple_line(on=JAN), stop(on=MAR)]
+    with pytest.raises(ValueError, match="main"):
+        _ = simple_ledger(accounts=accounts, lines=lines)
+
+
+def test_cause_list():
+    ledger = saas_ledger()
+    assert ledger.causes == ledger.machine.causes
+    causes = {c.name: c for c in ledger.causes}
+    assert (causes["cancel"].kind, causes["cancel"].movement) == (CauseKind.TRANSITION, Movement.CHURN)
+    assert (causes["conversion"].movement, causes["trial_start"].movement) == (Movement.NEW, None)
+    assert (causes["seats"].kind, causes["seats"].movement) == (CauseKind.TERM, None)
+    assert all(c.movement is None for c in ledger.causes if c.kind is not CauseKind.TRANSITION)
+    assert ledger.grouping is None

@@ -1,4 +1,4 @@
-"""The generic SaaS fixture end to end: change log read through SLayer, ledger, trees, baselines and display."""
+"""The SaaS fixture end to end: change log read through SLayer, ledger, trees, grouping, baselines and display."""
 
 import datetime as dt
 import json
@@ -9,6 +9,7 @@ from pathlib import Path
 import duckdb
 
 from metric_trees import (
+    CauseGrouping,
     PreviousPeriod,
     PreviousYear,
     Scenario,
@@ -16,6 +17,7 @@ from metric_trees import (
     compute_ledger,
     drivers_tree,
     evaluate,
+    group_causes,
     movements_tree,
     render,
 )
@@ -71,6 +73,12 @@ def main() -> None:
     drivers = drivers_tree(ledger=ledger)
     print("Drivers, 2026-06, default baselines")
     print(render(evaluate(tree=drivers.tree, actuals=drivers.actuals, period=JUNE, providers=PROVIDERS)))
+    print()
+
+    grouping = CauseGrouping.model_validate(json.loads((SAAS / "grouping.json").read_text()))
+    grouped = drivers_tree(ledger=group_causes(ledger=ledger, grouping=grouping))
+    print("Drivers with causes grouped, 2026-06, default baselines")
+    print(render(evaluate(tree=grouped.tree, actuals=grouped.actuals, period=JUNE, providers=PROVIDERS)))
 
 
 if __name__ == "__main__":
