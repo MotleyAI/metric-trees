@@ -10,11 +10,11 @@
 
 ## 2. Implementation (pr-implement)
 
-- [ ] 2.1 `models.py`: `Cause.movement`, set for transitions in `StateMachine.causes`; `CauseKind.GROUP`. Verify: `tests/test_models.py` and `tests/test_state_machine.py` pass.
-- [ ] 2.2 `ledger.py`: `Ledger.causes` and `Ledger.grouping`; `compute_ledger` fills `causes`; the period-entry aggregation becomes a function shared with grouping. Verify: `tests/test_ledger.py` passes.
-- [ ] 2.3 `trees.py` reads `ledger.causes`; `movements.py` labels `term` by `cause.movement` or sign. Verify: the existing trees and movements tests pass unchanged.
-- [ ] 2.4 `grouping.py`: `CauseGroup`, `CauseGrouping`, `group_causes`, with imports at the top of the file and no import cycle (see design, Approach). Export the three names from `__init__.py`. Verify: `tests/test_grouping.py` passes.
-- [ ] 2.5 Verify the compare, movements, trees, baselines and display tests added in group 1 pass with no change to `compare.py` or `display.py`.
-- [ ] 2.6 `examples/saas_tree.py` prints the grouped drivers tree as a third block. Verify: `tests/test_example.py` passes against the golden; if a hand-written golden differs from the output, stop and show the difference before changing either.
-- [ ] 2.7 `README.md` and `docs/design.md`: a short section on cause grouping (what it is for, that it sums after attribution, role and movement of a group, counts unchanged).
-- [ ] 2.8 `uv run ruff check src tests` and the type check pass; the local test scope passes.
+- [x] 2.1 `models.py`: `Cause.movement`, set for transitions in `StateMachine.causes`; `CauseKind.GROUP`. Verify: `tests/test_models.py` and `tests/test_state_machine.py` pass.
+- [x] 2.2 `ledger.py`: `Ledger.causes` and `Ledger.grouping`; `compute_ledger` fills `causes`; the period-entry aggregation becomes a function shared with grouping. Verify: `tests/test_ledger.py` passes.
+- [x] 2.3 `trees.py` reads `ledger.causes`; `movements.py` labels `term` by `cause.movement` or sign. Verify: the existing trees and movements tests pass unchanged.
+- [x] 2.4 `grouping.py`: `CauseGroup`, `CauseGrouping`, `group_causes`, with imports at the top of the file and no import cycle (see design, Approach). Export the three names from `__init__.py`. Verify: `tests/test_grouping.py` passes.
+- [x] 2.5 Verify the compare, movements, trees, baselines and display tests added in group 1 pass with no change to `compare.py` or `display.py`.
+- [x] 2.6 `examples/saas_tree.py` prints the grouped drivers tree as a third block. Verify: `tests/test_example.py` passes against the golden; if a hand-written golden differs from the output, stop and show the difference before changing either.
+- [x] 2.7 `README.md` and `docs/design.md`: a short section on cause grouping (what it is for, that it sums after attribution, role and movement of a group, counts unchanged).
+- [x] 2.8 `uv run ruff check src tests` and the type check pass; the local test scope passes.

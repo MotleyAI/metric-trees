@@ -93,29 +93,31 @@ def test_role_and_description_load_from_json():
 
 
 def test_cause_in_two_groups_refused():
+    groups = [group("pricing", "seats", "discount"), group("usage", "seats")]
     with pytest.raises(ValueError, match="seats"):
-        _ = grouping(group("pricing", "seats", "discount"), group("usage", "seats"))
+        _ = grouping(*groups)
 
 
 def test_cause_twice_in_one_group_refused():
     with pytest.raises(ValueError, match="seats"):
-        _ = grouping(group("usage", "seats", "seats"))
+        _ = group("usage", "seats", "seats")
 
 
 def test_empty_group_refused():
     with pytest.raises(ValueError, match="pricing"):
-        _ = grouping(group("pricing"))
+        _ = group("pricing")
 
 
 def test_two_groups_sharing_a_name_refused():
+    groups = [group("pricing", "discount"), group("pricing", "price_version")]
     with pytest.raises(ValueError, match="pricing"):
-        _ = grouping(group("pricing", "discount"), group("pricing", "price_version"))
+        _ = grouping(*groups)
 
 
 @pytest.mark.parametrize("name", ["net_change", "residual", *Role, *Movement])
 def test_reserved_group_name_refused(name: str):
     with pytest.raises(ValueError, match=name):
-        _ = grouping(group(name, "seats"))
+        _ = group(name, "seats")
 
 
 def test_one_member_accepted():
@@ -126,20 +128,23 @@ def test_one_member_accepted():
 
 
 def test_unknown_member_refused():
+    pricing = group("pricing", "discount", "seat_count")
     with pytest.raises(ValueError, match=r"(?s)pricing.*seat_count|seat_count.*pricing"):
-        _ = grouped(LEDGER, group("pricing", "discount", "seat_count"))
+        _ = grouped(LEDGER, pricing)
 
 
 @pytest.mark.parametrize("members", [("discount",), ("seats", "discount")])
 def test_group_named_like_a_cause_refused(members: tuple[str, ...]):
+    seats = group("seats", *members, role=Role.CONTROLLED)
     with pytest.raises(ValueError, match="seats"):
-        _ = grouped(LEDGER, group("seats", *members, role=Role.CONTROLLED))
+        _ = grouped(LEDGER, seats)
 
 
 def test_already_grouped_refused():
     once = grouped(LEDGER, group("lost", "cancel", "suspend"))
+    regained = group("regained", "win_back", "unsuspend")
     with pytest.raises(ValueError, match="grouped"):
-        _ = grouped(once, group("regained", "win_back", "unsuspend"))
+        _ = grouped(once, regained)
 
 
 def test_grouping_recorded():
@@ -165,7 +170,8 @@ def test_ungrouped_causes_untouched():
 def test_group_stands_where_its_first_member_stood():
     names = [c.name for c in grouped(LEDGER, group("lost", "cancel", "suspend")).causes]
     assert names[:6] == ["trial_start", "conversion", "purchase", "lost", "win_back", "unsuspend"]
-    assert "suspend" not in names and "cancel" not in names
+    assert "suspend" not in names
+    assert "cancel" not in names
 
 
 def test_first_member_is_the_first_in_the_ledger_s_order():
@@ -301,8 +307,9 @@ def test_declared_role_overrides_a_shared_one():
 
 
 def test_mixed_roles_without_a_declared_role_refused():
+    contract = group("contract", "seats", "discount")
     with pytest.raises(ValueError, match="contract"):
-        _ = grouped(LEDGER, group("contract", "seats", "discount"))
+        _ = grouped(LEDGER, contract)
 
 
 # Group movement

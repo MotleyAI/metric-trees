@@ -42,6 +42,22 @@ net_change       137.00    -54.00       +191.00  PP
 The drivers tree that follows splits the same change by role and cause; leaves whose role defaults to a plan or a
 model baseline are flagged until such a provider is registered.
 
+### Grouping causes
+
+A source often changes several inputs in one business action: a custom price sets a base price and a seat price, and
+the ledger books two causes. A `CauseGrouping` reads several causes as one, and `group_causes` applies it:
+
+```python
+grouping = CauseGrouping.model_validate(json.loads(Path("examples/saas/grouping.json").read_text()))
+grouped = group_causes(ledger=ledger, grouping=grouping)
+drivers = drivers_tree(ledger=grouped)  # one leaf per group: pricing, lost, regained
+```
+
+The result is a ledger like any other, so `compare_ledger`, both trees and `render` take it as it is. Grouping sums
+the parts after attribution: entries of one group at one account, line and step become one entry, and no total
+changes. A cause in no group keeps its name. A group takes the role its members share, or the one it declares when
+they differ. Counts stay per transition and line change. The example's third block is the grouped drivers tree.
+
 ## Development
 
 ```bash
