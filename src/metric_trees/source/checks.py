@@ -25,7 +25,7 @@ from metric_trees.source.contract import (
     dataset_names,
 )
 from metric_trees.source.queries import Queries
-from metric_trees.source.run import Runner, open_store, ties
+from metric_trees.source.run import Runner, nulls, open_store, ties
 
 
 def check_store(
@@ -77,15 +77,18 @@ def data_check(
     lines: str = LINES,
     tables: Mapping[str, str] | None = None,
 ) -> list[str]:
-    """Tied rows and SLayer's own dataset validation findings, reported rather than raised."""
+    """Null required fields, tied rows and SLayer's own dataset validation findings, reported rather than raised."""
     problems = check_store(storage=storage, machine=machine, accounts=accounts, lines=lines, tables=tables)
     if problems:
         return problems
     names = dataset_names(machine=machine, accounts=accounts, lines=lines, tables=tables)
     store = open_store(storage)
     queries = Queries(machine=machine, names=names, booked_value=BOOKED_VALUE in dataset_fields(store, names[LINES]))
-    problems = ties(runner=Runner(store=store, as_of=None), queries=queries)
-    return problems + [_finding(e) for e in validation_findings(store=store, names=names.values())]
+    findings = validation_findings(store=store, names=names.values())
+    drifted = {name for e in findings if isinstance(name := getattr(e, "dataset_name", None), str)}
+    runner = Runner(store=store, as_of=None)
+    problems = nulls(runner=runner, queries=queries, skip=drifted) + ties(runner=runner, queries=queries)
+    return problems + [_finding(e) for e in findings]
 
 
 def validation_findings(*, store: YAMLStorage, names: Iterable[str], raw: bool = False) -> list[object]:

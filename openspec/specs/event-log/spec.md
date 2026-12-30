@@ -84,6 +84,7 @@ visible change row of the same account or line.
 ### Requirement: Change-log consistency
 Reading a change log MUST fail, naming the account, the line where there is one, and the date, when:
 - a row names an unknown state, or sets an attribute to the reserved value `(none)`;
+- a change row has a null account, line, date, seq, state or stopped, or a lookup row a null start or column;
 - two visible rows share account, date and seq in the account log, or account, line, date and seq in the line log;
 - a line change is dated before its account's first change, or its account has no change;
 - a non-stop line row has a null non-lookup term that the expression reads outside `coalesce`;
@@ -98,6 +99,10 @@ Reading a change log MUST fail, naming the account, the line where there is one,
 #### Scenario: Repeated key
 - **WHEN** two visible line rows share account, line, date and seq
 - **THEN** the read fails naming them
+
+#### Scenario: Null identifier
+- **WHEN** a line change row has a null `line`
+- **THEN** the read fails naming the dataset, the row's other identifiers and the null field
 
 #### Scenario: Line before its account
 - **WHEN** a line change is dated before its account's first change

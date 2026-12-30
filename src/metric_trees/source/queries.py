@@ -56,6 +56,29 @@ class Queries:
             for what, fields, dataset in out
         ]
 
+    def nulls(self) -> list[tuple[str, list[str], list[str], Query]]:
+        """(dataset, fields, required fields, query) per change log and lookup table: rows with a null required one."""
+        account, line = ["account", "date", "seq", "state"], ["account", "line", "date", "seq", "stopped"]
+        out = [(self.accounts, account, account), (self.lines, line, line)]
+        for t in self.machine.tables:
+            required = [*([VALID_FROM] if t.dated else []), *t.columns]
+            out.append((self.tables[t.name], [*t.keys, *required], required))
+        return [
+            (
+                dataset,
+                fields,
+                required,
+                {
+                    "population": dataset,
+                    "dimensions": [f"{dataset}.{f}" for f in fields],
+                    "metrics": [{"metric": f"count({dataset}.*)", "alias": "rows"}],
+                    "filters": [" OR ".join(f"{dataset}.{f} IS NULL" for f in required)],
+                },
+            )
+            for dataset, fields, required in out
+            if required
+        ]
+
     def account_changes(self) -> Query:
         fields = ["account", "date", "seq", "state", *self.account_attributes]
         return {
