@@ -230,6 +230,18 @@ def test_cancelling_parts_book_nothing():
     assert [p for p in deal.period_entries if p.period == FEB] == []
 
 
+def test_near_zero_lone_part_books_nothing():
+    ledger = one_step_ledger(base=105, seats=10)
+    assert amounts(ledger, date=FEB) == [("base", 5)]
+    tiny = [e.model_copy(update={"amount": 1e-12}) if e.date == FEB else e for e in ledger.entries]
+    rolls = [
+        r.model_copy(update={"closing": r.opening + 1e-12}) if r.period == FEB else r for r in ledger.roll_forwards
+    ]
+    residue = ledger.model_copy(update={"entries": tiny, "roll_forwards": rolls})
+    deal = grouped(residue, group("deal", "base", role=Role.CONTROLLED))
+    assert entries_at(deal, account="a1", day=FEB) == []
+
+
 def test_several_lines():
     ungrouped = three_line_ledger()
     ledger = grouped(ungrouped, group("plan", "seats", "tier"))

@@ -104,8 +104,6 @@ def _summed(*, entries: list[LedgerEntry], groups: dict[str, str]) -> list[Ledge
     for slot in slots:
         if isinstance(slot, LedgerEntry):
             summed.append(slot)
-        elif len(slot) == 1:
-            summed.append(slot[0])
         elif (entry := _sum(slot)) is not None:
             summed.append(entry)
     return summed
