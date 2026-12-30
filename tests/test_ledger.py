@@ -28,7 +28,6 @@ from builders import (
     small_saas_steps,
     stop,
 )
-from metric_trees.source import read_rows
 from stores import read_csv
 
 from metric_trees import (
@@ -43,6 +42,7 @@ from metric_trees import (
     TransitionCount,
     compute_ledger,
 )
+from metric_trees.source import read_rows
 
 ACCOUNTS = ["a1", "a2", "a3", "a4", "a5", "a6"]
 JAN_20 = date(2026, 1, 20)
@@ -134,8 +134,9 @@ def test_conversion_with_two_lines():
 
 def test_undeclared_pair_refused():
     accounts = [acct(on=JAN, state="trial"), acct(on=FEB, state="churned")]
+    lines = [simple_line(on=JAN)]
     with pytest.raises(ValueError, match=r"(?s)a1.*2026-02-01.*trial.*churned"):
-        _ = simple_ledger(accounts=accounts, lines=[simple_line(on=JAN)])
+        _ = simple_ledger(accounts=accounts, lines=lines)
 
 
 def test_value_less_transition():
@@ -207,8 +208,9 @@ def test_two_keys_of_one_table_in_one_step():
 def test_missing_combination():
     lines = [saas_line(on=JAN), saas_line(on=FEB, tier="pro", price_version="v2")]
     tables = {"price": price_rows(without=("pro", "v1")), "fx": read_csv("fx.csv")}
+    accounts = [saas_account(on=JAN, state="active")]
     with pytest.raises(ValueError, match=mentions("a1", "l1", "2026-02-01", "price", "pro", "v1")):
-        _ = small_saas_steps(accounts=[saas_account(on=JAN, state="active")], lines=lines, tables=tables)
+        _ = small_saas_steps(accounts=accounts, lines=lines, tables=tables)
 
 
 def test_key_of_a_dated_table_changes():
@@ -443,5 +445,6 @@ def test_no_cohorts_for_period_stock_transitions():
 
 
 def test_non_finite_value_names_account_line_and_date():
+    accounts, lines = [acct(on=JAN, state="active")], [simple_line(on=JAN, rate=0)]
     with pytest.raises(ValueError, match=r"(?s)a1.*main.*2026-01-01"):
-        _ = simple_ledger(accounts=[acct(on=JAN, state="active")], lines=[simple_line(on=JAN, rate=0)])
+        _ = simple_ledger(accounts=accounts, lines=lines)

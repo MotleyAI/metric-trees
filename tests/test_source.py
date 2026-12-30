@@ -24,11 +24,11 @@ from builders import (
     small_saas_ledger,
     small_saas_steps,
 )
-from metric_trees.source import check_store, read_steps
-from slayer.core.models import DatasetField, SlayerDataset
+from slayer.core.models import DatasetField, SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from stores import SAAS_STORE, delete_dataset, edit_dataset, read_csv
 
 from metric_trees import AccountPeriod, StateStock, StepLog, compute_ledger
+from metric_trees.source import check_store, read_steps
 
 MAY_10 = date(2026, 5, 10)
 
@@ -58,12 +58,12 @@ def usd_steps(*, lines: list[dict[str, object]], fx: list[dict[str, object]], as
 # Contract datasets
 
 
-def test_fixture_store(fixture_store_env: Path):
+def test_fixture_store():
     steps = read_steps(storage=SAAS_STORE, machine=saas_machine())
     assert compute_ledger(steps).entries == saas_ledger().entries
 
 
-def test_fixture_store_as_of(fixture_store_env: Path):
+def test_fixture_store_as_of():
     as_of = date(2026, 6, 1)
     assert read_steps(storage=SAAS_STORE, machine=saas_machine(), as_of=as_of) == saas_steps(as_of=as_of)
 
@@ -80,8 +80,9 @@ def test_renamed_datasets(store: Path):
 
 def test_default_names_refused_after_rename(store: Path):
     edit_dataset(store, "fx", lambda d: d.model_copy(update={"name": "x"}))
+    machine = saas_machine()
     with pytest.raises(ValueError, match="fx"):
-        _ = read_steps(storage=store, machine=saas_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_end_derived_after_the_as_of_filter():
@@ -105,15 +106,18 @@ def test_end_derived_after_the_as_of_filter():
 
 def test_missing_field(store: Path):
     edit_dataset(store, "line_changes", without_field("discount"))
+    machine = saas_machine()
     with pytest.raises(ValueError, match=mentions("line_changes", "discount")):
-        _ = read_steps(storage=store, machine=saas_machine())
-    assert any("discount" in p and "line_changes" in p for p in check_store(storage=store, machine=saas_machine()))
+        _ = read_steps(storage=store, machine=machine)
+    problems = check_store(storage=store, machine=machine)
+    assert any("discount" in p and "line_changes" in p for p in problems)
 
 
 def test_dated_table_without_an_as_of_key(store: Path):
     edit_dataset(store, "fx", lambda d: d.model_copy(update={"range_keys": []}))
+    machine = saas_machine()
     with pytest.raises(ValueError, match=r"(?s)(?=.*fx)(?=.*(as-of|range) key)"):
-        _ = read_steps(storage=store, machine=saas_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_recorded_at_without_as_of(tmp_path: Path, saas_db: Path):
@@ -129,14 +133,16 @@ def test_recorded_at_without_as_of(tmp_path: Path, saas_db: Path):
         "account_changes",
         lambda d: d.model_copy(update={"fields": [*d.fields, DatasetField(name="recorded_at")]}),
     )
+    machine = saas_machine()
     with pytest.raises(ValueError, match=mentions("account_changes", "as_of")):
-        _ = read_steps(storage=store, machine=saas_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_missing_dataset(store: Path):
     delete_dataset(store, "fx")
+    machine = saas_machine()
     with pytest.raises(ValueError, match="fx"):
-        _ = read_steps(storage=store, machine=saas_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_conformance_check_reads_no_rows(tmp_path: Path):
@@ -158,7 +164,8 @@ def test_levels_and_lookups_on_every_step():
             continue
         assert set(s.terms) == {"seats", "discount", "custom_seat_price"}
         assert {"currency", "region", "payment_period", "product", "tier", "price_version"} <= set(s.attributes)
-        assert set(s.lookups["price"]) == {"base_fee", "seat_price"} and set(s.lookups["fx"]) == {"rate"}
+        assert set(s.lookups["price"]) == {"base_fee", "seat_price"}
+        assert set(s.lookups["fx"]) == {"rate"}
     step = next(s for s in steps.steps if (s.line, s.date, s.seq) == ("a1-l1", date(2026, 2, 15), 2))
     assert (step.account, step.state, step.terms["seats"], step.attributes["tier"]) == ("a1", "active", 8, "pro")
     assert step.lookups == {"price": {"base_fee": 40, "seat_price": 15}, "fx": {"rate": 1}}
@@ -183,16 +190,16 @@ def test_dated_table_step_only_for_matching_lines():
 
 
 def test_unresolved_lookup():
+    accounts = [saas_account(on=JAN, state="active")]
+    lines = [saas_line(on=JAN), saas_line(on=FEB, price_version="v9")]
     with pytest.raises(ValueError, match=mentions("a1", "l1", "2026-02-01", "price", "v9")):
-        _ = small_saas_steps(
-            accounts=[saas_account(on=JAN, state="active")],
-            lines=[saas_line(on=JAN), saas_line(on=FEB, price_version="v9")],
-        )
+        _ = small_saas_steps(accounts=accounts, lines=lines)
 
 
 def test_null_lookup_key():
+    accounts, lines = [saas_account(on=JAN, state="active", currency=None)], [saas_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("a1", "l1", "fx")):
-        _ = small_saas_steps(accounts=[saas_account(on=JAN, state="active", currency=None)], lines=[saas_line(on=JAN)])
+        _ = small_saas_steps(accounts=accounts, lines=lines)
 
 
 def test_decimal_column(store: Path, tmp_path: Path):
@@ -214,8 +221,9 @@ def test_repeated_step_from_joins(store: Path):
         return d.model_copy(update={"fields": fields})
 
     edit_dataset(store, "fx", no_end)
+    machine = saas_machine()
     with pytest.raises(ValueError, match=r"(?s)(?=.*a2)(?=.*(?i:repeat))"):
-        _ = read_steps(storage=store, machine=saas_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_repeated_step_refused_by_the_step_log():
@@ -326,19 +334,18 @@ def test_change_on_the_first_day():
 def test_tied_dated_rows():
     fx = [fx_row(valid_from=date(2025, 1, 1), rate=1.25), fx_row(valid_from=MAR, rate=1.0, recorded_at=FEB)]
     fx.append(fx_row(valid_from=MAR, rate=1.1, recorded_at=FEB))
+    lines = [saas_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("fx", "USD", "2026-03-01")):
-        _ = usd_steps(lines=[saas_line(on=JAN)], fx=fx)
+        _ = usd_steps(lines=lines, fx=fx)
 
 
 def test_tied_undated_rows():
     price = [r | {"recorded_at": "2026-01-01"} for r in read_csv("price.csv")]
     price.append(price[1] | {"base_fee": "45"})
+    accounts, lines = [saas_account(on=JAN, state="active")], [saas_line(on=JAN)]
+    tables = {"price": price, "fx": saas_tables()["fx"]}
     with pytest.raises(ValueError, match=mentions("price", "core", "pro", "v1")):
-        _ = small_saas_steps(
-            accounts=[saas_account(on=JAN, state="active")],
-            lines=[saas_line(on=JAN)],
-            tables={"price": price, "fx": saas_tables()["fx"]},
-        )
+        _ = small_saas_steps(accounts=accounts, lines=lines, tables=tables)
 
 
 def test_latest_recorded_lookup_row_wins():

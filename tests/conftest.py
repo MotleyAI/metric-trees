@@ -11,9 +11,10 @@ def saas_db(tmp_path_factory: pytest.TempPathFactory) -> Path:
     return saas_database(tmp_path_factory.mktemp("saas") / "saas.duckdb")
 
 
-@pytest.fixture
-def fixture_store_env(saas_db: Path) -> Iterator[Path]:
-    """The checked-in store's datasource variable pointed at `saas_db`."""
+@pytest.fixture(scope="session", autouse=True)
+def saas_db_env(saas_db: Path) -> Iterator[Path]:
+    """The checked-in store's datasource variable, set for every test: its queries read it, and so does every read of
+    its datasets until DEV-2852 resolves it only to connect."""
     with pytest.MonkeyPatch.context() as patch:
         patch.setenv(SAAS_DB_VARIABLE, str(saas_db))
         yield saas_db

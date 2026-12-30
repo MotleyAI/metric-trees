@@ -30,10 +30,10 @@ from builders import (
     small_saas_steps,
     stop,
 )
-from metric_trees.source import read_rows, read_snapshot, read_steps
 from stores import SAAS_STORE, read_csv
 
 from metric_trees import AccountSnapshot, LineSnapshot, compute_ledger
+from metric_trees.source import read_rows, read_snapshot, read_steps
 
 FEB_15 = date(2026, 2, 15)
 
@@ -106,8 +106,9 @@ def test_line_reappears_in_fixture():
 
 
 def test_unknown_state():
+    accounts, lines = [acct(on=JAN, state="zombie")], [simple_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("a1", "2026-01-01", "zombie")):
-        _ = simple_steps(accounts=[acct(on=JAN, state="zombie")], lines=[simple_line(on=JAN)])
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 @pytest.mark.parametrize("level", ["account", "line"])
@@ -124,31 +125,35 @@ def test_reserved_segment_value(level: str):
 
 def test_repeated_line_key():
     lines = [simple_line(on=JAN), simple_line(on=FEB, seats=12), simple_line(on=FEB, seats=13)]
+    accounts = [acct(on=JAN, state="active")]
     with pytest.raises(ValueError, match=mentions("a1", "main", "2026-02-01")):
-        _ = simple_steps(accounts=[acct(on=JAN, state="active")], lines=lines)
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_repeated_account_key():
     accounts = [acct(on=JAN, state="trial"), acct(on=FEB, state="active"), acct(on=FEB, state="churned")]
+    lines = [simple_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("a1", "2026-02-01")):
-        _ = simple_steps(accounts=accounts, lines=[simple_line(on=JAN)])
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_line_before_its_account():
+    accounts, lines = [acct(on=FEB, state="active")], [simple_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("main", "2026-01-01", "2026-02-01")):
-        _ = simple_steps(accounts=[acct(on=FEB, state="active")], lines=[simple_line(on=JAN)])
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_line_without_account_changes():
+    accounts = [acct(on=JAN, state="active")]
+    lines = [simple_line(on=JAN), simple_line(account="a2", on=JAN)]
     with pytest.raises(ValueError, match=mentions("a2", "main")):
-        _ = simple_steps(
-            accounts=[acct(on=JAN, state="active")], lines=[simple_line(on=JAN), simple_line(account="a2", on=JAN)]
-        )
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_null_term_outside_coalesce():
+    accounts, lines = [saas_account(on=JAN, state="active")], [saas_line(on=JAN, seats=None)]
     with pytest.raises(ValueError, match=mentions("l1", "seats")):
-        _ = small_saas_steps(accounts=[saas_account(on=JAN, state="active")], lines=[saas_line(on=JAN, seats=None)])
+        _ = small_saas_steps(accounts=accounts, lines=lines)
 
 
 def test_null_term_inside_coalesce_accepted():
@@ -171,36 +176,41 @@ def test_stop_row_levels_ignored():
     ids=["first-row", "after-stop"],
 )
 def test_stop_of_an_absent_line(lines: list[dict[str, object]]):
+    accounts = [saas_account(on=JAN, state="active")]
     with pytest.raises(ValueError, match=mentions("l1", "stop")):
-        _ = small_saas_steps(accounts=[saas_account(on=JAN, state="active")], lines=lines)
+        _ = small_saas_steps(accounts=accounts, lines=lines)
 
 
 def test_stop_without_declared_lines():
+    accounts, lines = [acct(on=JAN, state="active")], [simple_line(on=JAN), stop(on=MAR)]
     with pytest.raises(ValueError, match="line changes cannot occur"):
-        _ = simple_steps(accounts=[acct(on=JAN, state="active")], lines=[simple_line(on=JAN), stop(on=MAR)])
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_no_lines_block_allows_one_line_per_account():
     lines = [simple_line(on=JAN), simple_line(on=JAN, line="second")]
+    accounts = [acct(on=JAN, state="active")]
     with pytest.raises(ValueError, match="a1"):
-        _ = simple_steps(accounts=[acct(on=JAN, state="active")], lines=lines)
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_no_lines_block_refuses_a_late_line():
+    accounts, lines = [acct(on=JAN, state="active")], [simple_line(on=FEB)]
     with pytest.raises(ValueError, match="line changes cannot occur"):
-        _ = simple_steps(accounts=[acct(on=JAN, state="active")], lines=[simple_line(on=FEB)])
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_no_lines_block_requires_a_line_per_account():
     accounts = [acct(on=JAN, state="active"), acct(account="a2", on=JAN, state="active")]
+    lines = [simple_line(on=JAN)]
     with pytest.raises(ValueError, match=r"\['a2'\] have no line"):
-        _ = simple_steps(accounts=accounts, lines=[simple_line(on=JAN)])
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 # Rows input
 
 
-def test_csv_rows_equal_the_fixture_store(fixture_store_env: Path):
+def test_csv_rows_equal_the_fixture_store():
     assert read_steps(storage=SAAS_STORE, machine=saas_machine()) == saas_steps()
 
 
@@ -251,48 +261,43 @@ def test_csv_rows_equal_typed_rows(tmp_path: Path):
 def test_unknown_column():
     rows = read_csv("lines.csv")
     rows[3]["colour"] = "red"
+    machine, accounts, tables = saas_machine(), read_csv("accounts.csv"), saas_tables()
     with pytest.raises(ValueError, match=mentions("colour", "3")):
-        _ = read_rows(machine=saas_machine(), accounts=read_csv("accounts.csv"), lines=rows, tables=saas_tables())
+        _ = read_rows(machine=machine, accounts=accounts, lines=rows, tables=tables)
 
 
 def test_unknown_term_column():
     line = simple_line(on=JAN) | {"sets": 3}
+    accounts = [acct(on=JAN, state="active")]
     with pytest.raises(ValueError, match="sets"):
-        _ = simple_steps(accounts=[acct(on=JAN, state="active")], lines=[line])
+        _ = simple_steps(accounts=accounts, lines=[line])
 
 
 def test_unknown_attribute_column():
+    accounts, lines = [acct(on=JAN, state="active", attributes={"colour": "red"})], [simple_line(on=JAN)]
     with pytest.raises(ValueError, match="colour"):
-        _ = simple_steps(
-            accounts=[acct(on=JAN, state="active", attributes={"colour": "red"})], lines=[simple_line(on=JAN)]
-        )
+        _ = simple_steps(accounts=accounts, lines=lines)
 
 
 def test_stored_valid_to_is_an_unknown_column():
     fx = [r | {"valid_to": ""} for r in read_csv("fx.csv")]
+    accounts, lines = [saas_account(on=JAN, state="active")], [saas_line(on=JAN)]
+    tables = {"price": read_csv("price.csv"), "fx": fx}
     with pytest.raises(ValueError, match="valid_to"):
-        _ = small_saas_steps(
-            accounts=[saas_account(on=JAN, state="active")],
-            lines=[saas_line(on=JAN)],
-            tables={"price": read_csv("price.csv"), "fx": fx},
-        )
+        _ = small_saas_steps(accounts=accounts, lines=lines, tables=tables)
 
 
 def test_rows_for_an_undeclared_table():
+    machine, accounts, lines = saas_machine(), [saas_account(on=JAN, state="active")], [saas_line(on=JAN)]
+    tables = saas_tables() | {"tax": []}
     with pytest.raises(ValueError, match="tax"):
-        _ = read_rows(
-            machine=saas_machine(),
-            accounts=[saas_account(on=JAN, state="active")],
-            lines=[saas_line(on=JAN)],
-            tables=saas_tables() | {"tax": []},
-        )
+        _ = read_rows(machine=machine, accounts=accounts, lines=lines, tables=tables)
 
 
 def test_unresolved_lookup():
+    accounts, lines = [saas_account(on=JAN, state="active")], [saas_line(on=JAN, product="enterprise")]
     with pytest.raises(ValueError, match=mentions("a1", "l1", "price", "enterprise")):
-        _ = small_saas_steps(
-            accounts=[saas_account(on=JAN, state="active")], lines=[saas_line(on=JAN, product="enterprise")]
-        )
+        _ = small_saas_steps(accounts=accounts, lines=lines)
 
 
 # As-of visibility
@@ -356,8 +361,9 @@ def test_ambiguous_duplicate():
         fx_row(valid_from=MAR, rate=1.1, recorded_at=APR),
         fx_row(valid_from=MAR, rate=1.2, recorded_at=APR),
     )
+    accounts, lines = [usd_account()], [saas_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("fx", "2026-03-01")):
-        _ = small_saas_steps(accounts=[usd_account()], lines=[saas_line(on=JAN)], tables=rates)
+        _ = small_saas_steps(accounts=accounts, lines=lines, tables=rates)
 
 
 def test_hidden_later_change():
@@ -431,8 +437,9 @@ def test_snapshot_last_period():
 
 def test_snapshot_period_not_at_a_period_start():
     accounts = [AccountSnapshot(account="a1", period=date(2026, 1, 15), state="active")]
+    machine = simple_machine()
     with pytest.raises(ValueError, match=mentions("a1", "2026-01-15")):
-        _ = read_snapshot(machine=simple_machine(), accounts=accounts)
+        _ = read_snapshot(machine=machine, accounts=accounts)
 
 
 def test_simple_ledger_runs():

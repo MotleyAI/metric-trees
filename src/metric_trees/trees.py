@@ -6,9 +6,8 @@ from collections.abc import Callable, Iterable
 
 from pydantic import BaseModel, PrivateAttr, model_validator
 
-from metric_trees.events import AccountInterval, LineInterval
 from metric_trees.ledger import Ledger
-from metric_trees.models import NET_CHANGE, NONE_SEGMENT, Grain, Level, Movement, PeriodEntry, Role
+from metric_trees.models import NET_CHANGE, NONE_SEGMENT, Grain, Movement, PeriodEntry, Role
 from metric_trees.movements import MovementRule, movement_entries
 from metric_trees.tree import Decomposition, Metric, MetricTree, Operator, Partition
 
@@ -138,32 +137,13 @@ def _actuals(
 
 def _segmenter(*, ledger: Ledger, cut: str) -> Callable[[PeriodEntry], str]:
     """An entry's segment: its account's or line's attribute value at period start, or first value in the period."""
-    level = next(a.level for a in ledger.machine.attributes if a.name == cut)
-    accounts: dict[str, list[AccountInterval]] = defaultdict(list)
-    for r in ledger.log.accounts:
-        accounts[r.account].append(r)
-    lines: dict[tuple[str, str], list[LineInterval]] = defaultdict(list)
-    for r in ledger.log.lines:
-        lines[(r.account, r.line)].append(r)
     cache: dict[tuple[str, str, dt.date], str] = {}
 
     def segment(e: PeriodEntry) -> str:
         key = (e.entity_id, e.line_id, e.period)
         if key not in cache:
-            if level is Level.ACCOUNT:
-                row: AccountInterval | LineInterval = _at_start(rows=accounts[e.entity_id], period=e.period)
-            else:
-                row = _at_start(rows=lines[(e.entity_id, e.line_id)], period=e.period)
-            value = row.attributes.get(cut)
+            value = ledger.steps.attribute_at(account=e.entity_id, line=e.line_id, attribute=cut, period=e.period)
             cache[key] = NONE_SEGMENT if value is None else value
         return cache[key]
 
     return segment
-
-
-def _at_start[R: (AccountInterval, LineInterval)](*, rows: list[R], period: dt.date) -> R:
-    """The row in effect at period start, else the first row starting in the period."""
-    before = [r for r in rows if r.valid_from < period]
-    if before and (before[-1].valid_to is None or before[-1].valid_to >= period):
-        return before[-1]
-    return next((r for r in rows if r.valid_from >= period), before[-1] if before else rows[0])

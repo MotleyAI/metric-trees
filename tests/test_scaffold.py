@@ -4,10 +4,12 @@ from pathlib import Path
 import duckdb
 import pytest
 from builders import mentions, saas_ledger, saas_machine, saas_mapping, saas_steps, scaffolded_store
-from metric_trees.source import DatasetMapping, SourceMapping, check_store, data_check, read_steps
 from stores import SAAS_STORE, dataset, empty_store, read_csv, saas_database, save_dataset
 
 from metric_trees import compute_ledger
+from metric_trees.source import DatasetMapping, SourceMapping, check_store, data_check, read_steps
+from metric_trees.source.checks import validation_findings
+from metric_trees.source.run import open_store
 
 CONTRACT = ["account_changes", "line_changes", "price", "fx"]
 
@@ -21,7 +23,9 @@ def renamed_mapping() -> SourceMapping:
     return SourceMapping(
         datasource="saas",
         datasets={
-            name: DatasetMapping(relation=renamed(d.relation), columns={f: renamed(c) for f, c in d.columns.items()})
+            name: DatasetMapping(
+                relation=renamed(str(d.relation)), columns={f: renamed(c) for f, c in d.columns.items()}
+            )
             for name, d in fixture.datasets.items()
         },
     )
@@ -56,7 +60,8 @@ def test_fixture_store_is_scaffold_output(tmp_path: Path):
     store = scaffolded_store(tmp_path / "store", database=None)
     for name in CONTRACT:
         written, checked_in = dataset(store, name), dataset(SAAS_STORE, name)
-        assert written is not None and checked_in is not None, name
+        assert written is not None, name
+        assert checked_in is not None, name
         assert written.model_dump() == checked_in.model_dump(), name
 
 
@@ -64,7 +69,8 @@ def test_source_without_recorded_at(tmp_path: Path, saas_db: Path):
     store = scaffolded_store(tmp_path / "store", database=saas_db, mapping=without_recorded_at(saas_mapping()))
     for name in CONTRACT:
         written = dataset(store, name)
-        assert written is not None and "as_of" not in written.model_dump_json(), name
+        assert written is not None, name
+        assert "as_of" not in written.model_dump_json(), name
     assert check_store(storage=store, machine=saas_machine()) == []
     everything = read_steps(storage=store, machine=saas_machine())
     assert read_steps(storage=store, machine=saas_machine(), as_of=date(2026, 4, 1)) == everything.model_copy(
@@ -109,7 +115,7 @@ def test_scaffold_over_a_dataset(tmp_path: Path):
             + "('junk', 'junk-l1', DATE '2025-12-01', 0, false, NULL, NULL, NULL, 0, NULL, 'core', 'basic', 'v1')"
         )
     store = empty_store(tmp_path / "store", database=database)
-    scaffolded_store(store, database=None, mapping=intermediate_datasets(store))
+    _ = scaffolded_store(store, database=None, mapping=intermediate_datasets(store))
     assert check_store(storage=store, machine=saas_machine()) == []
     assert compute_ledger(read_steps(storage=store, machine=saas_machine())).entries == saas_ledger().entries
 
@@ -159,7 +165,7 @@ def test_repeated_start_reported(tmp_path: Path, saas_db: Path):
     assert any(all(part in problem for part in ("fx", "USD", "2026-03-01")) for problem in report), report
 
 
-def test_clean_fixture(fixture_store_env: Path):
+def test_clean_fixture():
     assert data_check(storage=SAAS_STORE, machine=saas_machine()) == []
 
 
@@ -171,3 +177,18 @@ def test_data_check_does_not_raise_on_ties(tmp_path: Path, saas_db: Path):
     store = scaffolded_store(tmp_path / "store", database=database)
     report = data_check(storage=store, machine=saas_machine())
     assert any(all(part in problem for part in ("price", "core", "pro", "v1")) for problem in report), report
+
+
+def test_drift_still_reported(tmp_path: Path, saas_db: Path):
+    database = tmp_path / "saas.duckdb"
+    _ = database.write_bytes(saas_db.read_bytes())
+    with duckdb.connect(str(database)) as con:
+        _ = con.execute("ALTER TABLE price DROP COLUMN seat_price")
+    store = scaffolded_store(tmp_path / "store", database=database)
+    report = data_check(storage=store, machine=saas_machine())
+    assert any("price" in problem and "seat_price" in problem for problem in report), report
+
+
+@pytest.mark.xfail(strict=True, reason="DEV-2944: validate-datasets trial-executes a {? ?} source unbound")
+def test_slayer_validation_of_the_fixture_store():
+    assert validation_findings(store=open_store(SAAS_STORE), names=CONTRACT, raw=True) == []

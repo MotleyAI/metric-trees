@@ -5,9 +5,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import duckdb
-from slayer.async_utils import run_sync
-from slayer.core.models import DatasourceConfig, SlayerDataset
-from slayer.storage.yaml_storage import YAMLStorage
+from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.core.models import DatasourceConfig, SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 
 SAAS = Path(__file__).parent.parent / "examples" / "saas"
 SAAS_STORE = SAAS / "store"

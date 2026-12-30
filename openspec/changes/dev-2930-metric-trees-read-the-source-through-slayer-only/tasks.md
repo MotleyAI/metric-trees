@@ -16,23 +16,23 @@
 
 ## 3. Steps contract and ledger (pr-implement)
 
-- [ ] 3.1 Implement `steps.py`: row models, `StepLog` with the refusals of "Change-log consistency", unresolved lookups, combination completeness, and the attribute value at a period start. Move `AccountSnapshot` and `LineSnapshot` here. Verify: the pure parts of 2.1 pass.
-- [ ] 3.2 Rework `ledger.py` on `StepLog`: steps grouped by (account, date, seq), values and coalitions from step and combination rows, stocks and boundary states from the period-start states; `Ledger.steps`. Rework `trees.py` cuts on `StepLog`. Delete `events.py` and `duckdb_loader.py`; update `__init__.py`. Verify: 2.2 and 2.6 pass once 4.x is in.
+- [x] 3.1 Implement `steps.py`: row models, `StepLog` with the refusals of "Change-log consistency", unresolved lookups, combination completeness, and the attribute value at a period start. Move `AccountSnapshot` and `LineSnapshot` here. Verify: the pure parts of 2.1 pass.
+- [x] 3.2 Rework `ledger.py` on `StepLog`: steps grouped by (account, date, seq), values and coalitions from step and combination rows, stocks and boundary states from the period-start states; `Ledger.steps`. Rework `trees.py` cuts on `StepLog`. Delete `events.py` and `duckdb_loader.py`; update `__init__.py`. Verify: 2.2 and 2.6 pass once 4.x is in.
 
 ## 4. Source package (pr-implement)
 
-- [ ] 4.1 `source/__init__.py` with the guarded `slayer` import; `source/scaffold.py` (`SourceMapping`, `scaffold_datasets`), with dataset sources in the scaffold: `DatasetMapping` gains `dataset: str | None` as the alternative to `relation` (exactly one is set). Follow design.md "Probe results" for the `as_of` block, the dedupe and the storage calls. Verify: scaffold tests of 2.4 pass.
-- [ ] 4.2 `source/checks.py`: the conformance check and the data check. Verify: conformance and data check tests pass.
-- [ ] 4.3 `source/queries.py` and `source/reader.py`: tie checks, spine, combinations, period-start states, prefix stripping, `Decimal` to `float`, a read-only store. Verify: 2.3 passes.
-- [ ] 4.4 `source/rows.py`: `read_rows` and `read_snapshot` over a temporary DuckDB file typed from the machine, closing the writer before the read. Verify: 2.1 passes in full.
-- [ ] 4.5 `source/cli.py`. Verify: 2.4's command-line tests pass.
+- [x] 4.1 `source/__init__.py` with the guarded `slayer` import; `source/scaffold.py` (`SourceMapping`, `scaffold_datasets`), with dataset sources in the scaffold: `DatasetMapping` gains `dataset: str | None` as the alternative to `relation` (exactly one is set). Follow design.md "Probe results" for the `as_of` block, the dedupe and the storage calls. Verify: scaffold tests of 2.4 pass.
+- [x] 4.2 `source/checks.py`: the conformance check and the data check. Verify: conformance and data check tests pass.
+- [x] 4.3 `source/queries.py` and `source/reader.py`: tie checks, spine, combinations, period-start states, prefix stripping, `Decimal` to `float`, a read-only store. Verify: 2.3 passes.
+- [x] 4.4 `source/rows.py`: `read_rows` and `read_snapshot` over a temporary DuckDB file typed from the machine, closing the writer before the read. Verify: 2.1 passes in full.
+- [x] 4.5 `source/cli.py`. Verify: 2.4's command-line tests pass.
 
 ## 5. Example, skill and docs (pr-implement)
 
-- [ ] 5.1 Generate `examples/saas/store/` with the scaffold from `mapping.json`, with the datasource `database: ${METRIC_TREES_SAAS_DB}`; rewrite `examples/saas_tree.py` to load the CSVs into a temporary DuckDB file, set the variable and read through the store. Verify: `tests/test_example.py` and "Fixture store is scaffold output" pass.
+- [x] 5.1 Generate `examples/saas/store/` with the scaffold from `mapping.json`, with the datasource `database: ${METRIC_TREES_SAAS_DB}`; rewrite `examples/saas_tree.py` to load the CSVs into a temporary DuckDB file, set the variable and read through the store. Verify: `tests/test_example.py` and "Fixture store is scaffold output" pass.
 - [ ] 5.2 Write `skills/map-source/SKILL.md` as specs `slayer-source` "Mapping skill" describes. Verify: the skill-commands test passes, and one run of the skill against the fixture's DuckDB tables reproduces the checked-in store.
-- [ ] 5.3 Update `README.md` (modules table, the extra, the example) and `docs/design.md` section 4 (input is a change log read through SLayer; backdated rows; the open design question on how the ledger is computed). Verify: no mention of intervals, `EventLog` or the `duckdb` extra remains in either.
+- [x] 5.3 Update `README.md` (modules table, the extra, the example) and `docs/design.md` section 4 (input is a change log read through SLayer; backdated rows; the open design question on how the ledger is computed). Verify: no mention of intervals, `EventLog` or the `duckdb` extra remains in either.
 
 ## 6. Verification (pr-implement)
 
-- [ ] 6.1 Run the tests in the flow's local scope, `uv run ruff check src tests examples` and the type check. Verify: all pass with no new warnings.
+- [x] 6.1 Run the tests in the flow's local scope, `uv run ruff check src tests examples` and the type check. Verify: all pass with no new warnings.

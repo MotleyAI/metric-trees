@@ -2,8 +2,8 @@
 
 Generate metric trees from a per-entity state machine.
 
-Declare the entity, its states and transitions, a value formula and who controls each term. From a dated event log
-(or an entity × period snapshot) this produces a ledger of signed changes per entity, line, period and cause. Metric
+Declare the entity, its states and transitions, a value formula and who controls each term. From a change log read
+through SLayer (or an entity × period snapshot) this produces a ledger of signed changes per entity, line, period and cause. Metric
 trees are pivots of that ledger, and baselines attach to their leaves by role.
 
 Status: early. The design is in [docs/design.md](docs/design.md), and [docs/conventions.md](docs/conventions.md)
@@ -12,7 +12,8 @@ records which existing formats the vocabulary is taken from. The path from input
 | Step | Module |
 |---|---|
 | Machine schema, ledger rows | `metric_trees.models`, `metric_trees.expression` |
-| Event log: intervals, lookup tables, snapshots, CSV-style rows | `metric_trees.events`; DuckDB with the `duckdb` extra |
+| Steps read from a change log, the ledger's input | `metric_trees.steps` |
+| Reading a source through SLayer: contract datasets, scaffold, checks, CSV-style rows and snapshots | `metric_trees.source`, with the `slayer` extra |
 | Ledger, roll-forwards, counts | `metric_trees.ledger` |
 | Movements and drivers trees, per-attribute cuts | `metric_trees.movements`, `metric_trees.trees` |
 | Baselines (previous period, previous year) and evaluation | `metric_trees.baselines`, `metric_trees.evaluate` |
@@ -21,8 +22,9 @@ records which existing formats the vocabulary is taken from. The path from input
 
 ## Example
 
-`examples/saas/` holds a small generic SaaS fixture: six accounts, a price list, FX rates and a hand-computed ground
-truth. Run it end to end:
+`examples/saas/` holds a small generic SaaS fixture as a change log: six accounts, a price list, FX rates and a
+hand-computed ground truth, with a mapping file and the SLayer store scaffolded from it. The example loads the CSV
+files into a temporary DuckDB file and reads them through that store:
 
 ```bash
 uv run python examples/saas_tree.py
@@ -41,6 +43,21 @@ net_change       137.00    -54.00       +191.00  PP
 
 The drivers tree that follows splits the same change by role and cause; leaves whose role defaults to a plan or a
 model baseline are flagged until such a provider is registered.
+
+## Reading a source
+
+Install the extra (`pip install 'metric-trees[slayer]'`), then map the source's tables to the contract datasets with
+the `skills/map-source` skill, or by hand:
+
+```bash
+metric-trees scaffold --machine machine.json --mapping mapping.json --store store
+metric-trees check --machine machine.json --store store --data
+metric-trees read --machine machine.json --store store
+```
+
+`read_steps(storage=..., machine=...)` returns the `StepLog` that `compute_ledger` takes; `read_rows` and
+`read_snapshot` read rows that are in no database. The fixture's store reads its DuckDB file from
+`${METRIC_TREES_SAAS_DB}`, which SLayer 2.7 resolves on every read of the store, `check` included.
 
 ## Development
 

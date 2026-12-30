@@ -6,7 +6,6 @@ from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
 
-from metric_trees.source import SourceMapping, read_rows, scaffold_datasets
 from stores import SAAS, empty_store, read_csv
 
 from metric_trees import (
@@ -23,6 +22,7 @@ from metric_trees import (
     TruthRow,
     compute_ledger,
 )
+from metric_trees.source import SourceMapping, read_rows, scaffold_datasets
 
 JAN, FEB, MAR, APR, MAY, JUN = (date(2026, m, 1) for m in range(1, 7))
 
@@ -244,7 +244,7 @@ def scaffolded_store(
     path: Path, *, database: Path | None, mapping: SourceMapping | None = None, machine: StateMachine | None = None
 ) -> Path:
     _ = empty_store(path, database=database)
-    scaffold_datasets(machine=machine or saas_machine(), mapping=mapping or saas_mapping(), storage=path)
+    _ = scaffold_datasets(machine=machine or saas_machine(), mapping=mapping or saas_mapping(), storage=path)
     return path
 
 
