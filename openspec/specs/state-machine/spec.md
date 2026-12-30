@@ -6,7 +6,7 @@ Declares the per-account lifecycle, its lines and the per-line value formula fro
 ## Requirements
 
 ### Requirement: Initial state
-A machine MUST declare an `initial` state that exists and is not valued. Before its first interval, every account SHALL be in the initial state.
+A machine MUST declare an `initial` state that exists and is not valued. Before its first change, every account SHALL be in the initial state.
 
 #### Scenario: Valid initial state
 - **WHEN** a machine declares `initial: lead` and `lead` is an unvalued state

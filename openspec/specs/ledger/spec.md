@@ -1,7 +1,7 @@
 # ledger Specification
 
 ## Purpose
-Turns an event log into a ledger of signed changes per account, line, step and cause that closes against opening and closing values for every account and period, plus the counts later rate splits need.
+Turns the steps read from a source into a ledger of signed changes per account, line, step and cause that closes against opening and closing values for every account and period, plus the counts later rate splits need.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ When a step changes an account's state, the state pair MUST be a declared transi
 - **THEN** the ledger has two `conversion` entries, +30 and +70, with movement new
 
 #### Scenario: Undeclared pair
-- **WHEN** consecutive account intervals go from trial to churned and no such transition is declared
+- **WHEN** consecutive account changes go from trial to churned and no such transition is declared
 - **THEN** the ledger is refused, naming the account, date and states
 
 #### Scenario: Value-less transition
