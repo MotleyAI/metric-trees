@@ -1,12 +1,12 @@
 ## 1. Fixture and failing tests (pr-tests)
 
-- [ ] 1.1 Add `examples/saas/grouping.json` with `pricing` = `discount`, `custom_seat_price`, `price_version`; `lost` = `cancel`, `suspend`; `regained` = `win_back`, `unsuspend`; no declared roles. Add `saas_grouping()` and a grouped-ledger helper to `tests/builders.py`. Verify: the file parses as JSON.
-- [ ] 1.2 `tests/test_grouping.py`: every scenario of `specs/cause-grouping` up to "Totals are preserved": declaration refusals, application refusals, ungrouped causes untouched, cause order, empty grouping, residual in a group, summed entries (the a3 step of 2026-04-10, the a2 key of 2026-03-01, different seq, cancelling parts, several lines), entry movement, group role, group movement, roll-forwards, counts, totals and role sums. Include the hand-built aggregation case of design decision 19. Verify: the tests collect and fail for the missing `group_causes` only.
-- [ ] 1.3 `tests/test_ledger.py`: the `Cause list` scenario of `specs/ledger`.
-- [ ] 1.4 `tests/test_compare.py`: the three scenarios of `specs/ledger-comparison`, building the grouped truth from `truth_rows()`.
-- [ ] 1.5 `tests/test_movements.py`: the four new `Movement rules` scenarios (group of churn transitions under `term`, mixed group under `term` and under `event`, rules sum to the change when grouped).
-- [ ] 1.6 `tests/test_trees.py`: grouped drivers tree shape and role placement, a group with a declared role, the cut on a grouped ledger, and the baseline on a group leaf (in `tests/test_baselines.py` if that is where evaluation is tested).
-- [ ] 1.7 `tests/test_display.py`: render the grouped drivers tree for June 2026 against a new golden `tests/golden/grouped.txt`. `tests/golden/saas_tree.txt` gains the example's third block; its first two blocks stay byte-identical (design decision 14, already approved). Both goldens are written by hand from the expected numbers at this stage and confirmed against the output in 2.6.
+- [x] 1.1 Add `examples/saas/grouping.json` with `pricing` = `discount`, `custom_seat_price`, `price_version`; `lost` = `cancel`, `suspend`; `regained` = `win_back`, `unsuspend`; no declared roles. Add `saas_grouping()` and a grouped-ledger helper to `tests/builders.py`. Verify: the file parses as JSON.
+- [x] 1.2 `tests/test_grouping.py`: every scenario of `specs/cause-grouping` up to "Totals are preserved": declaration refusals, application refusals, ungrouped causes untouched, cause order, empty grouping, residual in a group, summed entries (the a3 step of 2026-04-10, the a2 key of 2026-03-01, different seq, cancelling parts, several lines), entry movement, group role, group movement, roll-forwards, counts, totals and role sums. Include the hand-built aggregation case of design decision 19. Verify: the tests collect and fail for the missing `group_causes` only.
+- [x] 1.3 `tests/test_ledger.py`: the `Cause list` scenario of `specs/ledger`.
+- [x] 1.4 `tests/test_compare.py`: the three scenarios of `specs/ledger-comparison`, building the grouped truth from `truth_rows()`.
+- [x] 1.5 `tests/test_movements.py`: the four new `Movement rules` scenarios (group of churn transitions under `term`, mixed group under `term` and under `event`, rules sum to the change when grouped).
+- [x] 1.6 `tests/test_trees.py`: grouped drivers tree shape and role placement, a group with a declared role, the cut on a grouped ledger, and the baseline on a group leaf (in `tests/test_baselines.py` if that is where evaluation is tested).
+- [x] 1.7 `tests/test_display.py`: render the grouped drivers tree for June 2026 against a new golden `tests/golden/grouped.txt`. `tests/golden/saas_tree.txt` gains the example's third block; its first two blocks stay byte-identical (design decision 14, already approved). Both goldens are written by hand from the expected numbers at this stage and confirmed against the output in 2.6.
 
 ## 2. Implementation (pr-implement)
 

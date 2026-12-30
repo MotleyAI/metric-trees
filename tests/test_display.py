@@ -2,10 +2,22 @@ import ast
 import sys
 from pathlib import Path
 
-from builders import JUN
+from builders import JUN, grouped_saas_ledger
 
 import metric_trees.display
-from metric_trees import EvaluatedTree, Metric, MetricTree, NodeValue, Partition, Scenario, render
+from metric_trees import (
+    EvaluatedTree,
+    Metric,
+    MetricTree,
+    NodeValue,
+    Partition,
+    PreviousPeriod,
+    PreviousYear,
+    Scenario,
+    drivers_tree,
+    evaluate,
+    render,
+)
 
 GOLDEN = Path(__file__).parent / "golden"
 PP, MD = Scenario.PREVIOUS_PERIOD, Scenario.MODELLED
@@ -109,3 +121,17 @@ def test_uses_only_the_standard_library():
         elif isinstance(statement, ast.ImportFrom) and statement.level == 0 and statement.module:
             imported.add(statement.module.split(".")[0])
     assert imported - {"metric_trees", "__future__"} <= set(sys.stdlib_module_names)
+
+
+def test_grouped_drivers_tree():
+    drivers = drivers_tree(ledger=grouped_saas_ledger())
+    evaluated = evaluate(
+        tree=drivers.tree, actuals=drivers.actuals, period=JUN, providers=[PreviousPeriod(), PreviousYear()]
+    )
+    text = render(evaluated)
+    assert text == golden("grouped")
+    labels = [line.split("─ ")[-1].split()[0] for line in text.splitlines()[1:]]
+    assert [labels.count(name) for name in ("pricing", "lost", "regained")] == [1, 1, 1]
+    assert not {"discount", "custom_seat_price", "price_version", "cancel", "suspend", "win_back", "unsuspend"} & set(
+        labels
+    )

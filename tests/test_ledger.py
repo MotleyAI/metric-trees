@@ -24,6 +24,7 @@ from builders import (
 
 from metric_trees import (
     AccountInterval,
+    CauseKind,
     CohortSize,
     EventLog,
     Grain,
@@ -395,3 +396,14 @@ def test_no_lines_machine_refuses_line_change():
     accounts, lines = [acct(start=JAN, state="active")], [simple_line(start=JAN, end=MAR)]
     with pytest.raises(ValueError, match="main"):
         _ = simple_ledger(accounts=accounts, lines=lines)
+
+
+def test_cause_list():
+    ledger = saas_ledger()
+    assert ledger.causes == ledger.machine.causes
+    causes = {c.name: c for c in ledger.causes}
+    assert (causes["cancel"].kind, causes["cancel"].movement) == (CauseKind.TRANSITION, Movement.CHURN)
+    assert (causes["conversion"].movement, causes["trial_start"].movement) == (Movement.NEW, None)
+    assert (causes["seats"].kind, causes["seats"].movement) == (CauseKind.TERM, None)
+    assert all(c.movement is None for c in ledger.causes if c.kind is not CauseKind.TRANSITION)
+    assert ledger.grouping is None

@@ -1,0 +1,8 @@
+{
+  "name": "business_actions",
+  "groups": [
+    {"name": "pricing", "members": ["discount", "custom_seat_price", "price_version"]},
+    {"name": "lost", "members": ["cancel", "suspend"]},
+    {"name": "regained", "members": ["win_back", "unsuspend"]}
+  ]
+}
