@@ -14,8 +14,8 @@ visible row with the latest `recorded_at` SHALL win. Two visible lookup rows wit
 `recorded_at` MUST be refused.
 
 #### Scenario: Backdated rate
-- **WHEN** an FX row with valid_from Mar 1 is recorded on Dec 15, and the source is read with `as_of` Jun 30 and then without `as_of`
-- **THEN** with `as_of` Jun 30 the previous rate stays in effect after Mar 1; without `as_of` the new rate applies from Mar 1
+- **WHEN** a row of a dated rate table with valid_from Mar 1 is recorded on Dec 15, and the source is read with `as_of` Jun 30 and then without `as_of`
+- **THEN** with `as_of` Jun 30 the previous row stays in effect after Mar 1; without `as_of` the new row applies from Mar 1
 
 #### Scenario: Correction recorded after the cutoff
 - **WHEN** a correction recorded after `as_of` would make the full row set inconsistent, but the visible rows are consistent
@@ -32,30 +32,6 @@ visible row with the latest `recorded_at` SHALL win. Two visible lookup rows wit
 #### Scenario: Hidden later change
 - **WHEN** a line's change row dated Jun 1 is recorded on Apr 20 and the source is read with `as_of` Apr 1
 - **THEN** the line's previous levels stay in effect past Jun 1 and the line does not stop
-
-### Requirement: Period snapshots
-A period snapshot, with one row per account (and line) × period giving the state at that period's end, SHALL be
-readable as a change log. Each row becomes a change row on the period's first day with seq 0, so all changes between
-consecutive period ends form one unordered step in the later period. A line present in one period and absent from
-the next, while its account still has a row in the next, SHALL get a stop row on the next period's first day; it MAY
-reappear later. Nothing SHALL stop after the account's last period. Lookup tables SHALL be given as rows, as for the
-rows input. A snapshot period that is not the first day of a period of the machine's grain MUST be refused.
-
-#### Scenario: Snapshot to log
-- **WHEN** a snapshot has an account active with 10 seats in January and 12 seats with a new rate in February
-- **THEN** there is one step on February 1 changing both seats and rate
-
-#### Scenario: Line leaves and returns
-- **WHEN** a line has snapshot rows for January and March and its account has rows for January to March
-- **THEN** the line stops on February 1 and is present again from March 1
-
-#### Scenario: Last period
-- **WHEN** an account's last snapshot row is for March
-- **THEN** its lines present in March are not stopped
-
-#### Scenario: Period not at a period start
-- **WHEN** a snapshot row's period is Jan 15 with monthly grain
-- **THEN** the read fails naming the account and period
 
 ### Requirement: Change log
 The input SHALL be a change log:
@@ -119,21 +95,3 @@ Reading a change log MUST fail, naming the account, the line where there is one,
 #### Scenario: Stop without declared lines
 - **WHEN** the machine declares no lines and a line has a stop row
 - **THEN** the read fails saying line changes cannot occur
-
-### Requirement: Rows input
-Change-log rows that are not in a database SHALL be readable from iterables of mappings with flat columns: the fixed
-field names plus one column per term or attribute, and one iterable per lookup table. An empty string SHALL be read
-as null. A column that is not a known field, term or attribute MUST be refused, identifying the row. The result
-SHALL equal what the same rows give when held in a database and read through a conforming store.
-
-#### Scenario: CSV rows
-- **WHEN** the fixture's CSV files are read with `csv.DictReader` and passed to the rows input
-- **THEN** the steps equal those read from the fixture's checked-in store over the same rows in DuckDB
-
-#### Scenario: Unknown column
-- **WHEN** a row carries a column that is not a known field, term or attribute
-- **THEN** the read fails with an error identifying the row and column
-
-#### Scenario: Rows for an undeclared table
-- **WHEN** rows are given for a table the machine does not declare
-- **THEN** the read fails naming the table
