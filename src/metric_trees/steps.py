@@ -70,6 +70,7 @@ class StepLog(BaseModel):
     machine: StateMachine
     as_of: dt.date | None = None
     through: dt.date | None = None  # None: the periods end with the last step's
+    transition_paths: bool = False  # an undeclared state pair is booked along its path of transitions
     accounts: list[AccountChange] = []
     steps: list[LineStep] = []
     combinations: list[Combination] = []

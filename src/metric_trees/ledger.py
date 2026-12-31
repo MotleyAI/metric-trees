@@ -21,6 +21,7 @@ from metric_trees.models import (
     RateBasis,
     RollForward,
     StateMachine,
+    Transition,
 )
 from metric_trees.steps import AccountChange, Key, LineStep, StepLog
 
@@ -212,14 +213,21 @@ def compute_ledger(steps: StepLog) -> Ledger:
     causes = {c.name: i for i, c in enumerate(machine.causes)}
     tallies = _Tallies()
     entries: list[LedgerEntry] = []
+    valued_from: dict[str, dt.date | None] = {}
     for account, history in histories.items():
         account_steps = _AccountSteps(account=account, history=history, valuer=valuer, causes=causes, tallies=tallies)
         entries += account_steps.run(sorted(history.keys()))
+        valued_from[account] = account_steps.valued_from
     last_date = steps.last_date if steps.through is None else steps.through
     periods = _periods(machine=machine, histories=histories, last_date=last_date)
     period_entries = aggregate_entries(entries=entries, causes=machine.causes)
     roll_forwards, account_periods, stocks = _close(
-        machine=machine, valuer=valuer, histories=histories, periods=periods, period_entries=period_entries
+        machine=machine,
+        valuer=valuer,
+        histories=histories,
+        valued_from=valued_from,
+        periods=periods,
+        period_entries=period_entries,
     )
     return Ledger(
         machine=machine,
@@ -262,6 +270,7 @@ class _AccountSteps:
         self.entries: list[LedgerEntry] = []
         self.legs: dict[dt.date, list[tuple[int, str]]] = defaultdict(list)  # date → (entry index or -1, change)
         self.entered: dict[str, dt.date] = {}  # state → period the account last entered it
+        self.valued_from: dt.date | None = None  # first date in a valued state, passed through or recorded
 
     def run(self, keys: list[Key]) -> list[LedgerEntry]:
         before: _Snapshot = (self.machine.initial, {})
@@ -272,30 +281,59 @@ class _AccountSteps:
                 self._transition(key=key, before=before, after=after, states=(state_b, state_a))
             elif state_a in self.valuer.valued:
                 self._in_state(key=key, before=before, after=after)
+            if state_a in self.valuer.valued:
+                self.valued_from = self.valued_from or key[0]
             before = after
         self._line_changes()
         return self.entries
 
     def _transition(self, *, key: Key, before: _Snapshot, after: _Snapshot, states: tuple[str, str]) -> None:
-        """The whole change of every line goes to the declared transition."""
+        """Book along the pair's path, cut at its unvalued states; a stretch's change goes to its last transition."""
         day = key[0]
         source, target = states
-        transition = self.machine.transition(source=source, target=target)
-        if transition is None:
-            raise ValueError(f"Account {self.account!r} on {day}: no declared transition from {source!r} to {target!r}")
+        path = self._path(day=day, source=source, target=target)
         period = self.machine.grain.start(day)
+        for transition in path:
+            self._count(transition=transition, period=period)
+        if any(t.target in self.valuer.valued for t in path[:-1]):
+            self.valued_from = self.valued_from or day
+        lines = sorted(before[1].keys() | after[1].keys())
+        start = {line: self._value(state=source, snapshot=before, line=line, day=day) for line in lines}
+        end = {line: self._value(state=target, snapshot=after, line=line, day=day) for line in lines}
+        stretches = _stretches(path=path, valued=self.valuer.valued)
+        for i, stretch in enumerate(stretches):
+            last = stretch[-1]
+            for line in lines:
+                amount = (end[line] if i == len(stretches) - 1 else 0.0) - (start[line] if i == 0 else 0.0)
+                _ = self._book(key=key, line=line, cause=last.name, amount=amount, movement=last.movement)
+
+    def _path(self, *, day: dt.date, source: str, target: str) -> list[Transition]:
+        """The declared transition of the pair, or its path when the read accepts transition paths."""
+        where = f"Account {self.account!r} on {day}"
+        if not self.valuer.steps.transition_paths:
+            transition = self.machine.transition(source=source, target=target)
+            if transition is None:
+                raise ValueError(f"{where}: no declared transition from {source!r} to {target!r}")
+            return [transition]
+        try:
+            return self.machine.path(source=source, target=target)
+        except ValueError as e:
+            raise ValueError(f"{where}: {e}") from e
+
+    def _count(self, *, transition: Transition, period: dt.date) -> None:
+        """The transition and its entry-cohort tallies, as if it were its own step."""
         self.tallies.transitions[(period, transition.name)] += 1
         if transition.rate_basis is RateBasis.ENTRY_COHORT:
-            entry = self.entered.get(source, self.machine.grain.start(self.history.start))
+            entry = self.entered.get(transition.source, self.machine.grain.start(self.history.start))
             self.tallies.cohort_transitions[(transition.name, entry, period)] += 1
+        target = transition.target
         if any(t.source == target and t.rate_basis is RateBasis.ENTRY_COHORT for t in self.machine.transitions):
             self.entered[target] = period
             self.tallies.cohorts[(target, period)] += 1
-        for line in sorted(before[1].keys() | after[1].keys()):
-            where = f"Account {self.account!r} line {line!r} on {day}"
-            amount = self.valuer.value(state=target, line=after[1].get(line), where=where)
-            amount -= self.valuer.value(state=source, line=before[1].get(line), where=where)
-            _ = self._book(key=key, line=line, cause=transition.name, amount=amount, movement=transition.movement)
+
+    def _value(self, *, state: str, snapshot: _Snapshot, line: str, day: dt.date) -> float:
+        where = f"Account {self.account!r} line {line!r} on {day}"
+        return self.valuer.value(state=state, line=snapshot[1].get(line), where=where)
 
     def _in_state(self, *, key: Key, before: _Snapshot, after: _Snapshot) -> None:
         """Lines added or stopped go to the line changes; other lines' changes are split over their inputs."""
@@ -357,6 +395,16 @@ class _AccountSteps:
                     update={"cause": lines.migration.name, "movement": movement}
                 )
             self.tallies.transitions[(period, lines.migration.name)] += len(group)
+
+
+def _stretches(*, path: list[Transition], valued: set[str]) -> list[list[Transition]]:
+    """The path cut at its intermediate unvalued states."""
+    stretches: list[list[Transition]] = [[]]
+    for transition in path:
+        if stretches[-1] and stretches[-1][-1].target not in valued:
+            stretches.append([])
+        stretches[-1].append(transition)
+    return stretches
 
 
 def _shapley(*, players: list[str], value: Callable[[frozenset[str]], float]) -> list[tuple[str, float]]:
@@ -424,6 +472,7 @@ def _close(
     machine: StateMachine,
     valuer: _Valuer,
     histories: Mapping[str, _History],
+    valued_from: Mapping[str, dt.date | None],
     periods: list[dt.date],
     period_entries: list[PeriodEntry],
 ) -> tuple[list[RollForward], list[AccountPeriod], Counter[tuple[dt.date, str]]]:
@@ -445,6 +494,7 @@ def _close(
         return sum(valuer.value(state=state, line=line, where=where) for line in lines), state
 
     for account, history in histories.items():
+        first_valued = valued_from[account]
         for period in periods:
             end = grain.shift(period, 1)
             opening, opening_state = at(history, account=account, day=period)
@@ -464,7 +514,7 @@ def _close(
                     period=period,
                     opening_state=opening_state,
                     closing_state=closing_state,
-                    valued_before=any(r.date < period and r.state in valuer.valued for r in history.accounts),
+                    valued_before=first_valued is not None and first_valued < period,
                 )
             )
             if history.start < period:

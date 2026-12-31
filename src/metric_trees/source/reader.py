@@ -26,10 +26,16 @@ from metric_trees.steps import AccountChange, Combination, LineStep, StepLog, ex
 
 
 def read_steps(
-    *, storage: str | Path, machine: StateMachine, as_of: dt.date | None = None, through: dt.date | None = None
+    *,
+    storage: str | Path,
+    machine: StateMachine,
+    as_of: dt.date | None = None,
+    through: dt.date | None = None,
+    transition_paths: bool = False,
 ) -> StepLog:
     """The steps of the store's change log as of `as_of` (everything when None), with periods running to the one
-    holding `through` (the last step's when None); refuses a non-conforming store."""
+    holding `through` (the last step's when None), and undeclared state pairs booked along their path of transitions
+    when `transition_paths`; refuses a non-conforming store."""
     problems = check_store(storage=storage, machine=machine)
     if problems:
         raise ValueError("The store does not conform: " + "; ".join(problems))
@@ -37,7 +43,7 @@ def read_steps(
     problems = nulls(runner=source.runner, queries=source.queries) + ties(runner=source.runner, queries=source.queries)
     if problems:
         raise ValueError("; ".join(problems))
-    return source.read(through=through)
+    return source.read(through=through, transition_paths=transition_paths)
 
 
 @final
@@ -54,7 +60,7 @@ class Source:
     def run(self, query: Query | list[Query]) -> list[Row]:
         return self.runner.run(query)
 
-    def read(self, *, through: dt.date | None) -> StepLog:
+    def read(self, *, through: dt.date | None, transition_paths: bool = False) -> StepLog:
         accounts = [self._account(row) for row in self.run(self.queries.account_changes())]
         steps = [self._step(row) for row in self.run(self.queries.spine())]
         combinations = [
@@ -67,6 +73,7 @@ class Source:
             machine=self.machine,
             as_of=self.as_of,
             through=through,
+            transition_paths=transition_paths,
             accounts=accounts,
             steps=steps,
             combinations=combinations,

@@ -1,8 +1,25 @@
 from collections import defaultdict
 from datetime import date
+from functools import cache
 
 import pytest
-from builders import APR, JUN, MAR, MAY, group, grouped, grouped_saas_ledger, saas_ledger
+from builders import (
+    APR,
+    FEB,
+    JAN,
+    JUN,
+    MAR,
+    MAY,
+    acct,
+    group,
+    grouped,
+    grouped_saas_ledger,
+    path_ledger,
+    priced_line,
+    saas_ledger,
+    simple_ledger,
+    two_valued_machine,
+)
 
 from metric_trees import Ledger, Movement, MovementRule, movement_entries
 
@@ -146,3 +163,29 @@ def test_rules_sum_to_the_change_when_grouped(rule: MovementRule):
         rolls = [r for r in ledger.roll_forwards if r.period == period]
         change = sum(r.closing for r in rolls) - sum(r.opening for r in rolls)
         assert sum(e.amount for e in entries if e.period == period) == pytest.approx(change)
+
+
+@cache
+def ledger_with_path_steps(name: str) -> Ledger:
+    if name == "funnel":
+        return path_ledger()
+    machine = two_valued_machine()
+    accounts = [acct(on=JAN, state="monthly"), acct(on=FEB, state="annual")]
+    lines = [priced_line(on=JAN, value=100), priced_line(on=FEB, value=300), priced_line(on=MAR, value=250)]
+    return simple_ledger(
+        accounts=accounts, lines=lines, transition_paths=True, states=machine.states, transitions=machine.transitions
+    )
+
+
+@pytest.mark.parametrize("rule", list(MovementRule))
+@pytest.mark.parametrize("name", ["funnel", "leave-and-re-enter"])
+def test_rules_close_with_path_steps(name: str, rule: MovementRule):
+    ledger = ledger_with_path_steps(name)
+    labelled: dict[tuple[str, date], float] = defaultdict(float)
+    unlabelled: dict[tuple[str, date], float] = defaultdict(float)
+    for e in movement_entries(ledger=ledger, rule=rule):
+        (labelled if e.movement is not None else unlabelled)[(e.entity_id, e.period)] += e.amount
+    assert ledger.roll_forwards
+    for r in ledger.roll_forwards:
+        assert labelled[(r.entity_id, r.period)] == pytest.approx(r.closing - r.opening)
+        assert unlabelled[(r.entity_id, r.period)] == pytest.approx(0)

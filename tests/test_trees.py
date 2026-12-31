@@ -15,6 +15,7 @@ from builders import (
     group,
     grouped,
     grouped_saas_ledger,
+    path_translated,
     saas_account,
     saas_grouping,
     saas_ledger,
@@ -394,3 +395,16 @@ def test_cut_on_a_grouped_ledger_with_a_dropped_entry():
     assert_children_sum(generated)
     assert value(generated, metric="plan", period=FEB, segment="basic") == pytest.approx(95.41666666666666)
     assert value(generated, metric="plan", period=FEB) == pytest.approx(95.41666666666666)
+
+
+def test_trees_of_a_grouped_translated_ledger_with_path_steps():
+    ledger = group_causes(ledger=path_translated().translated, grouping=saas_grouping())
+    drivers = drivers_tree(ledger=ledger)
+    assert_children_sum(drivers)
+    for rule in MovementRule:
+        movements = movements_tree(ledger=ledger, rule=rule)
+        assert_children_sum(movements)
+        for period in ledger.periods:
+            assert value(movements, metric="net_change", period=period) == pytest.approx(
+                value(drivers, metric="net_change", period=period)
+            )

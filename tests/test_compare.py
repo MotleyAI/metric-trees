@@ -1,7 +1,26 @@
 from datetime import date
 
 import pytest
-from builders import FEB, JAN, MAR, acct, group, grouped, saas_translated, simple_ledger, simple_line, truth_rows
+from builders import (
+    FEB,
+    JAN,
+    MAR,
+    acct,
+    group,
+    grouped,
+    saas_account,
+    saas_funnel_machine,
+    saas_line,
+    saas_snapshot_accounts,
+    saas_snapshot_line,
+    saas_translated,
+    simple_ledger,
+    simple_line,
+    small_saas_ledger,
+    snapshot_store,
+    truth_rows,
+)
+from stores import Place
 
 from metric_trees import (
     CauseMapping,
@@ -10,7 +29,9 @@ from metric_trees import (
     Role,
     TruthRow,
     compare_ledger,
+    compute_ledger,
 )
+from metric_trees.source import read_steps
 
 
 def seat_ledger():
@@ -179,3 +200,74 @@ def test_ungrouped_ledger_against_a_grouped_truth():
         ("a3", DEAL, "seats"),
     ]
     assert result.mismatches == []
+
+
+# Period mode
+
+
+def test_fixture_agrees_by_period():
+    result = compare_ledger(ledger=saas_translated(), truth=truth_rows(), mode=CompareMode.PERIOD)
+    assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
+    assert result.truth_total == pytest.approx(582.5)
+
+
+MAR_3, MAR_20, MAR_31 = date(2026, 3, 3), date(2026, 3, 20), date(2026, 3, 31)
+
+
+def march_seats_ledger():
+    """Seats 10 → 11.5 on Mar 31: +15."""
+    lines = [simple_line(on=JAN), simple_line(on=MAR_31, seats=11.5)]
+    return simple_ledger(accounts=[acct(on=JAN, state="active")], lines=lines)
+
+
+def test_several_dates_in_one_period():
+    rows = truth((date(2026, 1, 1), 0, "purchase", 200), (MAR_3, 0, "seats", 20), (MAR_20, 2, "seats", -5))
+    result = compare_ledger(ledger=march_seats_ledger(), truth=rows, mode=CompareMode.PERIOD)
+    assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
+
+
+def test_period_keys_are_period_starts():
+    rows = truth((MAR_3, 0, "seats", 20), (MAR_20, 2, "seats", -4))
+    result = compare_ledger(ledger=march_seats_ledger(), truth=rows, mode=CompareMode.PERIOD)
+    assert [(m.key.account, m.key.line, m.key.date, m.key.seq, m.key.cause) for m in result.mismatches] == [
+        ("a1", "main", MAR, None, "seats")
+    ]
+    assert [(m.truth, m.ledger) for m in result.mismatches] == [(16, 15)]
+    assert [(k.date, k.seq, k.cause) for k in result.only_in_ledger] == [(JAN, None, "purchase")]
+
+
+def test_unlined_truth_row_by_period():
+    accounts = [saas_account(on=date(2026, 1, 5), state="trial"), saas_account(on=date(2026, 1, 20), state="active")]
+    lines = [saas_line(line="l1", on=date(2026, 1, 5), seats=1), saas_line(line="l2", on=date(2026, 1, 5), seats=5)]
+    ledger = small_saas_ledger(accounts=accounts, lines=lines)
+    assert sorted(e.amount for e in ledger.entries if e.cause == "conversion") == [30, 70]
+    rows = [TruthRow(account="a1", date=date(2026, 1, 25), seq=3, cause="conversion", amount=100)]
+    result = compare_ledger(ledger=ledger, truth=rows, mode=CompareMode.PERIOD)
+    assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
+
+
+def test_snapshot_ledger_against_event_level_truth(place: Place):
+    jan_1, jan_31, feb_28 = date(2026, 1, 1), date(2026, 1, 31), date(2026, 2, 28)
+    accounts = [
+        *saas_snapshot_accounts(jan_1, account="c1", state="lead"),
+        *saas_snapshot_accounts(jan_31, account="c1", state="active"),
+        *saas_snapshot_accounts(jan_1, jan_31, account="c2", state="lead"),
+        *saas_snapshot_accounts(feb_28, account="c2", state="churned"),
+    ]
+    lines = [saas_snapshot_line(d, account="c1") for d in (jan_1, jan_31)]
+    lines += [saas_snapshot_line(d, account="c2") for d in (jan_1, jan_31, feb_28)]
+    machine = saas_funnel_machine()
+    snapshot_store(place, machine=machine, accounts=accounts, lines=lines)
+    ledger = compute_ledger(read_steps(storage=place.store, machine=machine, transition_paths=True))
+    rows = [
+        TruthRow(account="c1", line="l1", date=date(2026, 1, 15), cause="conversion", amount=30),
+        TruthRow(account="c2", line="l1", date=date(2026, 2, 5), cause="purchase", amount=30),
+        TruthRow(account="c2", line="l1", date=date(2026, 2, 20), cause="cancel", amount=-30),
+    ]
+    result = compare_ledger(ledger=ledger, truth=rows, mode=CompareMode.PERIOD)
+    assert result.mismatches == []
+    assert result.only_in_ledger == []
+    assert [(k.account, k.line, k.date, k.cause) for k in result.only_in_truth] == [
+        ("c2", "l1", FEB, "cancel"),
+        ("c2", "l1", FEB, "purchase"),
+    ]

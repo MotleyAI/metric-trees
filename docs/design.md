@@ -86,7 +86,7 @@ Conventions the machine does not settle, and the choices taken:
 - **Input:** a change log is the source of truth: one row per change of an entity or line, keyed by date and `seq`
   and carrying every level after the change, with a line stop as an explicit row, plus lookup tables (dated ones by
   start) and, for a machine naming a currency, the exchange rates. A period snapshot is the special case where every
-  change between two snapshots is one unordered step.
+  change between two snapshots is one unordered step; since it can skip states, it is read with `transition_paths`.
 - **Reading the source:** only through a SLayer store, whose contract datasets have fixed names (`account_changes`,
   `line_changes`, each table's name, `fx_rates`) and hold the mapping from a source schema. SLayer queries build the
   steps, resolve lookups (by key, or as of the step's date for a dated table) and fetch the key combinations Shapley
@@ -131,10 +131,17 @@ Conventions the machine does not settle, and the choices taken:
 - **Baselines** are set on leaves and summed up, so contributions add up through any tree; a baseline set on a
   parent is refused. A leaf whose scenario has no provider gets no baseline and is flagged; a run may override the
   scenario for all leaves or per leaf.
-- **The machine is the contract:** a state change between two changes that no transition declares is refused.
+- **The machine is the contract:** a state change between two changes that no transition declares is refused, and a
+  machine declares at most one transition per state pair. A read with `transition_paths` instead books an undeclared
+  pair along the unique shortest path of declared transitions between its states, refusing a pair with no path or
+  with tied shortest paths. The path is cut at its intermediate unvalued states, each stretch's change going to its
+  last transition, and every transition on it is counted, entry cohorts included, on the step's date: what a change
+  log of that path would give, wherever the data determine it.
 - **Grain:** calendar month (default), quarter or year; periods are keyed by their first day and half-open.
-- **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`)
-  or summed over a day (`aggregate`), with a mapping between cause names.
+- **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`),
+  summed over a day (`aggregate`) or over a period of the ledger's grain (`period`), with a mapping between cause
+  names. `period` is how a ledger read from snapshots is checked against event-level truth; what nets within a
+  period shows as keys on one side only.
 - **Grouping causes:** one business action may change several inputs, and a reader may want "pricing" rather than
   each price term. A `CauseGrouping` maps causes to group names, many to one, and is declared apart from the machine,
   since a display may want several groupings of one ledger. `group_causes` returns a ledger in which entries of one

@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from builders import TRANSFORM_KINDS, days_entry, transformed_mapping
+from builders import TRANSFORM_KINDS, days_entry, mentions, transformed_mapping, trial_to_churned_snapshots
 from stores import SAAS, Place, delete_dataset, empty_store
 
 from metric_trees.source.cli import main
@@ -90,3 +90,13 @@ def test_read_through_a_date(capsys: pytest.CaptureFixture[str]):
     store = str(SAAS / "store")
     assert main(["read", "--machine", str(MACHINE), "--store", store, "--through", "2026-09-15"]) == 0
     assert capsys.readouterr().out.splitlines()[1] == "periods 2026-01-01 to 2026-09-01"
+
+
+def test_read_with_transition_paths(place: Place):
+    trial_to_churned_snapshots(place)
+    command = ["read", "--machine", str(MACHINE), "--store", str(place.store)]
+    assert main([*command, "--transition-paths"]) == 0
+    script = Path(sys.executable).parent / "metric-trees"
+    result = subprocess.run([str(script), *command], capture_output=True, text=True, check=False)
+    assert result.returncode != 0
+    assert re.search(mentions("a1", "2026-02-28", "trial", "churned"), result.stdout + result.stderr)
