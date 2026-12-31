@@ -767,8 +767,9 @@ def test_tied_snapshot_rows_refused(place: Place):
     snapshot_store(place, machine=saas_machine(), accounts=saas_snapshot_accounts(JAN, FEB), lines=lines)
     tied = [r for r in read(place, "line_log") if shapes.day(r["date"]) == FEB]
     assert sorted(str(r["seats"]) for r in tied) == ["1.0", "2.0"]
+    machine = saas_machine()
     with pytest.raises(ValueError, match=mentions("l1", "2026-02-01")):
-        _ = read_steps(storage=place.store, machine=saas_machine())
+        _ = read_steps(storage=place.store, machine=machine)
 
 
 @pytest.mark.parametrize(
@@ -782,8 +783,9 @@ def test_unknown_parent(place: Place, within: dict[str, object], named: str):
     table_dataset(place.store, database=place.database, name="account_snaps", columns=account_columns)
     table_dataset(place.store, database=place.database, name="line_snaps", columns=line_columns)
     before = store_files(place.store)
+    mapping = snapshot_mapping(machine, within=within)
     with pytest.raises(ValueError, match=mentions("line_log", named)):
-        _ = scaffold_datasets(machine=machine, mapping=snapshot_mapping(machine, within=within), storage=place.store)
+        _ = scaffold_datasets(machine=machine, mapping=mapping, storage=place.store)
     assert store_files(place.store) == before
 
 

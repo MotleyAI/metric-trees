@@ -80,19 +80,17 @@ class AccountPeriod(BaseModel):
 class Ledger(BaseModel):
     """Event-grain entries, their per-period aggregation, roll-forwards and counts."""
 
-    steps: StepLog
+    machine: StateMachine
+    as_of: dt.date | None = None  # the as-of date of the read; later stages query the store as of it
     causes: list[Cause]  # in display order; readers take causes from here, not from the machine
     grouping: CauseGrouping | None = None  # the grouping applied, if any
+    translated: bool = False  # in the reporting currency rather than each account's own
     periods: list[dt.date]
     entries: list[LedgerEntry]
     period_entries: list[PeriodEntry]
     roll_forwards: list[RollForward]
     account_periods: list[AccountPeriod]
     counts: Counts
-
-    @property
-    def machine(self) -> StateMachine:
-        return self.steps.machine
 
 
 @final
@@ -214,19 +212,18 @@ def compute_ledger(steps: StepLog) -> Ledger:
     causes = {c.name: i for i, c in enumerate(machine.causes)}
     tallies = _Tallies()
     entries: list[LedgerEntry] = []
-    last_date: dt.date | None = None
     for account, history in histories.items():
-        keys = sorted(history.keys())
         account_steps = _AccountSteps(account=account, history=history, valuer=valuer, causes=causes, tallies=tallies)
-        entries += account_steps.run(keys)
-        last_date = keys[-1][0] if last_date is None else max(last_date, keys[-1][0])
+        entries += account_steps.run(sorted(history.keys()))
+    last_date = steps.last_date if steps.through is None else steps.through
     periods = _periods(machine=machine, histories=histories, last_date=last_date)
     period_entries = aggregate_entries(entries=entries, causes=machine.causes)
     roll_forwards, account_periods, stocks = _close(
-        steps=steps, valuer=valuer, histories=histories, periods=periods, period_entries=period_entries
+        machine=machine, valuer=valuer, histories=histories, periods=periods, period_entries=period_entries
     )
     return Ledger(
-        steps=steps,
+        machine=machine,
+        as_of=steps.as_of,
         causes=machine.causes,
         periods=periods,
         entries=entries,
@@ -424,14 +421,13 @@ def aggregate_entries(*, entries: list[LedgerEntry], causes: list[Cause]) -> lis
 
 def _close(
     *,
-    steps: StepLog,
+    machine: StateMachine,
     valuer: _Valuer,
     histories: Mapping[str, _History],
     periods: list[dt.date],
     period_entries: list[PeriodEntry],
 ) -> tuple[list[RollForward], list[AccountPeriod], Counter[tuple[dt.date, str]]]:
     """Roll-forwards, opening and closing states, and stocks at period start, for every account × period."""
-    machine = steps.machine
     grain = machine.grain
     by_period: dict[tuple[str, dt.date], list[PeriodEntry]] = defaultdict(list)
     for e in period_entries:
@@ -441,14 +437,11 @@ def _close(
     stocks: Counter[tuple[dt.date, str]] = Counter()
 
     def at(history: _History, *, account: str, day: dt.date) -> tuple[float, str]:
-        """Value and state after every step dated before `day`, the state read at that period start."""
-        if history.start >= day:
-            return 0.0, machine.initial
-        state = steps.period_states.get((account, day))
-        if state is None:
-            raise ValueError(f"Account {account!r}: no state read at the period start {day}")
+        """Value and state after every step dated before `day`."""
+        key = (day, BEFORE_DAY)
+        state = history.state_at(key) or machine.initial
         where = f"Account {account!r} before {day}"
-        lines = history.lines_at((day, BEFORE_DAY)).values()
+        lines = history.lines_at(key).values()
         return sum(valuer.value(state=state, line=line, where=where) for line in lines), state
 
     for account, history in histories.items():

@@ -1,0 +1,21 @@
+version: 0.3.0.dev0
+dataset:
+  name: fx_rates
+  source: SELECT * FROM fx_rates WHERE {? (recorded_at IS NULL OR recorded_at <= '{as_of}') ?} QUALIFY RANK() OVER (PARTITION BY currency, valid_from ORDER BY recorded_at DESC NULLS LAST) = 1
+  fields:
+  - name: currency
+    expression:
+      sql: currency
+    datatype: String
+  - name: valid_from
+    expression:
+      sql: valid_from
+    datatype: Date
+  - name: rate
+    expression:
+      sql: rate
+    datatype: Float
+  - name: recorded_at
+    expression:
+      sql: recorded_at
+    datatype: Date

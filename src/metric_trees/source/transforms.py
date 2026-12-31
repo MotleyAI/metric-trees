@@ -1,4 +1,5 @@
-"""Table-shape transforms: query-backed datasets between state intervals and a change log, from named fields."""
+"""Table-shape transforms: query-backed datasets between state intervals, snapshots and a change log, from named
+fields."""
 
 from collections.abc import Collection, Sequence
 from pathlib import Path
@@ -34,10 +35,7 @@ class _Entry(BaseModel):
 
     def _visible(self) -> list[str]:
         """The filter keeping the rows recorded by `as_of`."""
-        if self.recorded_at is None:
-            return []
-        column = f"{self.dataset}.{self.recorded_at}"
-        return [f"{column} IS NULL OR {column} <= '{AS_OF_PLACEHOLDER}'"]
+        return [] if self.recorded_at is None else _visible(dataset=self.dataset, column=self.recorded_at)
 
 
 class IntervalsToChanges(_Entry):
@@ -244,7 +242,123 @@ class ChangesToIntervals(_Changes):
         return definition
 
 
-type Transform = Annotated[IntervalsToChanges | ChangesToDays | ChangesToIntervals, Field(discriminator="kind")]
+class Within(BaseModel):
+    """The parent snapshots a child's snapshots belong to: its dataset, keys, date and optional `recorded_at`."""
+
+    dataset: str
+    keys: list[str]
+    date: str
+    recorded_at: str | None = None
+
+    def named(self) -> list[str]:
+        """Every field of the parent dataset it names."""
+        return [*self.keys, self.date, *_some(self.recorded_at)]
+
+
+class SnapshotsToChanges(_Entry):
+    """Snapshots → change log: a change row per snapshot row and, within a parent, a stop row on the parent's next
+    snapshot date when the row's keys have none then."""
+
+    kind: Literal["snapshots_to_changes"] = "snapshots_to_changes"
+    date: str
+    within: Within | None = None
+
+    def named(self) -> list[str]:
+        """Every source field the entry names."""
+        return [*self.keys, self.date, *self.levels, *_some(self.recorded_at)]
+
+    def kept(self) -> list[str]:
+        """The source fields that keep their names in the output."""
+        return [*self.keys, *self.levels]
+
+    def generated(self) -> list[str]:
+        return [DATE, SEQ, *([] if self.within is None else [STOPPED])]
+
+    def output(self) -> list[str]:
+        return [*self.keys, *self.generated(), *self.levels]
+
+    def definition(self, *, datasource: str) -> JsonObject:
+        source, keys, levels = self.dataset, self.keys, self.levels
+        own: list[Json] = [*_columns(source, keys), _as(_day(f"{source}.{self.date}"), DATE), *_columns(source, levels)]
+        if self.within is None:
+            dimensions = [*_columns(source, keys), _as(_day(f"{source}.{self.date}"), DATE), _as("0", SEQ)]
+            stage = _stage(
+                name="changes",
+                over=source,
+                dimensions=[*dimensions, *_columns(source, levels)],
+                filters=self._visible(),
+            )
+            return self._definition(datasource=datasource, stages=[stage])
+        within = self.within
+        paired = keys[: len(within.keys)]
+        following, rank = _fresh("next_snapshot", "next_rank", taken=[*self.kept(), *self.generated()])
+        parent_visible = (
+            [] if within.recorded_at is None else _visible(dataset=within.dataset, column=within.recorded_at)
+        )
+        parents: JsonObject = {
+            "name": "parent_dates",
+            "population": within.dataset,
+            "dimensions": [
+                *(_as(f"{within.dataset}.{k}", key) for k, key in zip(within.keys, paired, strict=True)),
+                _as(_day(f"{within.dataset}.{within.date}"), DATE),
+            ],
+        }
+        if parent_visible:
+            parents["filters"] = [*parent_visible]
+        held = [*keys, DATE, *levels]
+        later_on = _all([*(f"o.{k} = p.{k}" for k in paired), f"p.{DATE} > o.{DATE}"])
+        last_on = _all([*(f"e.{k} = h.{k}" for k in keys), f"h.{DATE} = e.{following}"])
+        earliest = _window(partition=[*(f"later.{k}" for k in keys), f"later.{DATE}"], order=f"later.{following}")
+        union: JsonObject = {"name": "rows", "operation": "union", "all": True, "inputs": ["changes", "stops"]}
+        stages = [
+            _stage(name="own", over=source, dimensions=own, filters=self._visible()),
+            parents,
+            _joined(
+                name="later",
+                over=("own", "o"),
+                join=("inner", "parent_dates", "p", later_on),
+                dimensions=[*_columns("o", held), _as(f"p.{DATE}", following)],
+            ),
+            _stage(
+                name="earliest",
+                over="later",
+                dimensions=[*_columns("later", [*held, following]), _as(f"RANK() {earliest}", rank)],
+            ),
+            _stage(
+                name="changes",
+                over="own",
+                dimensions=[
+                    *_columns("own", [*keys, DATE]),
+                    _as("0", SEQ),
+                    _as("FALSE", STOPPED),
+                    *_columns("own", levels),
+                ],
+            ),
+            _joined(
+                name="stops",
+                over=("earliest", "e"),
+                join=("left", "own", "h", last_on),
+                dimensions=[
+                    *_columns("e", keys),
+                    _as(f"e.{following}", DATE),
+                    _as("0", SEQ),
+                    _as("TRUE", STOPPED),
+                    *_columns("e", levels),
+                ],
+                filters=[f"e.{rank} = 1", f"h.{DATE} IS NULL"],
+            ),
+            union,
+            _stage(name="out", over="rows", dimensions=_columns("rows", self.output())),
+        ]
+        definition = self._definition(datasource=datasource, stages=stages)
+        if within.recorded_at is not None:
+            definition["query_variables"] = {AS_OF: NO_CUTOFF}
+        return definition
+
+
+type Transform = Annotated[
+    IntervalsToChanges | ChangesToDays | ChangesToIntervals | SnapshotsToChanges, Field(discriminator="kind")
+]
 
 
 def intervals_to_changes(*, storage: str | Path, datasource: str, entry: IntervalsToChanges) -> None:
@@ -259,6 +373,11 @@ def changes_to_days(*, storage: str | Path, datasource: str, entry: ChangesToDay
 
 def changes_to_intervals(*, storage: str | Path, datasource: str, entry: ChangesToIntervals) -> None:
     """Write the entry's change log → intervals dataset into the store."""
+    _write(storage=storage, datasource=datasource, entry=entry)
+
+
+def snapshots_to_changes(*, storage: str | Path, datasource: str, entry: SnapshotsToChanges) -> None:
+    """Write the entry's snapshots → change log dataset into the store."""
     _write(storage=storage, datasource=datasource, entry=entry)
 
 
@@ -281,12 +400,32 @@ def check_entry(*, entry: Transform, fields: Collection[str] | None) -> None:
         raise ValueError(f"{what} names field(s) {unknown} that dataset {entry.dataset!r} does not have")
 
 
+def check_within(*, entry: SnapshotsToChanges, fields: Collection[str] | None) -> None:
+    """Refuse a snapshot entry whose parent cannot be read from a dataset with these fields."""
+    within = entry.within
+    if within is None:
+        return
+    what = f"Transform {entry.name!r}"
+    if not within.keys or len(within.keys) > len(entry.keys):
+        raise ValueError(f"{what}: its parent names {len(within.keys)} key(s), to pair with the first of {entry.keys}")
+    unknown = [] if fields is None else [f for f in within.named() if f not in fields]
+    if unknown:
+        raise ValueError(f"{what} names parent field(s) {unknown} that dataset {within.dataset!r} does not have")
+
+
 def _write(*, storage: str | Path, datasource: str, entry: Transform) -> None:
     store = YAMLStorage(base_dir=str(storage), embeddings=False)
     source = run_sync(store.get_dataset(entry.dataset))
     if source is None:
         raise ValueError(f"Transform {entry.name!r} reads {entry.dataset!r}, which the store does not hold")
     check_entry(entry=entry, fields=fields_of(source))
+    if isinstance(entry, SnapshotsToChanges) and entry.within is not None:
+        parent = run_sync(store.get_dataset(entry.within.dataset))
+        if parent is None:
+            raise ValueError(
+                f"Transform {entry.name!r} reads parent {entry.within.dataset!r}, which the store does not hold"
+            )
+        check_within(entry=entry, fields=fields_of(parent))
     run_sync(store.save_dataset(SlayerDataset.model_validate(entry.definition(datasource=datasource))))
 
 
@@ -295,6 +434,42 @@ def _stage(*, name: str, over: str, dimensions: list[Json], filters: Sequence[st
     if filters:
         stage["filters"] = [*filters]
     return stage
+
+
+def _joined(
+    *,
+    name: str,
+    over: tuple[str, str],
+    join: tuple[str, str, str, str],
+    dimensions: list[Json],
+    filters: Sequence[str] = (),
+) -> JsonObject:
+    """A stage over `over` (dataset, alias) joined to `join` (type, dataset, alias, condition)."""
+    kind, dataset, alias, on = join
+    population: JsonObject = {
+        "dataset": over[0],
+        "alias": over[1],
+        "joins": [{"type": kind, "dataset": dataset, "alias": alias, "on": on}],
+    }
+    stage: JsonObject = {
+        "name": name,
+        "population": population,
+        "distinct_dimension_values": False,
+        "dimensions": dimensions,
+    }
+    if filters:
+        stage["filters"] = [*filters]
+    return stage
+
+
+def _visible(*, dataset: str, column: str) -> list[str]:
+    """The filter keeping a dataset's rows whose `column` is on or before `as_of`."""
+    field = f"{dataset}.{column}"
+    return [f"{field} IS NULL OR {field} <= '{AS_OF_PLACEHOLDER}'"]
+
+
+def _all(conditions: Sequence[str]) -> str:
+    return " AND ".join(conditions)
 
 
 def _columns(over: str, names: Sequence[str]) -> list[Json]:

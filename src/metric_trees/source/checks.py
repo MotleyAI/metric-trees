@@ -1,6 +1,6 @@
 """Checking a store against a machine: its contract datasets, and the rows they hold."""
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from pathlib import Path
 
 from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
@@ -12,7 +12,6 @@ from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMis
 
 from metric_trees.models import StateMachine
 from metric_trees.source.contract import (
-    ACCOUNTS,
     AS_OF_PLACEHOLDER,
     BOOKED_VALUE,
     LINES,
@@ -21,29 +20,19 @@ from metric_trees.source.contract import (
     VALID_TO,
     Contract,
     contracts,
-    dataset_names,
 )
 from metric_trees.source.queries import Queries
 from metric_trees.source.run import Runner, fields_of, nulls, open_store, ties
 
 
-def check_store(
-    *,
-    storage: str | Path,
-    machine: StateMachine,
-    accounts: str = ACCOUNTS,
-    lines: str = LINES,
-    tables: Mapping[str, str] | None = None,
-) -> list[str]:
+def check_store(*, storage: str | Path, machine: StateMachine) -> list[str]:
     """What the store's contract datasets lack, read from their definitions only."""
     store = open_store(storage)
-    names = dataset_names(machine=machine, accounts=accounts, lines=lines, tables=tables)
     problems: list[str] = []
     for contract in contracts(machine):
-        name = names[contract.name]
-        dataset = run_sync(store.get_dataset(name))
+        dataset = run_sync(store.get_dataset(contract.name))
         if dataset is None:
-            problems.append(f"Dataset {name!r} for {contract.name!r} is missing")
+            problems.append(f"Dataset {contract.name!r} is missing")
         else:
             problems += _conformance(contract=contract, dataset=dataset)
     return problems
@@ -68,25 +57,18 @@ def _conformance(*, contract: Contract, dataset: SlayerDataset) -> list[str]:
     return problems
 
 
-def data_check(
-    *,
-    storage: str | Path,
-    machine: StateMachine,
-    accounts: str = ACCOUNTS,
-    lines: str = LINES,
-    tables: Mapping[str, str] | None = None,
-) -> list[str]:
+def data_check(*, storage: str | Path, machine: StateMachine) -> list[str]:
     """Null required fields, tied rows and SLayer's own dataset validation findings, reported rather than raised."""
-    problems = check_store(storage=storage, machine=machine, accounts=accounts, lines=lines, tables=tables)
+    problems = check_store(storage=storage, machine=machine)
     if problems:
         return problems
-    names = dataset_names(machine=machine, accounts=accounts, lines=lines, tables=tables)
     store = open_store(storage)
-    queries = Queries(machine=machine, names=names, booked_value=BOOKED_VALUE in dataset_fields(store, names[LINES]))
-    findings = validation_findings(store=store, names=names.values())
+    queries = Queries(machine=machine, booked_value=BOOKED_VALUE in dataset_fields(store, LINES))
+    findings = validation_findings(store=store, names=[c.name for c in contracts(machine)])
     drifted = {name for e in findings if isinstance(name := getattr(e, "dataset_name", None), str)}
     runner = Runner(store=store, as_of=None)
-    problems = nulls(runner=runner, queries=queries, skip=drifted) + ties(runner=runner, queries=queries)
+    problems = nulls(runner=runner, queries=queries, skip=drifted, rates=True)
+    problems += ties(runner=runner, queries=queries, rates=True)
     return problems + [_finding(e) for e in findings]
 
 

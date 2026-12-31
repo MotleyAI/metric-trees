@@ -145,8 +145,9 @@ def test_dated_table_without_an_as_of_key():
     lines = [saas_line(on=JAN)]
     store = surcharge_store(accounts=[saas_account(on=JAN, state="active")], lines=lines, surcharge=EMEA_SURCHARGE)
     edit_dataset(store, "surcharge", lambda d: d.model_copy(update={"range_keys": []}))
+    machine = surcharge_machine()
     with pytest.raises(ValueError, match=r"(?s)(?=.*surcharge)(?=.*(as-of|range) key)"):
-        _ = read_steps(storage=store, machine=surcharge_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_recorded_at_without_as_of(tmp_path: Path, saas_db: Path):
@@ -338,8 +339,9 @@ def test_repeated_step_from_joins():
     lines = [saas_line(on=JAN), saas_line(on=APR, seats=2)]
     store = surcharge_store(accounts=[saas_account(on=JAN, state="active")], lines=lines, surcharge=EMEA_SURCHARGE)
     edit_dataset(store, "surcharge", no_end)
+    machine = surcharge_machine()
     with pytest.raises(ValueError, match=r"(?s)(?=.*a1)(?=.*(?i:repeat))"):
-        _ = read_steps(storage=store, machine=surcharge_machine())
+        _ = read_steps(storage=store, machine=machine)
 
 
 def test_repeated_step_refused_by_the_step_log():

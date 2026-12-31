@@ -186,14 +186,12 @@ def test_line_change_clash_with_table_refused():
 
 
 def test_table_named_like_the_rates_dataset_refused():
+    base = saas_machine()
     rates = LookupTable(name="fx_rates", keys=["region"], columns=["rate"], dated=True)
-    terms = [*saas_machine().value_terms, Term(name="regional_rate", lookup=Lookup(table="fx_rates", column="rate"))]
+    terms = [*base.value_terms, Term(name="regional_rate", lookup=Lookup(table="fx_rates", column="rate"))]
+    tables, value = [*base.tables, rates], f"({base.value}) / regional_rate"
     with pytest.raises(ValidationError, match="fx_rates"):
-        _ = saas_machine(
-            tables=[*saas_machine().tables, rates],
-            value_terms=terms,
-            value=f"({saas_machine().value}) / regional_rate",
-        )
+        _ = saas_machine(tables=tables, value_terms=terms, value=value)
 
 
 def test_currency_named():

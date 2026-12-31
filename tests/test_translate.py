@@ -145,8 +145,9 @@ def test_grouped_ledger_refused():
 
 
 def test_translated_twice_refused():
+    translated = saas_translated()
     with pytest.raises(ValueError, match="translated"):
-        _ = translate_ledger(ledger=saas_translated(), storage=SAAS_STORE)
+        _ = translate_ledger(ledger=translated, storage=SAAS_STORE)
 
 
 def test_currency_changes_over_an_account_life_refused():

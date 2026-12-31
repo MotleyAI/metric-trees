@@ -3,8 +3,9 @@
 Generate metric trees from a per-entity state machine.
 
 Declare the entity, its states and transitions, a value formula and who controls each term. From a change log read
-through SLayer (or an entity × period snapshot) this produces a ledger of signed changes per entity, line, period and cause. Metric
-trees are pivots of that ledger, and baselines attach to their leaves by role.
+through SLayer (or entity × period snapshots) this produces a ledger of signed changes per entity, line, period and
+cause, in each entity's own currency, and translates it into one reporting currency. Metric trees are pivots of that
+ledger, and baselines attach to their leaves by role.
 
 Status: early. The design is in [docs/design.md](docs/design.md), and [docs/conventions.md](docs/conventions.md)
 records which existing formats the vocabulary is taken from. The path from input to display works end to end:
@@ -13,8 +14,9 @@ records which existing formats the vocabulary is taken from. The path from input
 |---|---|
 | Machine schema, ledger rows | `metric_trees.models`, `metric_trees.expression` |
 | Steps read from a change log, the ledger's input | `metric_trees.steps` |
-| Reading a source through SLayer: contract datasets, scaffold, checks, CSV-style rows and snapshots | `metric_trees.source`, with the `slayer` extra |
+| Reading a source through SLayer: contract datasets, scaffold, checks, transforms | `metric_trees.source` |
 | Ledger, roll-forwards, counts | `metric_trees.ledger` |
+| Translation into the reporting currency | `metric_trees.translate` |
 | Movements and drivers trees, per-attribute cuts | `metric_trees.movements`, `metric_trees.trees` |
 | Baselines (previous period, previous year) and evaluation | `metric_trees.baselines`, `metric_trees.evaluate` |
 | Plain-text display | `metric_trees.display` |
@@ -22,9 +24,10 @@ records which existing formats the vocabulary is taken from. The path from input
 
 ## Example
 
-`examples/saas/` holds a small generic SaaS fixture as a change log: six accounts, a price list, FX rates and a
+`examples/saas/` holds a small generic SaaS fixture as a change log: six accounts, a price list, exchange rates and a
 hand-computed ground truth, with a mapping file and the SLayer store scaffolded from it. The example loads the CSV
-files into a temporary DuckDB file and reads them through that store:
+files into a temporary DuckDB file, reads them through that store and translates the ledger into the reporting
+currency:
 
 ```bash
 uv run python examples/saas_tree.py
@@ -44,6 +47,21 @@ net_change       137.00    -54.00       +191.00  PP
 The drivers tree that follows splits the same change by role and cause; leaves whose role defaults to a plan or a
 model baseline are flagged until such a provider is registered.
 
+### Translating into the reporting currency
+
+The machine names the account attribute holding each account's currency (`"currency": "currency"`), and the formula
+stays in that currency. `translate_ledger` reads the accounts' currencies and the `fx_rates` dataset (`currency`,
+`valid_from`, `rate`, optionally `recorded_at`) from the store, as of the ledger's date:
+
+```python
+local = compute_ledger(read_steps(storage=store, machine=machine))
+ledger = translate_ledger(ledger=local, storage=store)
+```
+
+Each entry is divided by the rate on its date, and the rest of the change in each line's translated value is booked
+per period to `fx_changes`, an exogenous cause dated the period's last day. An account in the reporting currency
+needs a rate of 1. Translate before grouping.
+
 ### Grouping causes
 
 A source often changes several inputs in one business action: a custom price sets a base price and a seat price, and
@@ -53,6 +71,7 @@ the ledger books two causes. A `CauseGrouping` reads several causes as one, and 
 grouping = CauseGrouping.model_validate(json.loads(Path("examples/saas/grouping.json").read_text()))
 grouped = group_causes(ledger=ledger, grouping=grouping)
 drivers = drivers_tree(ledger=grouped)  # one leaf per group: pricing, lost, regained
+by_region = drivers_tree(ledger=grouped, cut="region", storage=store)  # a cut reads its attribute from the store
 ```
 
 The result is a ledger like any other, so `compare_ledger`, both trees and `render` take it as it is. Grouping sums
@@ -62,17 +81,18 @@ they differ. Counts stay per transition and line change. The example's third blo
 
 ## Reading a source
 
-Install the extra (`pip install 'metric-trees[slayer]'`), then map the source's tables to the contract datasets with
-the `skills/map-source` skill, or by hand:
+Map the source's tables to the contract datasets with the `skills/map-source` skill, or by hand:
 
 ```bash
 metric-trees scaffold --machine machine.json --mapping mapping.json --store store
 metric-trees check --machine machine.json --store store --data
-metric-trees read --machine machine.json --store store
+metric-trees read --machine machine.json --store store --through 2026-12-31
 ```
 
-`read_steps(storage=..., machine=...)` returns the `StepLog` that `compute_ledger` takes; `read_rows` and
-`read_snapshot` read rows that are in no database. The fixture's store reads its DuckDB file from
+`read_steps(storage=..., machine=..., as_of=None, through=None)` returns the `StepLog` that `compute_ledger` takes;
+`through` runs the periods to the one holding that date. The contract dataset names are fixed, so a second machine
+over the same database gets a store of its own. Rows that are in no database are loaded into one first (for CSV
+files, DuckDB's `read_csv`), as the example does. The fixture's store reads its DuckDB file from
 `${METRIC_TREES_SAAS_DB}`, which SLayer 2.7 resolves on every read of the store, `check` included.
 
 `read_dataset(storage=..., dataset=..., as_of=None, fields=None)` returns the rows of any dataset in the store, keyed
@@ -80,15 +100,16 @@ by field name, with no machine involved; `open_store` and `Runner` run other que
 
 ### Reshaping a source
 
-A source that holds state intervals, or several changes per day, is reshaped by a transform: an entry in the
-mapping's `transforms` list, which `scaffold` writes as a query-backed dataset before the contract datasets. Nothing
-is materialised, and a contract dataset or a later transform can read a transform's output by name.
+A source that holds state intervals, period snapshots or several changes per day is reshaped by a transform: an
+entry in the mapping's `transforms` list, which `scaffold` writes as a query-backed dataset before the contract
+datasets. Nothing is materialised, and a contract dataset or a later transform can read a transform's output by name.
 
 | Kind | Reads | Gives |
 |---|---|---|
 | `intervals_to_changes` | intervals with a start and an exclusive end | a change row per start, and a stop row where an interval ends and none starts |
 | `changes_to_days` | a change log | the last row per key and day |
 | `changes_to_intervals` | a change log | intervals, merged while the levels stay equal, with a range key |
+| `snapshots_to_changes` | snapshots, optionally `within` a parent's snapshots | a change row per snapshot row and, within a parent, a stop row on the parent's next snapshot date when the row's keys have none then |
 
 ```json
 {"datasource": "saas",

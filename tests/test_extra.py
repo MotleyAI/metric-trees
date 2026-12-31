@@ -2,6 +2,7 @@ import subprocess
 import sys
 import tomllib
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).parent.parent
 
@@ -11,6 +12,8 @@ def test_reader_imports():
 
 
 def test_slayer_is_a_dependency_not_an_extra():
-    project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
-    assert any(d.startswith("motley-slayer") for d in project["dependencies"])
-    assert "slayer" not in project.get("optional-dependencies", {})
+    project = cast(dict[str, object], tomllib.loads((ROOT / "pyproject.toml").read_text())["project"])
+    dependencies = cast(list[str], project["dependencies"])
+    extras = cast(dict[str, object], project.get("optional-dependencies", {}))
+    assert any(d.startswith("motley-slayer") for d in dependencies)
+    assert "slayer" not in extras

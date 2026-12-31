@@ -10,6 +10,8 @@ from pydantic import BaseModel, PrivateAttr, field_validator, model_validator
 from metric_trees.expression import Expression
 
 RESIDUAL = "residual"
+FX_CHANGES = "fx_changes"  # the revaluation cause of a translated ledger
+FX_RATES = "fx_rates"  # the exchange-rate dataset of a machine that names a currency
 NET_CHANGE = "net_change"
 NONE_SEGMENT = "(none)"  # the cut segment of a null attribute value; reserved
 
@@ -33,7 +35,7 @@ class Movement(StrEnum):
     REACTIVATION = "reactivation"  # re-entry into a valued state
 
 
-RESERVED_NAMES: frozenset[str] = frozenset({RESIDUAL, NET_CHANGE, *Role, *Movement})
+RESERVED_NAMES: frozenset[str] = frozenset({RESIDUAL, FX_CHANGES, NET_CHANGE, *Role, *Movement})
 
 
 class Grain(StrEnum):
@@ -77,6 +79,7 @@ class CauseKind(StrEnum):
     ATTRIBUTE = "attribute"
     TABLE = "table"
     RESIDUAL = "residual"
+    FX = "fx"
     GROUP = "group"
 
 
@@ -140,7 +143,7 @@ class Attribute(BaseModel):
 
 
 class LookupTable(BaseModel):
-    """Values keyed by attributes, e.g. a price list by product and tier, or FX rates by currency."""
+    """Values keyed by attributes, e.g. a price list by product and tier."""
 
     name: str
     keys: list[str]
@@ -204,6 +207,7 @@ class StateMachine(BaseModel):
     lines: Lines | None = None  # None: each account has one implicit line
     attributes: list[Attribute] = []
     tables: list[LookupTable] = []
+    currency: str | None = None  # the account attribute holding each account's currency code
 
     _expression: Expression = PrivateAttr()
 
@@ -242,6 +246,7 @@ class StateMachine(BaseModel):
         default_level = Level.LINE if self.lines else Level.ACCOUNT
         self.attributes = [a if a.level else a.model_copy(update={"level": default_level}) for a in self.attributes]
         self._check_lookups()
+        self._check_currency()
         terms = [t.name for t in self.value_terms]
         self._expression = (
             Expression.parse(source=self.value, terms=terms) if self.value else Expression.product(terms=terms)
@@ -265,6 +270,15 @@ class StateMachine(BaseModel):
             if term.lookup.column not in table.columns:
                 raise ValueError(f"Term {term.name!r} looks up column {term.lookup.column!r}, not in {table.name!r}")
 
+    def _check_currency(self) -> None:
+        if self.currency is None:
+            return
+        attribute = next((a for a in self.attributes if a.name == self.currency), None)
+        if attribute is None:
+            raise ValueError(f"The currency attribute {self.currency!r} is not declared")
+        if attribute.level is not Level.ACCOUNT:
+            raise ValueError(f"The currency attribute {self.currency!r} must be an account attribute")
+
     def _check_names(self) -> None:
         names = (
             [t.name for t in self.transitions]
@@ -279,6 +293,8 @@ class StateMachine(BaseModel):
         taken = sorted(n for n in names if n in RESERVED_NAMES)
         if taken:
             raise ValueError(f"Reserved name(s) used: {taken}")
+        if any(t.name == FX_RATES for t in self.tables):
+            raise ValueError(f"No table can be named {FX_RATES!r}, the exchange-rate dataset's name")
 
     @property
     def expression(self) -> Expression:

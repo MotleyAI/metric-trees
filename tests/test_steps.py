@@ -278,8 +278,9 @@ def test_ambiguous_duplicate():
         surcharge_row(valid_from=MAR, factor=1.1, recorded_at=APR),
         surcharge_row(valid_from=MAR, factor=1.2, recorded_at=APR),
     ]
+    lines = [saas_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("surcharge", "2026-03-01")):
-        _ = surcharge_steps(lines=[saas_line(on=JAN)], rows=rows)
+        _ = surcharge_steps(lines=lines, rows=rows)
 
 
 def test_hidden_later_change():

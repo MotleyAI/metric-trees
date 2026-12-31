@@ -402,8 +402,9 @@ def test_through_inside_the_last_period():
 
 
 def test_through_before_the_last_step():
+    through = date(2026, 3, 31)
     with pytest.raises(ValueError, match=mentions("2026-03-31", LAST_STEP)):
-        _ = saas_ledger(through=date(2026, 3, 31))
+        _ = saas_ledger(through=through)
 
 
 def test_quarter_boundaries():
