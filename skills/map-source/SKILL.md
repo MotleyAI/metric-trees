@@ -6,9 +6,11 @@ description: Map a source database to the change-log contract of metric-trees, t
 # Map a source to the change-log contract
 
 The ledger reads a source only through a SLayer store. The store must hold one dataset for account changes
-(`account_changes`), one for line changes (`line_changes`) and one per lookup table the machine declares (the table's
-name), with fields named after the contract. `metric_trees.source.contract` lists the fields of each; a dated table
-also needs `valid_from`, the derived end `valid_to` and an as-of key over its keys from `valid_from`.
+(`account_changes`), one for line changes (`line_changes`), one per lookup table the machine declares (the table's
+name) and, when the machine names a `currency`, one for exchange rates (`fx_rates`), with fields named after the
+contract. These names are fixed: a second machine over the same database gets a store of its own.
+`metric_trees.source.contract` lists the fields of each; a dated table also needs `valid_from`, the derived end
+`valid_to` and an as-of key over its keys from `valid_from`.
 
 Work through the steps in order. Ask one question at a time and wait for the answer.
 
@@ -38,15 +40,20 @@ Ask, for each contract dataset:
   the latest recorded lookup row per key and start.
 - **Lookup tables:** the key columns, the value columns, and for a dated table the start column. A stored end column is
   not mapped; the end is derived after the as-of filter.
-- **The shape of each source:** a change log, state intervals, or several changes per day. Anything but a change log
-  with the rows wanted needs a transform (section 3).
+- **Exchange rates,** when the machine names a currency: the relation holding `currency`, `valid_from` and `rate`,
+  and optionally `recorded_at`. The rates convert every account's amounts into one reporting currency: a rate is units
+  of the account's currency per unit of the reporting currency, and amounts are divided by it. An account already in
+  the reporting currency needs a row with rate 1. The rate stays out of the value formula: the ledger is computed in
+  each account's own currency and translated afterwards.
+- **The shape of each source:** a change log, state intervals, period snapshots, or several changes per day. Anything
+  but a change log with the rows wanted needs a transform (section 3).
 
 Write the answers as a mapping file:
 
 ```json
 {"datasource": "<datasource>", "datasets": {
   "account_changes": {"relation": "<table>", "columns": {"account": "<column>", "...": "..."}},
-  "fx": {"dataset": "<dataset>", "columns": {"currency": "<field>", "valid_from": "<field>", "rate": "<field>"}}
+  "fx_rates": {"dataset": "<dataset>", "columns": {"currency": "<field>", "valid_from": "<field>", "rate": "<field>"}}
 }}
 ```
 
@@ -61,6 +68,7 @@ transform, names a transform's output as its `dataset`.
 | `intervals_to_changes` | the source holds state intervals | `keys`, `start`, `end`, `levels`; `stops` (default true) | `date`, `seq` 0, `stopped`, the keys and levels: a change row per start, and a stop row where an interval ends and none of its key starts that day |
 | `changes_to_days` | the source has several changes per day and only the day's last matters | `keys`, `date`, `seq`, `levels`; `stopped` (optional) | the last row per key and day; with `stopped`, without a stop that closes nothing |
 | `changes_to_intervals` | a consumer wants intervals | as the day level, plus `carried` (default empty) | `valid_from`, `valid_to`, the keys, levels and carried fields of each interval's opening row, with a range key |
+| `snapshots_to_changes` | the source holds period snapshots | `keys`, `date`, `levels`; `within` (optional: the parent's `dataset`, `keys`, `date`, `recorded_at`) | `date` as given, `seq` 0, the keys and levels: a change row per snapshot row; with `within`, also `stopped` and a stop row on the parent's next snapshot date when the row's keys have no snapshot then |
 
 What a transform expects of its source:
 
@@ -69,6 +77,9 @@ What a transform expects of its source:
   interval whose end is on or before its start does not exist.
 - **No overlapping intervals of one key.** They are not detected, and give a wrong change log.
 - **`stops: false` for a log with no stop,** such as account changes.
+- **Snapshots: account snapshots without `within`, line snapshots `within` the account snapshots.** The parent's keys
+  pair in order with the first of the entry's keys. Nothing stops after the parent's last snapshot, and when the
+  parent's snapshots skip a date, a missing line stops at the parent's next one.
 - **No key, level or carried field named like a generated field** (`date`, `seq`, `stopped`, `valid_from`, `valid_to`).
 - **`recorded_at` named in the transform, not in the contract dataset over it.** The transform drops the rows recorded
   after `as_of` before it derives anything and does not expose the field. Interval rows sharing keys and start keep the
@@ -98,6 +109,7 @@ Tied rows pass through a transform, and the data check or the read refuses them.
 2. `metric-trees check --machine <machine.json> --store <store> --data` also reports tied rows and what SLayer's own
    dataset validation finds, such as repeated starts of an as-of key.
 3. `metric-trees read --machine <machine.json> --store <store>` reads the steps and summarises their ledger; add
-   `--as-of <date>` to read as of a date. A refused read names the account, line, date and what is wrong.
+   `--as-of <date>` to read as of a date, and `--through <date>` to run the periods to the one holding that date. A
+   refused read names the account, line, date and what is wrong.
 
 Fix each finding in the source datasets or the mapping and run the step again until all three pass.

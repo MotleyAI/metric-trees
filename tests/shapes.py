@@ -82,6 +82,41 @@ def changes_to_intervals(
     return out
 
 
+def snapshots_to_changes(
+    rows: Iterable[Mapping[str, object]],
+    *,
+    entry: Mapping[str, object],
+    parents: Iterable[Mapping[str, object]] = (),
+    as_of: dt.date | None = None,
+) -> list[Row]:
+    """A change row per snapshot row, dated as given; with a `within` parent, also a stop row on the parent's next
+    snapshot date when the row's keys have no snapshot then; with `recorded_at`, only the rows recorded latest per keys
+    and date. Field names from a `snapshots_to_changes` entry."""
+    keys, levels, date = _names(entry, "keys"), _names(entry, "levels"), _name(entry, "date")
+    recorded_at = _optional(entry, "recorded_at")
+    own = visible(rows, recorded_at=recorded_at, as_of=as_of)
+    if recorded_at is not None:
+        own = _latest(own, slot=[*keys, date], recorded_at=recorded_at)
+    changes = [{k: r[k] for k in keys} | {"date": day(r[date]), "seq": 0} | {f: r[f] for f in levels} for r in own]
+    within = entry.get("within")
+    if within is None:
+        return changes
+    parent = cast(Mapping[str, object], within)
+    parent_keys, parent_date = _names(parent, "keys"), _name(parent, "date")
+    paired = keys[: len(parent_keys)]
+    dates: dict[Key, set[dt.date]] = defaultdict(set)
+    for p in visible(parents, recorded_at=_optional(parent, "recorded_at"), as_of=as_of):
+        dates[_key(p, parent_keys)].add(day(p[parent_date]))
+    held = {(_key(r, keys), day(r[date])) for r in own}
+    out: list[Row] = []
+    for r, change in zip(own, changes, strict=True):
+        out.append(change | {"stopped": False})
+        later = [d for d in dates.get(_key(r, paired), set()) if d > day(r[date])]
+        if later and (_key(r, keys), min(later)) not in held:
+            out.append(change | {"date": min(later), "stopped": True})
+    return out
+
+
 def without_repeats(rows: Iterable[Mapping[str, object]], *, keys: Sequence[str], levels: Sequence[str]) -> list[Row]:
     """Day-level rows without each non-stop row whose key's previous row is a non-stop row of equal levels."""
     out: list[Row] = []

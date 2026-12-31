@@ -64,43 +64,15 @@ class Combination(BaseModel):
     columns: dict[str, float]
 
 
-class PeriodState(BaseModel):
-    """An account's state at a period start: at the end of the day before."""
-
-    account: str
-    period: dt.date
-    state: str
-
-
-class AccountSnapshot(BaseModel):
-    """An account's state at the end of a period."""
-
-    account: str
-    period: dt.date
-    state: str
-    attributes: dict[str, str | None] = {}
-
-
-class LineSnapshot(BaseModel):
-    """A line's terms and attributes at the end of a period."""
-
-    account: str
-    line: str
-    period: dt.date
-    terms: dict[str, float | None] = {}
-    attributes: dict[str, str | None] = {}
-    booked_value: float | None = None
-
-
 class StepLog(BaseModel):
-    """Account changes, line steps, Shapley combinations and period-start states, as read as of `as_of`."""
+    """Account changes, line steps and Shapley combinations, as read as of `as_of`, with periods to `through`."""
 
     machine: StateMachine
     as_of: dt.date | None = None
+    through: dt.date | None = None  # None: the periods end with the last step's
     accounts: list[AccountChange] = []
     steps: list[LineStep] = []
     combinations: list[Combination] = []
-    states: list[PeriodState] = []
 
     @model_validator(mode="after")
     def _check(self) -> "StepLog":
@@ -109,13 +81,20 @@ class StepLog(BaseModel):
         self.combinations = sorted(
             self.combinations, key=lambda c: (c.account, c.line, c.date, c.seq, c.table, tuple(c.keys.values()))
         )
-        self.states = sorted(self.states, key=lambda s: (s.account, s.period))
         self._check_accounts()
         self._check_steps()
         if self.machine.lines is None:
             self._check_implicit_lines()
         self._check_combinations()
+        last = self.last_date
+        if self.through is not None and last is not None and self.through < last:
+            raise ValueError(f"The read's through date {self.through} is before its last step on {last}")
         return self
+
+    @property
+    def last_date(self) -> dt.date | None:
+        """The date of the last account change or line step."""
+        return max([*(r.date for r in self.accounts), *(s.date for s in self.steps)], default=None)
 
     @cached_property
     def account_changes(self) -> dict[str, list[AccountChange]]:
@@ -132,28 +111,6 @@ class StepLog(BaseModel):
         for c in self.combinations:
             rows[(c.account, c.line, (c.date, c.seq), c.table)][tuple(c.keys.values())] = c.columns
         return dict(rows)
-
-    @cached_property
-    def period_states(self) -> dict[tuple[str, dt.date], str]:
-        return {(s.account, s.period): s.state for s in self.states}
-
-    def attribute_at(self, *, account: str, line: str, attribute: str, period: dt.date) -> str | None:
-        """An account's or line's attribute value at period start, else its first value in the period."""
-        level = next(a.level for a in self.machine.attributes if a.name == attribute)
-        if level is Level.ACCOUNT:
-            rows = self.account_changes.get(account, [])
-            if not rows:
-                return None
-            row = _at_start(rows=rows, period=period)
-            return row.attributes.get(attribute)
-        steps = self.line_steps.get((account, line), [])
-        before = [s for s in steps if s.date < period]
-        if before and not before[-1].stopped:
-            return before[-1].attributes.get(attribute)
-        present = [s for s in steps if not s.stopped]
-        step = next((s for s in present if s.date >= period), None)
-        step = step or next((s for s in reversed(present) if s.date < period), None)
-        return None if step is None else step.attributes.get(attribute)
 
     def _check_accounts(self) -> None:
         states = {s.name for s in self.machine.states}
@@ -278,12 +235,6 @@ def _check_slot(
             keys = dict(zip(table.keys, values, strict=True))
             found = "no" if count == 0 else f"{count}"
             raise ValueError(f"{step.where}: {found} {table.name!r} row(s) for {keys}, a mix of before and after keys")
-
-
-def _at_start(*, rows: list[AccountChange], period: dt.date) -> AccountChange:
-    """The change in effect at period start, else the first one in the period."""
-    before = [r for r in rows if r.date < period]
-    return before[-1] if before else rows[0]
 
 
 def _grouped[R, K](rows: Iterable[R], *, key: Callable[[R], K]) -> dict[K, list[R]]:

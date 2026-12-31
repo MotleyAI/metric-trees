@@ -9,7 +9,7 @@ from stores import SAAS_STORE, Place, read_csv, save_dataset
 
 import metric_trees.source as source
 
-FX_FIELDS = {"currency", "valid_from", "valid_to", "rate", "recorded_at"}
+FX_FIELDS = {"currency", "valid_from", "rate", "recorded_at"}
 
 
 def test_reader_names_are_public():
@@ -20,28 +20,28 @@ def test_reader_names_are_public():
 
 
 def test_all_fields():
-    rows = source.read_dataset(storage=SAAS_STORE, dataset="fx")
+    rows = source.read_dataset(storage=SAAS_STORE, dataset="fx_rates")
     assert len(rows) == 4
     assert all(set(row) == FX_FIELDS for row in rows)
 
 
 def test_chosen_fields():
-    rows = source.read_dataset(storage=SAAS_STORE, dataset="fx", fields=["currency", "rate"])
-    expected = [{"currency": r["currency"], "rate": float(r["rate"])} for r in read_csv("fx.csv")]
+    rows = source.read_dataset(storage=SAAS_STORE, dataset="fx_rates", fields=["currency", "rate"])
+    expected = [{"currency": r["currency"], "rate": float(r["rate"])} for r in read_csv("fx_rates.csv")]
     assert canon(rows) == canon(expected)
 
 
 def test_as_of_a_date():
-    rows = source.read_dataset(storage=SAAS_STORE, dataset="fx", as_of=date(2026, 6, 1))
+    rows = source.read_dataset(storage=SAAS_STORE, dataset="fx_rates", as_of=date(2026, 6, 1))
     assert len(rows) == 3
-    assert canon(rows, without=["valid_to"]) == canon(
+    assert canon(rows) == canon(
         {
             "currency": r["currency"],
             "valid_from": date.fromisoformat(r["valid_from"]),
             "rate": float(r["rate"]),
             "recorded_at": None,
         }
-        for r in read_csv("fx.csv")
+        for r in read_csv("fx_rates.csv")
         if not r["recorded_at"]
     )
 
@@ -63,17 +63,17 @@ def test_unknown_dataset():
 
 
 def test_unknown_field():
-    with pytest.raises(ValueError, match=mentions("fx", "nope")):
-        _ = source.read_dataset(storage=SAAS_STORE, dataset="fx", fields=["currency", "nope"])
+    with pytest.raises(ValueError, match=mentions("fx_rates", "nope")):
+        _ = source.read_dataset(storage=SAAS_STORE, dataset="fx_rates", fields=["currency", "nope"])
 
 
 def test_decimal_column(tmp_path: Path, saas_db: Path):
     database = tmp_path / "saas.duckdb"
     _ = database.write_bytes(saas_db.read_bytes())
     with duckdb.connect(str(database)) as con:
-        _ = con.execute("ALTER TABLE fx ALTER rate TYPE DECIMAL(6, 4)")
+        _ = con.execute("ALTER TABLE fx_rates ALTER rate TYPE DECIMAL(6, 4)")
     store = scaffolded_store(tmp_path / "store", database=database)
-    rates = [row["rate"] for row in source.read_dataset(storage=store, dataset="fx")]
+    rates = [row["rate"] for row in source.read_dataset(storage=store, dataset="fx_rates")]
     assert sorted(str(rate) for rate in rates) == ["1.0", "1.0", "1.25", "1.25"]
     assert all(type(rate) is float for rate in rates)
 

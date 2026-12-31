@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from builders import FEB, JAN, MAR, acct, group, grouped, saas_ledger, simple_ledger, simple_line, truth_rows
+from builders import FEB, JAN, MAR, acct, group, grouped, saas_translated, simple_ledger, simple_line, truth_rows
 
 from metric_trees import (
     CauseMapping,
@@ -30,7 +30,7 @@ PURCHASE = (JAN, 0, "purchase", 200)
 
 
 def test_fixture_agrees():
-    result = compare_ledger(ledger=saas_ledger(), truth=truth_rows())
+    result = compare_ledger(ledger=saas_translated(), truth=truth_rows())
     assert result.mismatches == []
     assert result.only_in_truth == []
     assert result.only_in_ledger == []
@@ -144,7 +144,7 @@ def contract_truth() -> list[TruthRow]:
 
 
 def contract_ledger():
-    return grouped(saas_ledger(), group("contract", "seats", "discount", role=Role.CONTROLLED))
+    return grouped(saas_translated(), group("contract", "seats", "discount", role=Role.CONTROLLED))
 
 
 def test_two_terms_one_truth_cause():
@@ -164,13 +164,13 @@ def test_truth_causes_map_to_a_group():
 def test_several_transitions_one_truth_cause():
     rows = [r.model_copy(update={"cause": "left"}) if r.cause in ("cancel", "suspend") else r for r in truth_rows()]
     assert sum(r.cause == "left" for r in rows) == 4
-    ledger = grouped(saas_ledger(), group("lost", "cancel", "suspend"))
+    ledger = grouped(saas_translated(), group("lost", "cancel", "suspend"))
     result = compare_ledger(ledger=ledger, truth=rows, cause_map=[CauseMapping(truth="left", ledger="lost")])
     assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
 
 
 def test_ungrouped_ledger_against_a_grouped_truth():
-    result = compare_ledger(ledger=saas_ledger(), truth=contract_truth())
+    result = compare_ledger(ledger=saas_translated(), truth=contract_truth())
     assert [(k.account, k.line, k.date, k.seq, k.cause) for k in result.only_in_truth] == [
         ("a3", "a3-l1", DEAL, 0, "contract")
     ]

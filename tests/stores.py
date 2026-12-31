@@ -29,7 +29,7 @@ _CSV_TYPES = {
         "custom_seat_price": "DOUBLE",
     },
     "price": {"base_fee": "DOUBLE", "seat_price": "DOUBLE"},
-    "fx": {"valid_from": "DATE", "recorded_at": "DATE", "rate": "DOUBLE"},
+    "fx_rates": {"valid_from": "DATE", "recorded_at": "DATE", "rate": "DOUBLE"},
 }
 _SLAYER_TYPES = {
     "VARCHAR": "String",
@@ -41,7 +41,12 @@ _SLAYER_TYPES = {
 }
 LINE_KEYS = ["account", "line"]
 LINE_LEVELS = ["booked_value", "seats", "discount", "custom_seat_price", "product", "tier", "price_version"]
-_CSV_FILES = {"account_changes": "accounts.csv", "line_changes": "lines.csv", "price": "price.csv", "fx": "fx.csv"}
+_CSV_FILES = {
+    "account_changes": "accounts.csv",
+    "line_changes": "lines.csv",
+    "price": "price.csv",
+    "fx_rates": "fx_rates.csv",
+}
 
 
 class Place(BaseModel):
@@ -57,8 +62,8 @@ def read_csv(name: str) -> list[dict[str, str]]:
 
 
 def saas_database(path: Path, *, rename: Callable[[str], str] = lambda name: name) -> Path:
-    """The fixture's CSVs as DuckDB tables `account_changes`, `line_changes`, `price` and `fx`, names passed through
-    `rename` (relations and columns alike)."""
+    """The fixture's CSVs as DuckDB tables `account_changes`, `line_changes`, `price` and `fx_rates`, names passed
+    through `rename` (relations and columns alike)."""
     with duckdb.connect(str(path)) as con:
         for relation, name in _CSV_FILES.items():
             types = ", ".join(f"'{c}': '{t}'" for c, t in _CSV_TYPES[relation].items())

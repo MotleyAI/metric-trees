@@ -166,7 +166,7 @@ def test_term_and_transition_clash_refused():
         _ = simple_machine(value_terms=terms, value="(base + seat_price * seats) / cancel")
 
 
-@pytest.mark.parametrize("name", ["residual", "net_change", "endogenous", "churn"])
+@pytest.mark.parametrize("name", ["residual", "fx_changes", "net_change", "endogenous", "churn"])
 def test_reserved_cause_name_refused(name: str):
     transitions = [*simple_machine().transitions, Transition(name=name, source="churned", target="trial")]
     with pytest.raises(ValidationError, match=name):
@@ -180,9 +180,35 @@ def test_attribute_clash_with_line_change_refused():
 
 
 def test_line_change_clash_with_table_refused():
-    lines = Lines(added=LineChange(name="fx"), stopped=LineChange(name="line_stopped"))
-    with pytest.raises(ValidationError, match="fx"):
+    lines = Lines(added=LineChange(name="price"), stopped=LineChange(name="line_stopped"))
+    with pytest.raises(ValidationError, match="price"):
         _ = saas_machine(lines=lines)
+
+
+def test_table_named_like_the_rates_dataset_refused():
+    base = saas_machine()
+    rates = LookupTable(name="fx_rates", keys=["region"], columns=["rate"], dated=True)
+    terms = [*base.value_terms, Term(name="regional_rate", lookup=Lookup(table="fx_rates", column="rate"))]
+    tables, value = [*base.tables, rates], f"({base.value}) / regional_rate"
+    with pytest.raises(ValidationError, match="fx_rates"):
+        _ = saas_machine(tables=tables, value_terms=terms, value=value)
+
+
+def test_currency_named():
+    machine = saas_machine()
+    assert machine.currency == "currency"
+    assert next(a for a in machine.attributes if a.name == "currency").level is Level.ACCOUNT
+
+
+@pytest.mark.parametrize("name", ["money", "tier"])
+def test_undeclared_or_line_level_currency_refused(name: str):
+    with pytest.raises(ValidationError, match=name):
+        _ = saas_machine(currency=name)
+
+
+def test_no_currency():
+    assert saas_machine(currency=None).currency is None
+    assert simple_machine().currency is None
 
 
 def test_causes_in_order_with_roles():
@@ -201,17 +227,14 @@ def test_causes_in_order_with_roles():
         "seats",
         "discount",
         "custom_seat_price",
-        "currency",
         "product",
         "tier",
         "price_version",
-        "fx",
         "residual",
     ]
     roles = {c.name: c.role for c in causes}
     assert roles["tier"] is Role.ENDOGENOUS
     assert roles["price_version"] is Role.CONTROLLED
-    assert roles["fx"] is Role.EXOGENOUS
     assert roles["residual"] is Role.UNSPECIFIED
 
 

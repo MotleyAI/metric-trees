@@ -99,9 +99,9 @@ transitions:
 value_terms:
   - {name: seats, role: endogenous}
   - {name: list_price, role: controlled}
-  - {name: fx, role: exogenous}
-value: seats * list_price * fx
-attributes: [payment_period]
+value: seats * list_price
+attributes: [payment_period, currency]
+currency: currency  # the formula is in each account's currency; the rate comes in on translation
 ```
 
 The generic SaaS fixture in `examples/saas/machine.json` shows lines, lookups and a full value expression.
@@ -170,7 +170,7 @@ metrics:
   - {name: conversions, role: endogenous}
   - {name: entry_value}
   - {name: list_price, role: controlled}
-  - {name: fx, role: exogenous, baseline: PY}
+  - {name: fx_changes, role: exogenous, baseline: PY}
   - {name: churn, role: endogenous}
   - {name: expansion}
   - {name: contraction}

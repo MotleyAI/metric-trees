@@ -1,4 +1,5 @@
-"""The SaaS fixture end to end: change log read through SLayer, ledger, trees, grouping, baselines and display."""
+"""The SaaS fixture end to end: change log read through SLayer, ledger, translation into the reporting currency,
+trees, grouping, baselines and display."""
 
 import datetime as dt
 import json
@@ -20,6 +21,7 @@ from metric_trees import (
     group_causes,
     movements_tree,
     render,
+    translate_ledger,
 )
 from metric_trees.source import read_steps
 
@@ -33,7 +35,7 @@ TABLES = {
         {"date": "DATE", "seq": "BIGINT", "stopped": "BOOLEAN", "recorded_at": "DATE", "booked_value": "DOUBLE"},
     ),
     "price": ("price.csv", {"base_fee": "DOUBLE", "seat_price": "DOUBLE"}),
-    "fx": ("fx.csv", {"valid_from": "DATE", "recorded_at": "DATE", "rate": "DOUBLE"}),
+    "fx_rates": ("fx_rates.csv", {"valid_from": "DATE", "recorded_at": "DATE", "rate": "DOUBLE"}),
 }
 
 
@@ -53,7 +55,9 @@ def main() -> None:
         database = Path(tmp) / "saas.duckdb"
         load_csvs(database)
         os.environ["METRIC_TREES_SAAS_DB"] = str(database)
-        ledger = compute_ledger(read_steps(storage=SAAS / "store", machine=machine))
+        store = SAAS / "store"
+        local = compute_ledger(read_steps(storage=store, machine=machine))
+        ledger = translate_ledger(ledger=local, storage=store)
 
     movements = movements_tree(ledger=ledger)
     print("Movements (account_net), 2026-06 against the previous period")

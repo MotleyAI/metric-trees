@@ -2,6 +2,7 @@
   "entity": "account",
   "grain": "month",
   "initial": "lead",
+  "currency": "currency",
   "states": [
     {"name": "lead"},
     {"name": "trial"},
@@ -23,10 +24,9 @@
     {"name": "discount", "role": "controlled"},
     {"name": "custom_seat_price", "role": "controlled"},
     {"name": "base_fee", "lookup": {"table": "price", "column": "base_fee"}},
-    {"name": "seat_price", "lookup": {"table": "price", "column": "seat_price"}},
-    {"name": "fx_rate", "lookup": {"table": "fx", "column": "rate"}}
+    {"name": "seat_price", "lookup": {"table": "price", "column": "seat_price"}}
   ],
-  "value": "(base_fee + coalesce(custom_seat_price, seat_price) * seats) * (1 - discount) / fx_rate",
+  "value": "(base_fee + coalesce(custom_seat_price, seat_price) * seats) * (1 - discount)",
   "lines": {
     "added": {"name": "line_added"},
     "stopped": {"name": "line_stopped"},
@@ -41,7 +41,6 @@
     {"name": "price_version", "role": "controlled"}
   ],
   "tables": [
-    {"name": "price", "keys": ["product", "tier", "price_version"], "columns": ["base_fee", "seat_price"], "role": "controlled"},
-    {"name": "fx", "keys": ["currency"], "columns": ["rate"], "dated": true, "role": "exogenous"}
+    {"name": "price", "keys": ["product", "tier", "price_version"], "columns": ["base_fee", "seat_price"], "role": "controlled"}
   ]
 }

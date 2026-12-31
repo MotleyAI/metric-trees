@@ -3,13 +3,18 @@
 import datetime as dt
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from pathlib import Path
 
 from pydantic import BaseModel, PrivateAttr, model_validator
 
 from metric_trees.ledger import Ledger
-from metric_trees.models import NET_CHANGE, NONE_SEGMENT, Grain, Movement, PeriodEntry, Role
+from metric_trees.models import NET_CHANGE, NONE_SEGMENT, Grain, Level, Movement, PeriodEntry, Role
 from metric_trees.movements import MovementRule, movement_entries
+from metric_trees.source.queries import attribute_changes
+from metric_trees.source.run import Row, Runner, open_store, to_date, to_int, to_optional_text, to_text
 from metric_trees.tree import Decomposition, Metric, MetricTree, Operator, Partition
+
+Change = tuple[dt.date, int, bool, str | None]  # (date, seq, stopped, value) of one attribute change
 
 
 class Actual(BaseModel):
@@ -46,23 +51,29 @@ class GeneratedTree(BaseModel):
 
 
 def movements_tree(
-    *, ledger: Ledger, rule: MovementRule = MovementRule.ACCOUNT_NET, cut: str | None = None
+    *,
+    ledger: Ledger,
+    rule: MovementRule = MovementRule.ACCOUNT_NET,
+    cut: str | None = None,
+    storage: str | Path | None = None,
 ) -> GeneratedTree:
-    """net_change = new + expansion + contraction + churn + reactivation."""
-    partitions = _partitions(ledger=ledger, cut=cut)
+    """net_change = new + expansion + contraction + churn + reactivation; a cut reads its attribute from `storage`."""
+    partitions = _partitions(ledger=ledger, cut=cut, storage=storage)
     leaves = [Metric(name=m.value, partitions=partitions) for m in Movement]
     root = _sum(name=NET_CHANGE, operands=[m.name for m in leaves], partitions=partitions)
     tree = MetricTree(metrics=[root, *leaves])
     entries = movement_entries(ledger=ledger, rule=rule)
     return GeneratedTree(
         tree=tree,
-        actuals=_actuals(ledger=ledger, tree=tree, entries=entries, leaf=lambda e: str(e.movement), cut=cut),
+        actuals=_actuals(
+            ledger=ledger, tree=tree, entries=entries, leaf=lambda e: str(e.movement), cut=cut, storage=storage
+        ),
     )
 
 
-def drivers_tree(*, ledger: Ledger, cut: str | None = None) -> GeneratedTree:
-    """net_change = Σ role, each role = Σ its causes."""
-    partitions = _partitions(ledger=ledger, cut=cut)
+def drivers_tree(*, ledger: Ledger, cut: str | None = None, storage: str | Path | None = None) -> GeneratedTree:
+    """net_change = Σ role, each role = Σ its causes; a cut reads its attribute from `storage`."""
+    partitions = _partitions(ledger=ledger, cut=cut, storage=storage)
     causes = ledger.causes
     roles = [r for r in Role if any(c.role is r for c in causes)]
     metrics = [_sum(name=NET_CHANGE, operands=[r.value for r in roles], partitions=partitions)]
@@ -73,7 +84,9 @@ def drivers_tree(*, ledger: Ledger, cut: str | None = None) -> GeneratedTree:
     tree = MetricTree(metrics=metrics)
     return GeneratedTree(
         tree=tree,
-        actuals=_actuals(ledger=ledger, tree=tree, entries=ledger.period_entries, leaf=lambda e: e.cause, cut=cut),
+        actuals=_actuals(
+            ledger=ledger, tree=tree, entries=ledger.period_entries, leaf=lambda e: e.cause, cut=cut, storage=storage
+        ),
     )
 
 
@@ -86,11 +99,13 @@ def _sum(*, name: str, operands: list[str], partitions: list[Partition], role: R
     )
 
 
-def _partitions(*, ledger: Ledger, cut: str | None) -> list[Partition]:
+def _partitions(*, ledger: Ledger, cut: str | None, storage: str | Path | None) -> list[Partition]:
     if cut is None:
         return []
     if cut not in {a.name for a in ledger.machine.attributes}:
         raise ValueError(f"Cannot cut by {cut!r}: not an attribute of the machine")
+    if storage is None:
+        raise ValueError(f"A cut by {cut!r} needs the store the ledger was read from (storage=)")
     return [Partition(dimension=cut)]
 
 
@@ -101,9 +116,10 @@ def _actuals(
     entries: Iterable[PeriodEntry],
     leaf: Callable[[PeriodEntry], str],
     cut: str | None,
+    storage: str | Path | None,
 ) -> Actuals:
     """Leaf sums per period and segment, zero-filled, with every parent the sum of its children."""
-    segment = _segmenter(ledger=ledger, cut=cut) if cut else None
+    segment = None if cut is None or storage is None else _segmenter(ledger=ledger, cut=cut, storage=storage)
     sums: dict[tuple[str, dt.date, str | None], float] = defaultdict(float)
     segments: set[str] = set()
     for e in entries:
@@ -135,15 +151,43 @@ def _actuals(
     return Actuals(grain=ledger.machine.grain, periods=ledger.periods, values=rows)
 
 
-def _segmenter(*, ledger: Ledger, cut: str) -> Callable[[PeriodEntry], str]:
-    """An entry's segment: its account's or line's attribute value at period start, or first value in the period."""
+def _segmenter(*, ledger: Ledger, cut: str, storage: str | Path) -> Callable[[PeriodEntry], str]:
+    """An entry's segment: its account's or line's attribute value at period start, or first value in the period,
+    read from the store as of the ledger's date."""
+    account_level = next(a.level for a in ledger.machine.attributes if a.name == cut) is Level.ACCOUNT
+    rows = Runner(store=open_store(storage), as_of=ledger.as_of).run(
+        attribute_changes(machine=ledger.machine, attribute=cut)
+    )
+    changes: dict[tuple[str, str | None], list[Change]] = defaultdict(list)
+    for row in rows:
+        key = (to_text(row["account"]), None if account_level else to_text(row["line"]))
+        changes[key].append(_change(row, attribute=cut))
+    for held in changes.values():
+        held.sort(key=lambda c: (c[0], c[1]))
     cache: dict[tuple[str, str, dt.date], str] = {}
 
     def segment(e: PeriodEntry) -> str:
         key = (e.entity_id, e.line_id, e.period)
         if key not in cache:
-            value = ledger.steps.attribute_at(account=e.entity_id, line=e.line_id, attribute=cut, period=e.period)
+            held = changes.get((e.entity_id, None if account_level else e.line_id), [])
+            value = _value_at(changes=held, period=e.period)
             cache[key] = NONE_SEGMENT if value is None else value
         return cache[key]
 
     return segment
+
+
+def _change(row: Row, *, attribute: str) -> Change:
+    stopped = bool(row.get("stopped") or False)
+    return to_date(row["date"]), to_int(row["seq"]), stopped, to_optional_text(row[attribute])
+
+
+def _value_at(*, changes: list[Change], period: dt.date) -> str | None:
+    """The value in effect at period start, else the first value in the period, else the last before it."""
+    before = [c for c in changes if c[0] < period]
+    if before and not before[-1][2]:
+        return before[-1][3]
+    present = [c for c in changes if not c[2]]
+    change = next((c for c in present if c[0] >= period), None)
+    change = change or next((c for c in reversed(present) if c[0] < period), None)
+    return None if change is None else change[3]
