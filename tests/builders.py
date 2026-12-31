@@ -1,13 +1,21 @@
 """Fixture loaders, change-log row helpers and small machines shared by the tests."""
 
+import atexit
 import json
 import re
+import shutil
+import tempfile
 from collections.abc import Iterable, Mapping
 from datetime import date
 from pathlib import Path
 from typing import cast
 
-from stores import LINE_KEYS, LINE_LEVELS, SAAS, empty_store, read_csv
+import duckdb
+from pydantic import BaseModel
+from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.core.models import DatasourceConfig  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from stores import LINE_KEYS, LINE_LEVELS, SAAS, SAAS_STORE, empty_store, read_csv
 
 import metric_trees
 from metric_trees import (
@@ -26,7 +34,8 @@ from metric_trees import (
     TruthRow,
     compute_ledger,
 )
-from metric_trees.source import SourceMapping, read_rows, scaffold_datasets
+from metric_trees.source import DatasetMapping, SourceMapping, read_steps, scaffold_datasets
+from metric_trees.source.contract import FieldType, contracts
 
 JAN, FEB, MAR, APR, MAY, JUN = (date(2026, m, 1) for m in range(1, 7))
 
@@ -42,35 +51,126 @@ def saas_mapping() -> SourceMapping:
 
 
 def saas_tables() -> dict[str, list[dict[str, str]]]:
-    return {"price": read_csv("price.csv"), "fx": read_csv("fx.csv")}
+    return {"price": read_csv("price.csv"), "fx_rates": read_csv("fx_rates.csv")}
 
 
-_STEPS: dict[tuple[date | None, str], StepLog] = {}
+_ROWS_ROOT = Path(tempfile.mkdtemp(prefix="metric-trees-tests-"))
+_ = atexit.register(shutil.rmtree, _ROWS_ROOT, ignore_errors=True)
+_DUCKDB_TYPES = {
+    FieldType.STRING: "VARCHAR",
+    FieldType.INTEGER: "BIGINT",
+    FieldType.FLOAT: "DOUBLE",
+    FieldType.BOOLEAN: "BOOLEAN",
+    FieldType.DATE: "DATE",
+}
+_DEFAULTS: dict[str, object] = {"seq": 0, "stopped": False}
 
 
-def saas_steps(*, as_of: date | None = None, **machine_updates: object) -> StepLog:
-    """The fixture's CSVs through the rows input, cached per as_of and machine updates."""
-    key = (as_of, repr(sorted(machine_updates.items())))
-    if key not in _STEPS:
-        _STEPS[key] = read_rows(
-            machine=saas_machine(**machine_updates),
-            accounts=read_csv("accounts.csv"),
-            lines=read_csv("lines.csv"),
-            tables=saas_tables(),
-            as_of=as_of,
+def rows_store(
+    *,
+    machine: StateMachine,
+    accounts: Iterable[Mapping[str, object]],
+    lines: Iterable[Mapping[str, object]],
+    tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
+) -> Path:
+    """Rows loaded into a fresh DuckDB file, typed by the machine's contract, under a store scaffolded over it; empty
+    strings are nulls, and `seq` and `stopped` default to 0 and false."""
+    given = dict(tables or {})
+    needed = contracts(machine)
+    undeclared = sorted(set(given) - {c.name for c in needed})
+    if undeclared:
+        raise ValueError(f"Rows given for undeclared table(s) {undeclared}")
+    rows = {"account_changes": accounts, "line_changes": lines} | given
+    place = Path(tempfile.mkdtemp(dir=_ROWS_ROOT))
+    database = place / "rows.duckdb"
+    with duckdb.connect(str(database)) as con:
+        for contract in needed:
+            fields = contract.fields
+            columns = ", ".join(f'"{f}" {_DUCKDB_TYPES[k]}' for f, k in fields.items())
+            _ = con.execute(f'CREATE TABLE "{contract.name}" ({columns})')
+            values: list[list[object]] = []
+            for i, raw in enumerate(rows.get(contract.name, ())):
+                row = {k: None if v == "" else v for k, v in raw.items()}
+                unknown = sorted(set(row) - set(fields))
+                if unknown:
+                    raise ValueError(f"{contract.name} row {i}: unknown column(s) {unknown}")
+                values.append([_value(row.get(f), field=f, kind=k) for f, k in fields.items()])
+            if values:
+                _ = con.executemany(f'INSERT INTO "{contract.name}" VALUES ({", ".join("?" for _ in fields)})', values)
+    store = place / "store"
+    run_sync(
+        YAMLStorage(base_dir=str(store), embeddings=False).save_datasource(
+            DatasourceConfig(name="rows", type="duckdb", database=str(database))
         )
+    )
+    mapping = SourceMapping(
+        datasource="rows",
+        datasets={c.name: DatasetMapping(relation=c.name, columns={f: f for f in c.fields}) for c in needed},
+    )
+    _ = scaffold_datasets(machine=machine, mapping=mapping, storage=store)
+    return store
+
+
+def _value(value: object, *, field: str, kind: FieldType) -> object:
+    if value is None:
+        return _DEFAULTS.get(field)
+    return str(value) if kind is FieldType.STRING else value
+
+
+def read(*, storage: Path, machine: StateMachine, as_of: date | None, through: date | None) -> StepLog:
+    """`read_steps`, passing `through` only when given."""
+    if through is None:
+        return read_steps(storage=storage, machine=machine, as_of=as_of)
+    return read_steps(storage=storage, machine=machine, as_of=as_of, through=through)
+
+
+def saas_rows_store(**machine_updates: object) -> Path:
+    """The fixture's CSV rows under a store of their own, for machine variants the checked-in store cannot serve."""
+    machine = saas_machine(**machine_updates)
+    return small_saas_store(
+        accounts=read_csv("accounts.csv"), lines=read_csv("lines.csv"), tables=None, machine=machine
+    )
+
+
+_STEPS: dict[tuple[date | None, date | None, str], StepLog] = {}
+_STORES: dict[str, Path] = {}
+
+
+def saas_steps(*, as_of: date | None = None, through: date | None = None, **machine_updates: object) -> StepLog:
+    """The fixture read through its checked-in store, or through a store of its own when machine updates change the
+    contract; cached per as_of, through and updates."""
+    updates = repr(sorted(machine_updates.items()))
+    key = (as_of, through, updates)
+    if key not in _STEPS:
+        machine = saas_machine(**machine_updates)
+        store = SAAS_STORE
+        if contracts(machine) != contracts(saas_machine()):
+            if updates not in _STORES:
+                _STORES[updates] = saas_rows_store(**machine_updates)
+            store = _STORES[updates]
+        _STEPS[key] = read(storage=store, machine=machine, as_of=as_of, through=through)
     return _STEPS[key]
 
 
-_LEDGERS: dict[tuple[date | None, str], Ledger] = {}
+_LEDGERS: dict[tuple[date | None, date | None, str], Ledger] = {}
 
 
-def saas_ledger(*, as_of: date | None = None, **machine_updates: object) -> Ledger:
-    """The fixture's ledger, cached like `saas_steps`."""
-    key = (as_of, repr(sorted(machine_updates.items())))
+def saas_ledger(*, as_of: date | None = None, through: date | None = None, **machine_updates: object) -> Ledger:
+    """The fixture's ledger in each account's currency, cached like `saas_steps`."""
+    key = (as_of, through, repr(sorted(machine_updates.items())))
     if key not in _LEDGERS:
-        _LEDGERS[key] = compute_ledger(saas_steps(as_of=as_of, **machine_updates))
+        _LEDGERS[key] = compute_ledger(saas_steps(as_of=as_of, through=through, **machine_updates))
     return _LEDGERS[key]
+
+
+_TRANSLATED: dict[date | None, Ledger] = {}
+
+
+def saas_translated(*, as_of: date | None = None) -> Ledger:
+    """The fixture's ledger translated into the reporting currency through its checked-in store."""
+    if as_of not in _TRANSLATED:
+        _TRANSLATED[as_of] = metric_trees.translate_ledger(ledger=saas_ledger(as_of=as_of), storage=SAAS_STORE)
+    return _TRANSLATED[as_of]
 
 
 def truth_rows() -> list[TruthRow]:
@@ -232,16 +332,65 @@ def fx_row(*, currency: str = "USD", valid_from: date, rate: float, recorded_at:
     return {"currency": currency, "valid_from": valid_from, "recorded_at": recorded_at, "rate": rate}
 
 
+def eur_rates() -> list[Row]:
+    """An EUR rate of 1 from 2025, the reporting currency's."""
+    return [fx_row(currency="EUR", valid_from=date(2025, 1, 1), rate=1)]
+
+
+def surcharge_machine(**updates: object) -> StateMachine:
+    """The fixture's machine with its value multiplied by a dated `surcharge` table's `factor`, keyed by `region`."""
+    machine = saas_machine()
+    terms = [*machine.value_terms, Term(name="surcharge_factor", lookup=Lookup(table="surcharge", column="factor"))]
+    surcharge = LookupTable(name="surcharge", keys=["region"], columns=["factor"], dated=True, role=Role.EXOGENOUS)
+    fields: dict[str, object] = {
+        "value_terms": terms,
+        "value": f"({machine.value}) * surcharge_factor",
+        "tables": [*machine.tables, surcharge],
+    }
+    return saas_machine(**(fields | updates))
+
+
+def surcharge_row(*, region: str = "emea", valid_from: date, factor: float, recorded_at: date | None = None) -> Row:
+    return {"region": region, "valid_from": valid_from, "factor": factor, "recorded_at": recorded_at}
+
+
 def simple_steps(
-    *, accounts: Iterable[Row], lines: Iterable[Row], as_of: date | None = None, **updates: object
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    as_of: date | None = None,
+    through: date | None = None,
+    **updates: object,
 ) -> StepLog:
-    return read_rows(machine=simple_machine(**updates), accounts=accounts, lines=lines, as_of=as_of)
+    machine = simple_machine(**updates)
+    store = rows_store(machine=machine, accounts=accounts, lines=lines)
+    return read(storage=store, machine=machine, as_of=as_of, through=through)
 
 
 def simple_ledger(
-    *, accounts: Iterable[Row], lines: Iterable[Row], as_of: date | None = None, **updates: object
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    as_of: date | None = None,
+    through: date | None = None,
+    **updates: object,
 ) -> Ledger:
-    return compute_ledger(simple_steps(accounts=accounts, lines=lines, as_of=as_of, **updates))
+    return compute_ledger(simple_steps(accounts=accounts, lines=lines, as_of=as_of, through=through, **updates))
+
+
+def small_saas_store(
+    *,
+    accounts: Iterable[Mapping[str, object]],
+    lines: Iterable[Mapping[str, object]],
+    tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
+    machine: StateMachine | None = None,
+) -> Path:
+    """The rows under a store of their own; tables default to the fixture's that the machine's contract has."""
+    machine = machine or saas_machine()
+    if tables is None:
+        names = {c.name for c in contracts(machine)}
+        tables = {name: rows for name, rows in saas_tables().items() if name in names}
+    return rows_store(machine=machine, accounts=accounts, lines=lines, tables=tables)
 
 
 def small_saas_steps(
@@ -250,15 +399,12 @@ def small_saas_steps(
     lines: Iterable[Row],
     tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
     as_of: date | None = None,
+    through: date | None = None,
     **machine_updates: object,
 ) -> StepLog:
-    return read_rows(
-        machine=saas_machine(**machine_updates),
-        accounts=accounts,
-        lines=lines,
-        tables=saas_tables() if tables is None else tables,
-        as_of=as_of,
-    )
+    machine = saas_machine(**machine_updates)
+    store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
+    return read(storage=store, machine=machine, as_of=as_of, through=through)
 
 
 def small_saas_ledger(
@@ -267,10 +413,39 @@ def small_saas_ledger(
     lines: Iterable[Row],
     tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
     as_of: date | None = None,
+    through: date | None = None,
     **machine_updates: object,
 ) -> Ledger:
-    steps = small_saas_steps(accounts=accounts, lines=lines, tables=tables, as_of=as_of, **machine_updates)
+    steps = small_saas_steps(
+        accounts=accounts, lines=lines, tables=tables, as_of=as_of, through=through, **machine_updates
+    )
     return compute_ledger(steps)
+
+
+class Translated(BaseModel):
+    """A store, the ledger read from it and that ledger translated."""
+
+    store: Path
+    local: Ledger
+    translated: Ledger
+
+
+def small_saas_translated(
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    rates: Iterable[Row],
+    as_of: date | None = None,
+    through: date | None = None,
+    machine: StateMachine | None = None,
+) -> Translated:
+    """The rows read with the fixture's price table and these `fx_rates` rows, then translated."""
+    machine = machine or saas_machine()
+    tables = {"price": read_csv("price.csv"), "fx_rates": [*rates]}
+    store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
+    local = compute_ledger(read(storage=store, machine=machine, as_of=as_of, through=through))
+    translated = metric_trees.translate_ledger(ledger=local, storage=store)
+    return Translated(store=store, local=local, translated=translated)
 
 
 def scaffolded_store(
@@ -281,7 +456,7 @@ def scaffolded_store(
     return path
 
 
-TRANSFORM_KINDS = {"intervals_to_changes", "changes_to_days", "changes_to_intervals"}
+TRANSFORM_KINDS = {"intervals_to_changes", "changes_to_days", "changes_to_intervals", "snapshots_to_changes"}
 
 
 def days_entry(*, name: str = "line_days", dataset: str = "raw_lines", **updates: object) -> Row:

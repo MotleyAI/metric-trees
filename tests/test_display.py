@@ -2,7 +2,7 @@ import ast
 import sys
 from pathlib import Path
 
-from builders import JUN, grouped_saas_ledger
+from builders import JUN, saas_grouping, saas_translated
 
 import metric_trees.display
 from metric_trees import (
@@ -16,6 +16,7 @@ from metric_trees import (
     Scenario,
     drivers_tree,
     evaluate,
+    group_causes,
     render,
 )
 
@@ -124,7 +125,7 @@ def test_uses_only_the_standard_library():
 
 
 def test_grouped_drivers_tree():
-    drivers = drivers_tree(ledger=grouped_saas_ledger())
+    drivers = drivers_tree(ledger=group_causes(ledger=saas_translated(), grouping=saas_grouping()))
     evaluated = evaluate(
         tree=drivers.tree, actuals=drivers.actuals, period=JUN, providers=[PreviousPeriod(), PreviousYear()]
     )

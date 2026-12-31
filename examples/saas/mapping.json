@@ -42,8 +42,8 @@
         "seat_price": "seat_price"
       }
     },
-    "fx": {
-      "relation": "fx",
+    "fx_rates": {
+      "relation": "fx_rates",
       "columns": {
         "currency": "currency",
         "valid_from": "valid_from",

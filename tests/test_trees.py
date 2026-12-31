@@ -1,4 +1,5 @@
 from datetime import date
+from pathlib import Path
 
 import pytest
 from builders import (
@@ -8,31 +9,40 @@ from builders import (
     JUN,
     MAR,
     MAY,
+    STEP,
+    Row,
     acct,
     group,
     grouped,
     grouped_saas_ledger,
     saas_account,
+    saas_grouping,
     saas_ledger,
     saas_line,
+    saas_machine,
+    saas_translated,
     simple_ledger,
     simple_line,
     simple_machine,
-    small_saas_ledger,
+    small_saas_store,
     stop,
-    three_line_ledger,
 )
+from stores import SAAS_STORE
 
 from metric_trees import (
     GeneratedTree,
+    Ledger,
     Metric,
     MovementRule,
     Operator,
     Partition,
     Role,
+    compute_ledger,
     drivers_tree,
+    group_causes,
     movements_tree,
 )
+from metric_trees.source import read_steps
 
 LEDGER = saas_ledger()
 MOVEMENTS = ["new", "expansion", "contraction", "churn", "reactivation"]
@@ -46,6 +56,17 @@ def operands(generated: GeneratedTree, name: str) -> list[str]:
     (decomposition,) = by_name(generated)[name].decompositions
     assert decomposition.operator is Operator.SUM
     return decomposition.operands
+
+
+def grouped_translated() -> Ledger:
+    """The fixture's translated ledger under the example's grouping."""
+    return group_causes(ledger=saas_translated(), grouping=saas_grouping())
+
+
+def stored_ledger(*, accounts: list[Row], lines: list[Row]) -> tuple[Path, Ledger]:
+    """The rows' store and the ledger read from it."""
+    store = small_saas_store(accounts=accounts, lines=lines)
+    return store, compute_ledger(read_steps(storage=store, machine=saas_machine()))
 
 
 def value(generated: GeneratedTree, *, metric: str, period: date, segment: str | None = None) -> float:
@@ -98,7 +119,7 @@ def test_movements_actuals_follow_the_rule():
 
 
 def test_drivers_tree_shape():
-    generated = drivers_tree(ledger=LEDGER)
+    generated = drivers_tree(ledger=saas_translated())
     assert operands(generated, "net_change") == ["exogenous", "controlled", "endogenous", "unspecified"]
     assert operands(generated, "controlled") == ["discount", "custom_seat_price", "price_version"]
     assert operands(generated, "endogenous") == [
@@ -116,16 +137,23 @@ def test_drivers_tree_shape():
         "product",
         "tier",
     ]
-    assert operands(generated, "unspecified") == ["currency", "residual"]
+    assert operands(generated, "unspecified") == ["residual"]
     metrics = by_name(generated)
     assert metrics["seats"].role is Role.ENDOGENOUS
     assert metrics["price_version"].role is Role.CONTROLLED
-    assert metrics["fx"].role is Role.EXOGENOUS
+    assert metrics["fx_changes"].role is Role.EXOGENOUS
     assert metrics["residual"].role is Role.UNSPECIFIED
 
 
 def test_one_cause_role():
-    assert operands(drivers_tree(ledger=LEDGER), "exogenous") == ["fx"]
+    assert operands(drivers_tree(ledger=saas_translated()), "exogenous") == ["fx_changes"]
+
+
+def test_no_exogenous_cause_in_a_local_ledger():
+    generated = drivers_tree(ledger=LEDGER)
+    assert operands(generated, "net_change") == ["controlled", "endogenous", "unspecified"]
+    assert "exogenous" not in by_name(generated)
+    assert operands(generated, "unspecified") == ["residual"]
 
 
 def test_role_without_causes_left_out():
@@ -138,10 +166,10 @@ def test_role_without_causes_left_out():
 
 
 def test_drivers_actuals():
-    actuals = drivers_tree(ledger=LEDGER).actuals
+    actuals = drivers_tree(ledger=saas_translated()).actuals
     assert actuals.get(metric="unsuspend", period=JUN) == 145
     assert actuals.get(metric="endogenous", period=JUN) == 137
-    assert actuals.get(metric="fx", period=MAR) == 20
+    assert actuals.get(metric="fx_changes", period=MAR) == 20
     assert actuals.get(metric="exogenous", period=MAY) == -26
     assert actuals.get(metric="residual", period=FEB) == 7
 
@@ -176,26 +204,26 @@ def test_no_actuals_outside_the_data_range():
 
 
 def test_cut_adds_a_partition_to_every_node():
-    generated = movements_tree(ledger=LEDGER, cut="region")
+    generated = movements_tree(ledger=LEDGER, cut="region", storage=SAAS_STORE)
     assert all(m.partitions == [Partition(dimension="region")] for m in generated.tree.metrics)
 
 
 def test_null_attribute():
-    actuals = movements_tree(ledger=LEDGER, cut="region").actuals
+    actuals = movements_tree(ledger=saas_translated(), cut="region", storage=SAAS_STORE).actuals
     assert actuals.get(metric="contraction", period=MAR, segment="(none)") == -10
     assert actuals.get(metric="contraction", period=MAR, segment="emea") == 0
     assert actuals.get(metric="expansion", period=MAR, segment="americas") == 50
 
 
 def test_tier_changes_mid_period():
-    actuals = drivers_tree(ledger=LEDGER, cut="tier").actuals
+    actuals = drivers_tree(ledger=LEDGER, cut="tier", storage=SAAS_STORE).actuals
     assert actuals.get(metric="tier", period=FEB, segment="basic") == 60
     assert actuals.get(metric="tier", period=FEB, segment="pro") == 0
     assert actuals.get(metric="seats", period=FEB, segment="basic") == 50
 
 
 def test_line_starting_in_period_uses_first_value():
-    actuals = drivers_tree(ledger=LEDGER, cut="tier").actuals
+    actuals = drivers_tree(ledger=LEDGER, cut="tier", storage=SAAS_STORE).actuals
     assert actuals.get(metric="migration", period=MAR, segment="basic") == -70
     assert actuals.get(metric="migration", period=MAR, segment="pro") == 60
 
@@ -206,8 +234,8 @@ def test_line_starting_and_stopping_in_period():
         saas_line(line="l2", on=date(2026, 1, 5), tier="pro"),
         stop(line="l2", on=date(2026, 1, 20)),
     ]
-    ledger = small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
-    actuals = drivers_tree(ledger=ledger, cut="tier").actuals
+    store, ledger = stored_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
+    actuals = drivers_tree(ledger=ledger, cut="tier", storage=store).actuals
     assert actuals.get(metric="line_added", period=JAN, segment="pro") == 55
     assert actuals.get(metric="line_stopped", period=JAN, segment="pro") == -55
     assert actuals.get(metric="purchase", period=JAN, segment="basic") == 30
@@ -215,27 +243,63 @@ def test_line_starting_and_stopping_in_period():
 
 @pytest.mark.parametrize("cut", ["region", "tier"])
 def test_segments_sum(cut: str):
-    assert_segments_sum(drivers_tree(ledger=LEDGER, cut=cut))
+    assert_segments_sum(drivers_tree(ledger=LEDGER, cut=cut, storage=SAAS_STORE))
     for rule in MovementRule:
-        assert_segments_sum(movements_tree(ledger=LEDGER, rule=rule, cut=cut))
+        assert_segments_sum(movements_tree(ledger=LEDGER, rule=rule, cut=cut, storage=SAAS_STORE))
 
 
 @pytest.mark.parametrize("cut", ["region", "tier"])
 def test_cut_children_sum_to_parent(cut: str):
-    assert_children_sum(drivers_tree(ledger=LEDGER, cut=cut))
-    assert_children_sum(movements_tree(ledger=LEDGER, cut=cut))
+    assert_children_sum(drivers_tree(ledger=LEDGER, cut=cut, storage=SAAS_STORE))
+    assert_children_sum(movements_tree(ledger=LEDGER, cut=cut, storage=SAAS_STORE))
 
 
 def test_unknown_cut_refused():
     with pytest.raises(ValueError, match="colour"):
-        _ = drivers_tree(ledger=LEDGER, cut="colour")
+        _ = drivers_tree(ledger=LEDGER, cut="colour", storage=SAAS_STORE)
+
+
+def test_cut_without_a_store_refused():
+    with pytest.raises(ValueError, match="store"):
+        _ = drivers_tree(ledger=LEDGER, cut="region")
+    with pytest.raises(ValueError, match="store"):
+        _ = movements_tree(ledger=LEDGER, cut="region")
+
+
+def test_cut_through_the_store_matches_the_fixture():
+    actuals = drivers_tree(ledger=LEDGER, cut="region", storage=SAAS_STORE).actuals
+    assert actuals.get(metric="unsuspend", period=JUN, segment="americas") == 145
+    assert actuals.get(metric="win_back", period=JUN, segment="emea") == 28
+    assert actuals.get(metric="suspend", period=MAY, segment="(none)") == -80
+    assert actuals.get(metric="seats", period=MAR, segment="americas") == 30
+
+
+def test_cut_as_of_the_ledgers_date():
+    lines = [
+        saas_line(on=JAN),
+        saas_line(on=FEB, tier="pro") | {"recorded_at": APR},
+        saas_line(on=date(2026, 3, 10), seats=3),
+    ]
+    store = small_saas_store(accounts=[saas_account(on=JAN, state="active")], lines=lines)
+    ledger = compute_ledger(read_steps(storage=store, machine=saas_machine(), as_of=date(2026, 3, 15)))
+    actuals = drivers_tree(ledger=ledger, cut="tier", storage=store).actuals
+    assert actuals.get(metric="seats", period=MAR, segment="basic") == 20
+    assert actuals.get(metric="seats", period=MAR, segment="pro") == 0
+
+
+def test_cut_of_a_translated_ledger():
+    generated = drivers_tree(ledger=saas_translated(), cut="region", storage=SAAS_STORE)
+    assert value(generated, metric="fx_changes", period=MAR, segment="americas") == 20
+    assert value(generated, metric="fx_changes", period=MAY, segment="americas") == -26
+    assert value(generated, metric="fx_changes", period=MAR, segment="emea") == 0
+    assert_segments_sum(generated)
 
 
 GROUP_MEMBERS = ["discount", "custom_seat_price", "price_version", "cancel", "suspend", "win_back", "unsuspend"]
 
 
 def test_grouped_drivers_tree_shape():
-    generated = drivers_tree(ledger=grouped_saas_ledger())
+    generated = drivers_tree(ledger=grouped_translated())
     assert operands(generated, "net_change") == ["exogenous", "controlled", "endogenous", "unspecified"]
     assert operands(generated, "controlled") == ["pricing"]
     assert operands(generated, "endogenous") == [
@@ -281,7 +345,7 @@ def test_grouped_drivers_actuals():
 def test_grouping_keeps_net_change_and_role_totals():
     ungrouped = drivers_tree(ledger=LEDGER).actuals
     regrouped = drivers_tree(ledger=grouped_saas_ledger()).actuals
-    for metric in ["net_change", "exogenous", "controlled", "endogenous", "unspecified"]:
+    for metric in ["net_change", "controlled", "endogenous", "unspecified"]:
         for period in LEDGER.periods:
             assert regrouped.get(metric=metric, period=period) == pytest.approx(
                 ungrouped.get(metric=metric, period=period)
@@ -301,22 +365,31 @@ def test_movements_tree_of_a_grouped_ledger():
 @pytest.mark.parametrize("cut", ["region", "tier"])
 def test_cut_on_a_grouped_ledger(cut: str):
     ledger = grouped_saas_ledger()
-    generated = drivers_tree(ledger=ledger, cut=cut)
+    generated = drivers_tree(ledger=ledger, cut=cut, storage=SAAS_STORE)
     assert_segments_sum(generated)
     assert_children_sum(generated)
     for rule in MovementRule:
-        assert_segments_sum(movements_tree(ledger=ledger, rule=rule, cut=cut))
+        assert_segments_sum(movements_tree(ledger=ledger, rule=rule, cut=cut, storage=SAAS_STORE))
 
 
 def test_cut_segments_of_a_group_node():
-    actuals = drivers_tree(ledger=grouped_saas_ledger(), cut="region").actuals
+    actuals = drivers_tree(ledger=grouped_saas_ledger(), cut="region", storage=SAAS_STORE).actuals
     assert actuals.get(metric="regained", period=JUN, segment="americas") == 145
     assert actuals.get(metric="regained", period=JUN, segment="emea") == 28
     assert actuals.get(metric="lost", period=MAY, segment="(none)") == -80
 
 
 def test_cut_on_a_grouped_ledger_with_a_dropped_entry():
-    generated = drivers_tree(ledger=grouped(three_line_ledger(), group("plan", "seats", "tier")), cut="tier")
+    lines = [
+        saas_line(line="l1", on=JAN),
+        saas_line(line="l1", on=STEP, seats=3, tier="pro"),
+        saas_line(line="l2", on=JAN, seats=5),
+        saas_line(line="l2", on=STEP, seats=2 + 2e-11, tier="pro"),
+        saas_line(line="l3", on=JAN),
+        saas_line(line="l3", on=STEP, seats=3, tier="pro", discount=0.5),
+    ]
+    store, ledger = stored_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
+    generated = drivers_tree(ledger=grouped(ledger, group("plan", "seats", "tier")), cut="tier", storage=store)
     assert_segments_sum(generated)
     assert_children_sum(generated)
     assert value(generated, metric="plan", period=FEB, segment="basic") == pytest.approx(95.41666666666666)
