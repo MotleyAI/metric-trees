@@ -25,6 +25,7 @@ from builders import (
     simple_ledger,
     simple_line,
     simple_machine,
+    simple_steps,
     small_saas_ledger,
     small_saas_steps,
     small_saas_store,
@@ -620,11 +621,11 @@ def test_declared_pairs_book_as_without_paths():
     )
 
 
-def trial_to_churned(**machine_updates: object) -> Ledger:
+def trial_to_churned() -> Ledger:
     """A fixture account in trial in January and churned in February, its line worth 50 throughout."""
     accounts = [saas_account(on=JAN, state="trial"), saas_account(on=FEB, state="churned")]
     lines = [saas_line(on=JAN, seats=3), saas_line(on=FEB, seats=3)]
-    return small_saas_ledger(accounts=accounts, lines=lines, transition_paths=True, **machine_updates)
+    return small_saas_ledger(accounts=accounts, lines=lines, transition_paths=True)
 
 
 def test_through_a_valued_state_between_unvalued_ones():
@@ -670,15 +671,24 @@ def test_no_path_refused():
         saas_account(on=FEB, state="churned"),
         saas_account(on=MAR, state="trial"),
     ]
+    steps = small_saas_steps(accounts=accounts, lines=[saas_line(on=JAN)], transition_paths=True)
     with pytest.raises(ValueError, match=mentions("a1", "2026-03-01", "churned", "trial")):
-        _ = small_saas_ledger(accounts=accounts, lines=[saas_line(on=JAN)], transition_paths=True)
+        _ = compute_ledger(steps)
 
 
 def test_tied_paths_refused():
     accounts = [acct(on=JAN, state="lead"), acct(on=FEB, state="active")]
+    machine = tied_machine()
+    steps = simple_steps(
+        accounts=accounts,
+        lines=[simple_line(on=JAN)],
+        transition_paths=True,
+        states=machine.states,
+        transitions=machine.transitions,
+    )
     names = ("a1", "2026-02-01", "lead", "active", "demo_start", "demo_conversion", "trial_start", "conversion")
     with pytest.raises(ValueError, match=mentions(*names)):
-        _ = path_ledger(accounts=accounts, lines=[simple_line(on=JAN)], machine=tied_machine())
+        _ = compute_ledger(steps)
 
 
 # Path step counts

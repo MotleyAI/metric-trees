@@ -24,6 +24,7 @@ class _Arguments(BaseModel):
     data: bool = False
     as_of: dt.date | None = None
     through: dt.date | None = None
+    transition_paths: bool = False
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -42,7 +43,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         for problem in problems:
             print(problem)
         return 1 if problems else 0
-    steps = read_steps(storage=args.store, machine=machine, as_of=args.as_of, through=args.through)
+    steps = read_steps(
+        storage=args.store,
+        machine=machine,
+        as_of=args.as_of,
+        through=args.through,
+        transition_paths=args.transition_paths,
+    )
     ledger = compute_ledger(steps)
     print(f"{len(steps.account_changes)} accounts, {len(steps.steps)} steps, {len(ledger.entries)} entries")
     print(f"periods {ledger.periods[0]} to {ledger.periods[-1]}" if ledger.periods else "no periods")
@@ -59,6 +66,11 @@ def _parser() -> argparse.ArgumentParser:
     read = _shared(commands.add_parser("read", help="read the store's steps and summarise their ledger"))
     _ = read.add_argument("--as-of", help="read the rows recorded on or before this date (YYYY-MM-DD)")
     _ = read.add_argument("--through", help="run the periods to the one holding this date (YYYY-MM-DD)")
+    _ = read.add_argument(
+        "--transition-paths",
+        action="store_true",
+        help="book an undeclared state change along its shortest path of declared transitions",
+    )
     return parser
 
 

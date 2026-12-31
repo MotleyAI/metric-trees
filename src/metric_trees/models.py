@@ -1,7 +1,7 @@
 """The state machine a metric tree is generated from, and the ledger it produces."""
 
 import datetime as dt
-from collections import Counter
+from collections import Counter, defaultdict
 from enum import StrEnum
 from typing import cast
 
@@ -210,6 +210,7 @@ class StateMachine(BaseModel):
     currency: str | None = None  # the account attribute holding each account's currency code
 
     _expression: Expression = PrivateAttr()
+    _paths: dict[tuple[str, str], list[Transition] | str] = PrivateAttr(default_factory=dict)  # path or why none
 
     @field_validator("attributes", mode="before")
     @classmethod
@@ -232,6 +233,8 @@ class StateMachine(BaseModel):
                 raise ValueError(f"Transition {t.name!r} refers to unknown state(s) {unknown}")
             if t.source == t.target:
                 raise ValueError(f"Transition {t.name!r} starts and ends in {t.source!r}")
+        _one_transition_per_pair(self.transitions)
+        self._paths = {}
         valued = {s.name for s in self.states if s.valued}
         for t in self.transitions:
             _check_movement(transition=t, valued=valued)
@@ -324,6 +327,16 @@ class StateMachine(BaseModel):
     def transition(self, *, source: str, target: str) -> Transition | None:
         return next((t for t in self.transitions if (t.source, t.target) == (source, target)), None)
 
+    def path(self, *, source: str, target: str) -> list[Transition]:
+        """The unique shortest chain of transitions from `source` to `target`; refuses no path or tied paths."""
+        pair = (source, target)
+        if pair not in self._paths:
+            self._paths[pair] = _shortest_path(transitions=self.transitions, source=source, target=target)
+        found = self._paths[pair]
+        if isinstance(found, str):
+            raise ValueError(found)
+        return found
+
     @property
     def causes(self) -> list[Cause]:
         """Every cause, in display order: transitions, line changes, terms, key attributes, dated tables, residual."""
@@ -398,6 +411,40 @@ def _check_movement(*, transition: Transition, valued: set[str]) -> None:
         raise ValueError(f"Transition {transition.name!r}: churn must leave a valued state for an unvalued one")
     if movement in (Movement.NEW, Movement.REACTIVATION) and not enters:
         raise ValueError(f"Transition {transition.name!r}: {movement.value} must enter a valued state")
+
+
+def _one_transition_per_pair(transitions: list[Transition]) -> None:
+    seen: dict[tuple[str, str], Transition] = {}
+    for t in transitions:
+        first = seen.setdefault((t.source, t.target), t)
+        if first is not t:
+            raise ValueError(
+                f"Transitions {first.name!r} and {t.name!r} both go from {t.source!r} to {t.target!r}; declare one"
+            )
+
+
+def _shortest_path(*, transitions: list[Transition], source: str, target: str) -> list[Transition] | str:
+    """Breadth-first from `source`: the unique shortest path to `target`, or why there is none."""
+    leaving: dict[str, list[Transition]] = defaultdict(list)
+    for t in transitions:
+        leaving[t.source].append(t)
+    paths: dict[str, list[list[Transition]]] = {source: [[]]}  # state → every shortest path reaching it
+    frontier = [source]
+    while frontier and target not in paths:
+        reached: dict[str, list[list[Transition]]] = defaultdict(list)
+        for state in frontier:
+            for t in leaving[state]:
+                if t.target not in paths:
+                    reached[t.target] += [[*p, t] for p in paths[state]]
+        paths |= reached
+        frontier = list(reached)
+    found = paths.get(target)
+    if found is None:
+        return f"no path of declared transitions from {source!r} to {target!r}"
+    if len(found) > 1:
+        tied = sorted(" → ".join(t.name for t in p) for p in found)
+        return f"tied shortest paths from {source!r} to {target!r}: {'; '.join(tied)}"
+    return found[0]
 
 
 def no_duplicates(*, kind: str, names: list[str]) -> None:

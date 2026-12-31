@@ -27,21 +27,21 @@
 
 ## 3. Implementation (pr-implement)
 
-- [ ] 3.1 `models.py`: refuse a duplicate state pair; `StateMachine.path(source=, target=)` returning the unique
+- [x] 3.1 `models.py`: refuse a duplicate state pair; `StateMachine.path(source=, target=)` returning the unique
   shortest path, or saying there is none or naming the tied paths, computed once per machine (breadth-first over the
   transitions, counting shortest paths). Verify: `tests/test_state_machine.py`.
-- [ ] 3.2 `steps.py`: `StepLog.transition_paths: bool = False`. `source/reader.py`: `read_steps(...,
+- [x] 3.2 `steps.py`: `StepLog.transition_paths: bool = False`. `source/reader.py`: `read_steps(...,
   transition_paths=False)` passes it. Verify: `tests/test_steps.py`, `tests/test_source.py`.
-- [ ] 3.3 `ledger.py`: `_transition` books along the path (one code path for declared pairs and paths when the option
+- [x] 3.3 `ledger.py`: `_transition` books along the path (one code path for declared pairs and paths when the option
   is on; length 1 only when off, with today's message): stretches cut at intermediate unvalued states, each stretch's
   change to its last transition. Counts and cohort tallies loop over the path's transitions in order, updating
   `entered` before each (design 14). `valued_before` sees the states a path step passed through (design 13). Verify:
   `tests/test_ledger.py`, `tests/test_movements.py`.
-- [ ] 3.4 `compare.py`: `CompareMode.PERIOD`, keys at the period start of the ledger's grain, unlined rows per period.
+- [x] 3.4 `compare.py`: `CompareMode.PERIOD`, keys at the period start of the ledger's grain, unlined rows per period.
   Verify: `tests/test_compare.py`.
-- [ ] 3.5 `source/cli.py`: `read --transition-paths`. Verify: `tests/test_cli.py`.
-- [ ] 3.6 Docs: `docs/design.md` (the snapshot input, "The machine is the contract", "Ground truth" with `period`),
+- [x] 3.5 `source/cli.py`: `read --transition-paths`. Verify: `tests/test_cli.py`.
+- [x] 3.6 Docs: `docs/design.md` (the snapshot input, "The machine is the contract", "Ground truth" with `period`),
   `README.md` where it lists read options or comparator modes. Verify: the docs name `transition_paths` and `period`.
-- [ ] 3.7 `uv run ruff check src tests examples`, `uv run ruff format`, the type check and the local test scope pass.
+- [x] 3.7 `uv run ruff check src tests examples`, `uv run ruff format`, the type check and the local test scope pass.
   DEV-2964 archives first: no delta here modifies a requirement DEV-2964 modifies, so neither change's archive
   rewrites the other's.

@@ -37,6 +37,7 @@ class CauseMapping(BaseModel):
 class CompareMode(StrEnum):
     ATOMIC = "atomic"  # per (account, line, date, seq, cause)
     AGGREGATE = "aggregate"  # per (account, line, date, cause), summed over seq
+    PERIOD = "period"  # per (account, line, period of the ledger's grain, cause), summed over dates and seq
 
 
 class ComparisonKey(BaseModel):
@@ -44,8 +45,8 @@ class ComparisonKey(BaseModel):
 
     account: str
     line: str | None
-    date: dt.date
-    seq: int | None  # None in aggregate mode
+    date: dt.date  # the period's start in period mode
+    seq: int | None  # None in aggregate and period mode
     cause: str
 
 
@@ -74,18 +75,20 @@ def compare_ledger(
     """Mismatched amounts beyond `tolerance`, and keys on only one side; truth causes renamed by `cause_map`."""
     rows = [r for r in truth if r.amount != 0]
     renamed = {m.truth: m.ledger for m in cause_map}
-    atomic = mode is CompareMode.ATOMIC
 
-    unlined = {
-        (r.account, r.date, r.seq if atomic else None, renamed.get(r.cause, r.cause)) for r in rows if r.line is None
-    }
+    def when(day: dt.date, seq: int) -> tuple[dt.date, int | None]:
+        if mode is CompareMode.PERIOD:
+            return ledger.machine.grain.start(day), None
+        return day, seq if mode is CompareMode.ATOMIC else None
+
+    unlined = {(r.account, *when(r.date, r.seq), renamed.get(r.cause, r.cause)) for r in rows if r.line is None}
 
     def key(*, account: str, line: str | None, day: dt.date, seq: int, cause: str) -> ComparisonKey:
-        kept_seq = seq if atomic else None
+        kept_day, kept_seq = when(day, seq)
         return ComparisonKey(
             account=account,
-            line=None if (account, day, kept_seq, cause) in unlined else line,
-            date=day,
+            line=None if (account, kept_day, kept_seq, cause) in unlined else line,
+            date=kept_day,
             seq=kept_seq,
             cause=cause,
         )

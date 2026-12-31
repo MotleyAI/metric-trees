@@ -89,8 +89,10 @@ metric-trees check --machine machine.json --store store --data
 metric-trees read --machine machine.json --store store --through 2026-12-31
 ```
 
-`read_steps(storage=..., machine=..., as_of=None, through=None)` returns the `StepLog` that `compute_ledger` takes;
-`through` runs the periods to the one holding that date. The contract dataset names are fixed, so a second machine
+`read_steps(storage=..., machine=..., as_of=None, through=None, transition_paths=False)` returns the `StepLog` that
+`compute_ledger` takes; `through` runs the periods to the one holding that date. `transition_paths`
+(`--transition-paths`) is for sources such as period snapshots that can skip states: a state change no transition
+declares is booked along the shortest path of declared transitions, where the plain read refuses it. The contract dataset names are fixed, so a second machine
 over the same database gets a store of its own. Rows that are in no database are loaded into one first (for CSV
 files, DuckDB's `read_csv`), as the example does. The fixture's store reads its DuckDB file from
 `${METRIC_TREES_SAAS_DB}`, which SLayer 2.7 resolves on every read of the store, `check` included.

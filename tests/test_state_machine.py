@@ -258,8 +258,9 @@ def test_grain_periods(grain: Grain, day: date, start: date, next_start: date):
 
 def test_two_transitions_on_one_pair_refused():
     non_payment = Transition(name="non_payment", source="active", target="churned", movement=Movement.CHURN)
+    transitions = [*saas_machine().transitions, non_payment]
     with pytest.raises(ValidationError, match=mentions("active", "churned", "cancel", "non_payment")):
-        _ = saas_machine(transitions=[*saas_machine().transitions, non_payment])
+        _ = saas_machine(transitions=transitions)
 
 
 def path(machine: StateMachine, source: str, target: str) -> list[str]:
@@ -295,10 +296,12 @@ def test_path_ignores_the_order_transitions_are_declared_in():
 
 def test_tied_paths():
     names = ("lead", "active", "demo_start", "demo_conversion", "trial_start", "conversion")
+    machine = tied_machine()
     with pytest.raises(ValueError, match=mentions(*names)):
-        _ = tied_machine().path(source="lead", target="active")
+        _ = machine.path(source="lead", target="active")
 
 
 def test_no_path():
+    machine = saas_machine()
     with pytest.raises(ValueError, match=mentions("churned", "trial")):
-        _ = saas_machine().path(source="churned", target="trial")
+        _ = machine.path(source="churned", target="trial")

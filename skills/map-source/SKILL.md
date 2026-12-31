@@ -109,7 +109,8 @@ Tied rows pass through a transform, and the data check or the read refuses them.
 2. `metric-trees check --machine <machine.json> --store <store> --data` also reports tied rows and what SLayer's own
    dataset validation finds, such as repeated starts of an as-of key.
 3. `metric-trees read --machine <machine.json> --store <store>` reads the steps and summarises their ledger; add
-   `--as-of <date>` to read as of a date, and `--through <date>` to run the periods to the one holding that date. A
-   refused read names the account, line, date and what is wrong.
+   `--as-of <date>` to read as of a date, `--through <date>` to run the periods to the one holding that date, and
+   `--transition-paths` for snapshots, whose state changes may skip states no transition joins directly. A refused
+   read names the account, line, date and what is wrong.
 
 Fix each finding in the source datasets or the mapping and run the step again until all three pass.
