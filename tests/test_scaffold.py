@@ -4,20 +4,31 @@ from pathlib import Path
 import duckdb
 import pytest
 from builders import (
+    JAN,
     KEYLESS_BY_CAUSE,
     KEYLESS_ROWS,
+    MAR,
+    MAY,
     Row,
     by_cause,
     changes_entry,
     days_entry,
+    eur_rates,
+    fx_row,
     intervals_entry,
     keyless_machine,
     mentions,
+    rows_store,
+    saas_account,
     saas_ledger,
+    saas_line,
     saas_machine,
     saas_mapping,
     saas_steps,
+    saas_translated,
     scaffolded_store,
+    surcharge_machine,
+    surcharge_row,
     transformed_mapping,
 )
 from stores import (
@@ -33,7 +44,8 @@ from stores import (
     table_dataset,
 )
 
-from metric_trees import compute_ledger
+import metric_trees
+from metric_trees import StateMachine, compute_ledger
 from metric_trees.source import (
     ChangesToDays,
     ChangesToIntervals,
@@ -42,13 +54,22 @@ from metric_trees.source import (
     SourceMapping,
     check_store,
     data_check,
+    read_dataset,
     read_steps,
     scaffold_datasets,
 )
 from metric_trees.source.checks import validation_findings
+from metric_trees.source.contract import FieldType, contracts
 from metric_trees.source.run import open_store
 
-CONTRACT = ["account_changes", "line_changes", "price", "fx"]
+CONTRACT = ["account_changes", "line_changes", "price", "fx_rates"]
+SQL_TYPES = {
+    FieldType.STRING: "VARCHAR",
+    FieldType.INTEGER: "BIGINT",
+    FieldType.FLOAT: "DOUBLE",
+    FieldType.BOOLEAN: "BOOLEAN",
+    FieldType.DATE: "DATE",
+}
 
 
 def renamed(name: str) -> str:
@@ -88,7 +109,9 @@ def test_scaffolded_store_reads_under_other_names(tmp_path: Path):
     store = scaffolded_store(tmp_path / "store", database=database, mapping=renamed_mapping())
     assert check_store(storage=store, machine=saas_machine()) == []
     steps = read_steps(storage=store, machine=saas_machine())
-    assert compute_ledger(steps).entries == saas_ledger().entries
+    ledger = compute_ledger(steps)
+    assert ledger.entries == saas_ledger().entries
+    assert metric_trees.translate_ledger(ledger=ledger, storage=store).entries == saas_translated().entries
     as_of = date(2026, 6, 1)
     assert read_steps(storage=store, machine=saas_machine(), as_of=as_of) == saas_steps(as_of=as_of)
 
@@ -100,6 +123,8 @@ def test_fixture_store_is_scaffold_output(tmp_path: Path):
         assert written is not None, name
         assert checked_in is not None, name
         assert written.model_dump() == checked_in.model_dump(), name
+    datasets = sorted(f.name for f in SAAS_STORE.rglob("*.dataset.yaml"))
+    assert datasets == sorted(f"{name}.dataset.yaml" for name in CONTRACT)
 
 
 def test_source_without_recorded_at(tmp_path: Path, saas_db: Path):
@@ -116,7 +141,12 @@ def test_source_without_recorded_at(tmp_path: Path, saas_db: Path):
     assert any(s.line == "a1-l1" and s.date == date(2026, 6, 1) for s in everything.steps)
 
 
-CSV_FILES = {"account_changes": "accounts.csv", "line_changes": "lines.csv", "price": "price.csv", "fx": "fx.csv"}
+CSV_FILES = {
+    "account_changes": "accounts.csv",
+    "line_changes": "lines.csv",
+    "price": "price.csv",
+    "fx_rates": "fx_rates.csv",
+}
 
 
 def intermediate_datasets(store: Path) -> SourceMapping:
@@ -156,19 +186,85 @@ def test_scaffold_over_a_dataset(tmp_path: Path):
     assert check_store(storage=store, machine=saas_machine()) == []
     assert compute_ledger(read_steps(storage=store, machine=saas_machine())).entries == saas_ledger().entries
 
-    # End derived after the as-of filter: the USD line changes on May 10, after the May 1 rate recorded on Jun 15.
+
+def dataset_backed_store(path: Path, *, machine: StateMachine, rows: dict[str, list[Row]]) -> Path:
+    """Each contract dataset's rows as a `src_<name>` table of `src_<field>` columns, a `raw_<name>` dataset renaming
+    them to `raw_<field>`, and the contract scaffolded over those datasets."""
+    database = path / "source.duckdb"
+    datasets: dict[str, DatasetMapping] = {}
+    store = empty_store(path / "store", database=database)
     with duckdb.connect(str(database)) as con:
-        _ = con.execute(
-            "INSERT INTO src_line_changes VALUES "
-            + "('a2', 'a2-l1', DATE '2026-05-10', 0, false, NULL, NULL, 7, 0, NULL, 'core', 'pro', 'v1')"
-        )
+        for contract in contracts(machine):
+            fields = list(contract.fields)
+            declared = ", ".join(f"src_{f} {SQL_TYPES[k]}" for f, k in contract.fields.items())
+            _ = con.execute(f"CREATE TABLE src_{contract.name} ({declared})")
+            values = [[row.get(f) for f in fields] for row in rows.get(contract.name, [])]
+            if values:
+                marks = ", ".join("?" for _ in fields)
+                _ = con.executemany(f"INSERT INTO src_{contract.name} VALUES ({marks})", values)
+            select = ", ".join(f"src_{f} AS raw_{f}" for f in fields)
+            save_dataset(
+                store,
+                {
+                    "name": f"raw_{contract.name}",
+                    "data_source": "saas",
+                    "source": f"SELECT {select} FROM src_{contract.name}",
+                    "fields": [{"name": f"raw_{f}"} for f in fields],
+                },
+            )
+            datasets[contract.name] = DatasetMapping(
+                dataset=f"raw_{contract.name}", columns={f: f"raw_{f}" for f in fields}
+            )
+    _ = scaffold_datasets(machine=machine, mapping=SourceMapping(datasource="saas", datasets=datasets), storage=store)
+    return store
 
-    def rate_on_may_10(as_of: date | None) -> float | None:
-        steps = read_steps(storage=store, machine=saas_machine(), as_of=as_of)
-        return next(s.lookups["fx"]["rate"] for s in steps.steps if (s.line, s.date) == ("a2-l1", date(2026, 5, 10)))
 
-    assert rate_on_may_10(date(2026, 6, 1)) == 1.0
-    assert rate_on_may_10(None) == 1.25
+def test_end_derived_after_the_as_of_filter_over_a_dataset(tmp_path: Path):
+    may_10 = date(2026, 5, 10)
+    machine = surcharge_machine()
+    rows: dict[str, list[Row]] = {
+        "account_changes": [saas_account(on=JAN, state="active")],
+        "line_changes": [saas_line(on=JAN), saas_line(on=may_10, seats=2)],
+        "price": [dict(r) for r in read_csv("price.csv")],
+        "fx_rates": eur_rates(),
+        "surcharge": [
+            surcharge_row(valid_from=date(2025, 1, 1), factor=1.0),
+            surcharge_row(valid_from=MAR, factor=1.1),
+            surcharge_row(valid_from=MAY, factor=1.2, recorded_at=date(2026, 6, 15)),
+        ],
+    }
+    store = dataset_backed_store(tmp_path, machine=machine, rows=rows)
+    assert check_store(storage=store, machine=machine) == []
+
+    def factor_on_may_10(as_of: date | None) -> float:
+        steps = read_steps(storage=store, machine=machine, as_of=as_of)
+        return next(s.lookups["surcharge"]["factor"] for s in steps.steps if s.date == may_10)
+
+    assert factor_on_may_10(date(2026, 6, 1)) == 1.1
+    assert factor_on_may_10(None) == 1.2
+
+
+def test_latest_recorded_rate():
+    rates = [
+        *eur_rates(),
+        fx_row(valid_from=date(2025, 1, 1), rate=1.25),
+        fx_row(valid_from=MAR, rate=1.1, recorded_at=date(2026, 4, 1)),
+        fx_row(valid_from=MAR, rate=1.2, recorded_at=date(2026, 5, 1)),
+    ]
+    tables = {"price": [dict(r) for r in read_csv("price.csv")], "fx_rates": rates}
+    store = rows_store(
+        machine=saas_machine(),
+        accounts=[saas_account(on=JAN, state="active")],
+        lines=[saas_line(on=JAN)],
+        tables=tables,
+    )
+
+    def march_usd(as_of: date | None) -> list[float]:
+        rows = read_dataset(storage=store, dataset="fx_rates", as_of=as_of)
+        return [float(str(r["rate"])) for r in rows if (r["currency"], r["valid_from"]) == ("USD", MAR)]
+
+    assert march_usd(date(2026, 4, 15)) == [1.1]
+    assert march_usd(None) == [1.2]
 
 
 KEYLESS_COLUMNS = {
@@ -202,8 +298,8 @@ def test_scaffold_over_a_dataset_of_keyless_tables(tmp_path: Path):
 
 def test_scaffold_refuses_a_mapping_without_a_contract_dataset(tmp_path: Path):
     mapping = saas_mapping()
-    mapping = mapping.model_copy(update={"datasets": {k: v for k, v in mapping.datasets.items() if k != "fx"}})
-    with pytest.raises(ValueError, match="fx"):
+    mapping = mapping.model_copy(update={"datasets": {k: v for k, v in mapping.datasets.items() if k != "fx_rates"}})
+    with pytest.raises(ValueError, match="fx_rates"):
         _ = scaffolded_store(tmp_path / "store", database=None, mapping=mapping)
 
 
@@ -250,11 +346,25 @@ def test_transforms_written_first(place: Place):
     assert check_store(storage=place.store, machine=saas_machine()) == []
 
 
+SNAPSHOT_WITHIN_ABSENT: Row = {
+    "name": "line_log",
+    "kind": "snapshots_to_changes",
+    "dataset": "raw_lines",
+    "keys": ["account", "line"],
+    "levels": [*LINE_LEVELS],
+    "date": "date",
+    "within": {"dataset": "absent", "keys": ["account"], "date": "date"},
+}
+
 # Mapping JSON → what the refusal names.
 REFUSED: dict[str, tuple[Row, tuple[str, ...]]] = {
     "unknown_transform_source": (
         transformed_mapping(transforms=[days_entry(dataset="absent")], lines="line_days"),
         ("line_days", "absent"),
+    ),
+    "unknown_snapshot_parent": (
+        transformed_mapping(transforms=[SNAPSHOT_WITHIN_ABSENT], lines=None),
+        ("line_log", "absent"),
     ),
     "bare_relation_as_source": (
         transformed_mapping(transforms=[days_entry(dataset="price")], lines="line_days"),
@@ -318,14 +428,15 @@ def test_refused_transforms(place: Place, case: str):
 # Data check
 
 
-def test_repeated_start_reported(tmp_path: Path, saas_db: Path):
+def test_tied_rates_reported(tmp_path: Path, saas_db: Path):
     database = tmp_path / "saas.duckdb"
     _ = database.write_bytes(saas_db.read_bytes())
     with duckdb.connect(str(database)) as con:
-        _ = con.execute("INSERT INTO fx VALUES ('USD', DATE '2026-03-01', DATE '2026-04-01', 1.1)")
-    store = scaffolded_store(tmp_path / "store", database=database, mapping=without_recorded_at(saas_mapping()))
+        _ = con.execute("INSERT INTO fx_rates VALUES ('USD', DATE '2026-03-01', NULL, 1.1)")
+    store = scaffolded_store(tmp_path / "store", database=database)
     report = data_check(storage=store, machine=saas_machine())
-    assert any(all(part in problem for part in ("fx", "USD", "2026-03-01")) for problem in report), report
+    assert any(all(part in problem for part in ("fx_rates", "USD", "2026-03-01")) for problem in report), report
+    assert compute_ledger(read_steps(storage=store, machine=saas_machine())).entries == saas_ledger().entries
 
 
 def test_clean_fixture():

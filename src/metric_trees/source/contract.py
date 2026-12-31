@@ -1,14 +1,14 @@
-"""The contract datasets a machine needs from a store: their default names, fields and types."""
+"""The contract datasets a machine needs from a store: their names, fields and types."""
 
-from collections.abc import Mapping
 from enum import StrEnum
 
 from pydantic import BaseModel
 
-from metric_trees.models import Level, LookupTable, StateMachine
+from metric_trees.models import FX_RATES, Level, LookupTable, StateMachine
 
 ACCOUNTS = "account_changes"
 LINES = "line_changes"
+CURRENCY, RATE = "currency", "rate"  # fields of the fx_rates dataset
 RECORDED_AT = "recorded_at"
 BOOKED_VALUE = "booked_value"
 VALID_FROM = "valid_from"
@@ -32,12 +32,14 @@ class FieldType(StrEnum):
 
 
 class Contract(BaseModel):
-    """One contract dataset: required and optional fields, and the lookup table it serves, if any."""
+    """One contract dataset: required and optional fields, the lookup table it serves, if any, and the fields naming
+    a row whose latest recorded version wins (None: every visible row counts)."""
 
     name: str
     required: dict[str, FieldType]
     optional: dict[str, FieldType] = {}
     table: LookupTable | None = None
+    slot: list[str] | None = None
 
     @property
     def fields(self) -> dict[str, FieldType]:
@@ -49,7 +51,7 @@ class Contract(BaseModel):
 
 
 def contracts(machine: StateMachine) -> list[Contract]:
-    """Account changes, line changes and one dataset per lookup table, under their default names."""
+    """Account changes, line changes, one dataset per lookup table and, for a machine naming a currency, the rates."""
     string, date = FieldType.STRING, FieldType.DATE
     account_attributes = {a.name: string for a in machine.attributes_at(Level.ACCOUNT)}
     line_attributes = {a.name: string for a in machine.attributes_at(Level.LINE)}
@@ -77,13 +79,10 @@ def contracts(machine: StateMachine) -> list[Contract]:
     for table in machine.tables:
         required = dict.fromkeys(table.keys, string) | ({VALID_FROM: date} if table.dated else {})
         required |= {c: FieldType.FLOAT for c in table.columns}
-        out.append(Contract(name=table.name, required=required, optional={RECORDED_AT: date}, table=table))
+        slot = [*table.keys, *([VALID_FROM] if table.dated else [])]
+        out.append(Contract(name=table.name, required=required, optional={RECORDED_AT: date}, table=table, slot=slot))
+    if machine.currency is not None:
+        required = {CURRENCY: string, VALID_FROM: date, RATE: FieldType.FLOAT}
+        slot = [CURRENCY, VALID_FROM]
+        out.append(Contract(name=FX_RATES, required=required, optional={RECORDED_AT: date}, slot=slot))
     return out
-
-
-def dataset_names(
-    *, machine: StateMachine, accounts: str = ACCOUNTS, lines: str = LINES, tables: Mapping[str, str] | None = None
-) -> dict[str, str]:
-    """Contract name → the store's dataset name for it."""
-    names = {ACCOUNTS: accounts, LINES: lines}
-    return names | {t.name: (tables or {}).get(t.name, t.name) for t in machine.tables}

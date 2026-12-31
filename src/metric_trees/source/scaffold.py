@@ -22,7 +22,7 @@ from metric_trees.source.contract import (
     contracts,
 )
 from metric_trees.source.run import fields_of, open_store
-from metric_trees.source.transforms import Transform, check_entry
+from metric_trees.source.transforms import SnapshotsToChanges, Transform, check_entry, check_within
 
 LATEST_RANK = "latest_rank"
 
@@ -81,18 +81,25 @@ def _transform_outputs(*, mapping: SourceMapping, storage: str | Path, taken: se
             raise ValueError(f"Two transforms are named {entry.name!r}")
         if entry.name in taken:
             raise ValueError(f"Transform {entry.name!r} is named like a contract dataset")
-        fields = outputs.get(entry.dataset)
-        if entry.dataset not in outputs:
-            source = run_sync(store.get_dataset(entry.dataset))
-            if source is None:
-                raise ValueError(
-                    f"Transform {entry.name!r} reads {entry.dataset!r}, which is neither a dataset in the store "
-                    + "nor a transform listed before it"
-                )
-            fields = fields_of(source)
-        check_entry(entry=entry, fields=fields)
+        check_entry(entry=entry, fields=_fields_of(name=entry.dataset, entry=entry, store=store, outputs=outputs))
+        if isinstance(entry, SnapshotsToChanges) and entry.within is not None:
+            parent = _fields_of(name=entry.within.dataset, entry=entry, store=store, outputs=outputs)
+            check_within(entry=entry, fields=parent)
         outputs[entry.name] = entry.output()
     return outputs
+
+
+def _fields_of(*, name: str, entry: Transform, store: YAMLStorage, outputs: dict[str, list[str]]) -> list[str] | None:
+    """The fields of a dataset a transform reads: an earlier transform's output, else a dataset in the store."""
+    if name in outputs:
+        return outputs[name]
+    source = run_sync(store.get_dataset(name))
+    if source is None:
+        raise ValueError(
+            f"Transform {entry.name!r} reads {name!r}, which is neither a dataset in the store "
+            + "nor a transform listed before it"
+        )
+    return fields_of(source)
 
 
 def _mapping_of(*, contract: Contract, mapping: SourceMapping) -> DatasetMapping:
@@ -128,8 +135,8 @@ def _over_relation(*, contract: Contract, relation: str, columns: dict[str, str]
     if recorded is not None:
         visible = f"{{? ({recorded} IS NULL OR {recorded} <= '{AS_OF_PLACEHOLDER}') ?}}"
         source = f"SELECT * FROM {relation} WHERE {visible}"
-        if contract.table is not None:
-            partition = [columns[k] for k in _slot(contract)]
+        if contract.slot is not None:
+            partition = [columns[k] for k in contract.slot]
             source += f" QUALIFY RANK() {_over(partition=partition, order=f'{recorded} DESC NULLS LAST')} = 1"
     fields: list[Json] = [_field(name=f, kind=t, column=columns[f]) for f, t in contract.fields.items() if f in columns]
     if contract.dated:
@@ -153,8 +160,8 @@ def _over_dataset(
     if recorded is not None:
         column = f"{dataset}.{recorded}"
         first["filters"] = [f"{column} IS NULL OR {column} <= '{AS_OF_PLACEHOLDER}'"]
-        if contract.table is not None:
-            partition = [f"{dataset}.{columns[k]}" for k in _slot(contract)]
+        if contract.slot is not None:
+            partition = [f"{dataset}.{columns[k]}" for k in contract.slot]
             rank = f"RANK() {_over(partition=partition, order=f'{column} DESC NULLS LAST')}"
             dimensions.append({"field": rank, "alias": LATEST_RANK})
             stages.append(_stage(name="latest", over=over, fields=fields, filters=[f"mapped.{LATEST_RANK} = 1"]))
@@ -214,8 +221,3 @@ def _over(*, partition: list[str], order: str) -> str:
 def _keys(contract: Contract) -> list[str]:
     assert contract.table is not None
     return list(contract.table.keys)
-
-
-def _slot(contract: Contract) -> list[str]:
-    """The fields identifying a lookup row: its keys, and its start when dated."""
-    return [*_keys(contract), *([VALID_FROM] if contract.dated else [])]

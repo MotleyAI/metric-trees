@@ -11,7 +11,7 @@ Drivers, 2026-06, default baselines
 metric                   actual  baseline  contribution  scenario  flags
 net_change               137.00         —             —  —         16 leaves without baseline
 ├─ exogenous               0.00    -26.00        +26.00  PP
-│  └─ fx                   0.00    -26.00        +26.00  PP
+│  └─ fx_changes           0.00    -26.00        +26.00  PP
 ├─ controlled              0.00         —             —  PL        3 leaves without baseline
 │  ├─ discount             0.00         —             —  PL        no provider: PL
 │  ├─ custom_seat_price    0.00         —             —  PL        no provider: PL
@@ -31,14 +31,13 @@ net_change               137.00         —             —  —         16 leav
 │  ├─ product              0.00         —             —  MD        no provider: MD
 │  └─ tier                 0.00         —             —  MD        no provider: MD
 └─ unspecified             0.00      0.00         +0.00  PP
-   ├─ currency             0.00      0.00         +0.00  PP
    └─ residual             0.00      0.00         +0.00  PP
 
 Drivers with causes grouped, 2026-06, default baselines
 metric              actual  baseline  contribution  scenario  flags
 net_change          137.00         —             —  —         12 leaves without baseline
 ├─ exogenous          0.00    -26.00        +26.00  PP
-│  └─ fx              0.00    -26.00        +26.00  PP
+│  └─ fx_changes      0.00    -26.00        +26.00  PP
 ├─ controlled         0.00         —             —  PL        1 leaf without baseline
 │  └─ pricing         0.00         —             —  PL        no provider: PL
 ├─ endogenous       137.00         —             —  MD        11 leaves without baseline
@@ -54,5 +53,4 @@ net_change          137.00         —             —  —         12 leaves wi
 │  ├─ product         0.00         —             —  MD        no provider: MD
 │  └─ tier            0.00         —             —  MD        no provider: MD
 └─ unspecified        0.00      0.00         +0.00  PP
-   ├─ currency        0.00      0.00         +0.00  PP
    └─ residual        0.00      0.00         +0.00  PP

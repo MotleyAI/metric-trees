@@ -72,10 +72,11 @@ def read_dataset(
     return [{f: float(v) if isinstance(v, Decimal) else v for f, v in row.items()} for row in rows]
 
 
-def ties(*, runner: Runner, queries: Queries) -> list[str]:
-    """Visible change rows sharing their key, and visible lookup rows sharing keys and start."""
+def ties(*, runner: Runner, queries: Queries, rates: bool = False) -> list[str]:
+    """Visible change rows sharing their key, and visible lookup rows (and rates, when `rates`) sharing keys and
+    start."""
     problems: list[str] = []
-    for what, fields, query in queries.ties():
+    for what, fields, query in queries.ties(rates=rates):
         for row in runner.run(query):
             shared = ", ".join(f"{f} {row[f]}" for f in fields)
             kind = f"{what} change rows" if what in ("account", "line") else f"{what!r} rows"
@@ -83,10 +84,10 @@ def ties(*, runner: Runner, queries: Queries) -> list[str]:
     return problems
 
 
-def nulls(*, runner: Runner, queries: Queries, skip: Collection[str] = ()) -> list[str]:
-    """Visible rows holding a null required field, in the datasets not in `skip`."""
+def nulls(*, runner: Runner, queries: Queries, skip: Collection[str] = (), rates: bool = False) -> list[str]:
+    """Visible rows holding a null required field, in the datasets not in `skip`, the rates included when `rates`."""
     problems: list[str] = []
-    for dataset, fields, required, query in queries.nulls():
+    for dataset, fields, required, query in queries.nulls(rates=rates):
         if dataset in skip:
             continue
         for row in runner.run(query):
@@ -94,3 +95,35 @@ def nulls(*, runner: Runner, queries: Queries, skip: Collection[str] = ()) -> li
             missing = ", ".join(f for f in required if row[f] is None)
             problems.append(f"{row['rows']} visible {dataset!r} rows with {held} have a null {missing}")
     return problems
+
+
+def to_date(value: object) -> dt.date:
+    if isinstance(value, dt.datetime):
+        return value.date()
+    if isinstance(value, dt.date):
+        return value
+    return dt.date.fromisoformat(str(value))
+
+
+def to_int(value: object) -> int:
+    if isinstance(value, int | Decimal | str):
+        return int(value)
+    raise ValueError(f"Not an integer: {value!r}")
+
+
+def to_text(value: object) -> str:
+    return str(value)
+
+
+def to_optional_text(value: object) -> str | None:
+    return None if value is None else str(value)
+
+
+def to_number(value: object) -> float:
+    if isinstance(value, Decimal | int | float | str):
+        return float(value)
+    raise ValueError(f"Not a number: {value!r}")
+
+
+def to_optional_number(value: object) -> float | None:
+    return None if value is None else to_number(value)

@@ -5,9 +5,9 @@ a1,a1-l1,2026-02-15,2,tier,60,expansion
 a1,a1-l1,2026-04-01,0,price_version,34,expansion
 a1,a1-l1,2026-06-01,0,seats,-36,contraction
 a2,a2-l1,2026-01-20,0,conversion,80,new
-a2,a2-l1,2026-03-01,0,fx,20,expansion
 a2,a2-l1,2026-03-01,0,seats,30,expansion
-a2,a2-l1,2026-05-01,0,fx,-26,contraction
+a2,a2-l1,2026-03-31,0,fx_changes,20,expansion
+a2,a2-l1,2026-05-31,0,fx_changes,-26,contraction
 a3,a3-l1,2026-03-03,0,conversion,50,new
 a3,a3-l1,2026-03-20,0,seats,20,expansion
 a3,a3-l1,2026-04-10,0,seats,17.5,expansion

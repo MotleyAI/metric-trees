@@ -14,48 +14,73 @@ from builders import (
     fx_row,
     line_steps,
     mentions,
+    read,
     roll_forward,
     saas_account,
     saas_ledger,
     saas_line,
     saas_machine,
-    saas_steps,
-    saas_tables,
     simple_ledger,
     simple_line,
     simple_machine,
     small_saas_ledger,
     small_saas_steps,
+    small_saas_store,
     stop,
+    surcharge_machine,
+    surcharge_row,
 )
 from stores import read_csv
 
 from metric_trees import (
+    AccountPeriod,
     CauseKind,
     CohortSize,
     Grain,
+    Ledger,
     LineChange,
     Lines,
     Movement,
     State,
     StateStock,
+    StepLog,
     Transition,
     TransitionCount,
     compute_ledger,
 )
-from metric_trees.source import read_rows
 
 ACCOUNTS = ["a1", "a2", "a3", "a4", "a5", "a6"]
 JAN_20 = date(2026, 1, 20)
+JUL, AUG, SEP = (date(2026, m, 1) for m in range(7, 10))
+LAST_STEP = date(2026, 6, 10)
+
+Row = dict[str, object]
 
 
 def price_rows(*, without: tuple[str, str] | None = None) -> list[dict[str, str]]:
     return [r for r in read_csv("price.csv") if (r["tier"], r["price_version"]) != without or r["product"] != "core"]
 
 
-def test_ledger_holds_its_steps():
-    assert saas_ledger().steps == saas_steps()
-    assert saas_ledger().machine == saas_machine()
+def surcharge_steps(*, accounts: list[Row], lines: list[Row], surcharge: list[Row]) -> StepLog:
+    """The rows read under the surcharge machine, with the fixture's price table."""
+    machine = surcharge_machine()
+    tables: dict[str, list[Row]] = {"price": [dict(r) for r in read_csv("price.csv")], "surcharge": surcharge}
+    store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
+    return read(storage=store, machine=machine, as_of=None, through=None)
+
+
+def account_period(ledger: Ledger, *, account: str = "a1", period: date) -> AccountPeriod:
+    return next(p for p in ledger.account_periods if (p.entity_id, p.period) == (account, period))
+
+
+# Ledger contents
+
+
+def test_no_steps_on_the_ledger():
+    june = date(2026, 6, 1)
+    ledger = saas_ledger(as_of=june)
+    assert (ledger.as_of, ledger.machine, ledger.translated) == (june, saas_machine(), False)
+    assert "steps" not in Ledger.model_fields
 
 
 def test_entry_fields():
@@ -75,9 +100,12 @@ def test_entry_fields():
 
 
 def test_fx_before_same_day_changes():
-    entries = [e for e in saas_ledger().entries if e.entity_id == "a2" and e.date == MAR]
-    assert sorted((e.cause, e.seq, e.amount) for e in entries) == [("fx", 0, 20), ("seats", 0, 30)]
-    assert line_steps(saas_steps(), line="a2-l1")[2:4] == [(MAR, -1, False), (MAR, 0, False)]
+    surcharge = [surcharge_row(valid_from=date(2025, 1, 1), factor=1), surcharge_row(valid_from=MAR, factor=2)]
+    lines = [saas_line(on=JAN, seats=1), saas_line(on=MAR, seats=2)]
+    steps = surcharge_steps(accounts=[saas_account(on=JAN, state="active")], lines=lines, surcharge=surcharge)
+    assert line_steps(steps, line="l1") == [(JAN, 0, False), (MAR, -1, False), (MAR, 0, False)]
+    # 30 → 60 from the table, then seats at the new factor, 60 → 80.
+    assert by_cause(compute_ledger(steps), date=MAR) == pytest.approx({"surcharge": 30, "seats": 20})
 
 
 def test_account_and_line_change_at_one_key():
@@ -89,30 +117,38 @@ def test_account_and_line_change_at_one_key():
 
 
 def test_two_dated_tables_on_one_day():
-    tables = [t.model_copy(update={"dated": True}) if t.name == "price" else t for t in saas_machine().tables]
+    machine = surcharge_machine()
+    tables = [t.model_copy(update={"dated": True}) if t.name == "price" else t for t in machine.tables]
+    machine = surcharge_machine(tables=tables)
     keys = {"product": "core", "tier": "basic", "price_version": "v1"}
-    rows = {
-        "price": [
-            keys | {"valid_from": date(2025, 1, 1), "base_fee": 20, "seat_price": 10},
-            keys | {"valid_from": MAR, "base_fee": 30, "seat_price": 10},
-        ],
-        "fx": [
-            fx_row(currency="EUR", valid_from=date(2025, 1, 1), rate=1),
-            fx_row(currency="EUR", valid_from=MAR, rate=2),
-        ],
-    }
+    price = [
+        keys | {"valid_from": date(2025, 1, 1), "base_fee": 20, "seat_price": 10},
+        keys | {"valid_from": MAR, "base_fee": 30, "seat_price": 10},
+    ]
+    surcharge = [surcharge_row(valid_from=date(2025, 1, 1), factor=1), surcharge_row(valid_from=MAR, factor=2)]
     lines = [saas_line(on=JAN, seats=1), saas_line(on=MAR, seats=2)]
-    steps = read_rows(
-        machine=saas_machine(tables=tables), accounts=[saas_account(on=JAN, state="active")], lines=lines, tables=rows
+    store = small_saas_store(
+        accounts=[saas_account(on=JAN, state="active")],
+        lines=lines,
+        tables={"price": price, "surcharge": surcharge},
+        machine=machine,
     )
+    steps = read(storage=store, machine=machine, as_of=None, through=None)
     assert line_steps(steps, line="l1") == [(JAN, 0, False), (MAR, -1, False), (MAR, 0, False)]
-    # 30 → 20 from the tables, split by Shapley; then seats at the new prices, 20 → 25.
-    assert by_cause(compute_ledger(steps), date=MAR) == pytest.approx({"price": 7.5, "fx": -17.5, "seats": 5})
+    # 30 → 80 from the tables, split by Shapley (40 and 60 alone); then seats at the new rows, 80 → 100.
+    assert by_cause(compute_ledger(steps), date=MAR) == pytest.approx({"price": 15, "surcharge": 35, "seats": 20})
 
 
 def test_table_change_for_other_keys():
-    assert all(d != MAR for d, _, _ in line_steps(saas_steps(), line="a1-l1"))
-    assert by_cause(saas_ledger(), entity_id="a1", date=MAR) == {}
+    surcharge = [
+        surcharge_row(valid_from=date(2025, 1, 1), factor=1),
+        surcharge_row(region="americas", valid_from=date(2025, 1, 1), factor=1),
+        surcharge_row(region="americas", valid_from=MAR, factor=2),
+    ]
+    lines = [saas_line(on=JAN, seats=1), saas_line(on=APR, seats=2)]
+    steps = surcharge_steps(accounts=[saas_account(on=JAN, state="active")], lines=lines, surcharge=surcharge)
+    assert line_steps(steps, line="l1") == [(JAN, 0, False), (APR, 0, False)]
+    assert by_cause(compute_ledger(steps), date=MAR) == {}
 
 
 # Transitions
@@ -208,7 +244,7 @@ def test_two_keys_of_one_table_in_one_step():
 
 def test_missing_combination():
     lines = [saas_line(on=JAN), saas_line(on=FEB, tier="pro", price_version="v2")]
-    tables = {"price": price_rows(without=("pro", "v1")), "fx": read_csv("fx.csv")}
+    tables = {"price": price_rows(without=("pro", "v1"))}
     accounts = [saas_account(on=JAN, state="active")]
     with pytest.raises(ValueError, match=mentions("a1", "l1", "2026-02-01", "price", "pro", "v1")):
         _ = small_saas_steps(accounts=accounts, lines=lines, tables=tables)
@@ -216,11 +252,16 @@ def test_missing_combination():
 
 def test_key_of_a_dated_table_changes():
     feb_15 = date(2026, 2, 15)
-    accounts = [saas_account(on=JAN, state="active"), saas_account(on=feb_15, state="active", currency="USD")]
+    accounts = [saas_account(on=JAN, state="active"), saas_account(on=feb_15, state="active", region="americas")]
     lines = [saas_line(on=JAN, seats=1), saas_line(on=feb_15, seats=2)]
-    ledger = small_saas_ledger(accounts=accounts, lines=lines)
-    # EUR 30 → USD at 1.25 on Feb 15: 40 / 1.25 = 32; {currency} alone 30 / 1.25 = 24, {seats} alone 40.
-    assert by_cause(ledger, date=feb_15) == pytest.approx({"seats": 9, "currency": -7})
+    surcharge = [
+        surcharge_row(valid_from=date(2025, 1, 1), factor=1),
+        surcharge_row(region="americas", valid_from=date(2025, 1, 1), factor=1),
+        surcharge_row(region="americas", valid_from=FEB, factor=1.25),
+    ]
+    ledger = compute_ledger(surcharge_steps(accounts=accounts, lines=lines, surcharge=surcharge))
+    # emea 30 → americas at 1.25 on Feb 15: 40 × 1.25 = 50; {region} alone 30 × 1.25 = 37.5, {seats} alone 40.
+    assert by_cause(ledger, date=feb_15) == pytest.approx({"seats": 11.25, "region": 8.75})
 
 
 def test_lookup_resolves_in_value():
@@ -266,13 +307,9 @@ def test_licence_upgrade():
 def test_same_day_stop_and_start_without_migration():
     lines = [saas_line(line="l1", on=JAN, seats=3), stop(line="l1", on=MAR), saas_line(line="l2", on=MAR, seats=6)]
     no_migration = Lines(added=LineChange(name="line_added"), stopped=LineChange(name="line_stopped"))
-    steps = read_rows(
-        machine=saas_machine(lines=no_migration),
-        accounts=[saas_account(on=JAN, state="active")],
-        lines=lines,
-        tables=saas_tables(),
-    )
-    ledger = compute_ledger(steps)
+    machine = saas_machine(lines=no_migration)
+    store = small_saas_store(accounts=[saas_account(on=JAN, state="active")], lines=lines, machine=machine)
+    ledger = compute_ledger(read(storage=store, machine=machine, as_of=None, through=None))
     assert sorted((e.line_id, e.cause, e.amount) for e in ledger.entries if e.date == MAR) == [
         ("l1", "line_stopped", -50),
         ("l2", "line_added", 80),
@@ -288,6 +325,14 @@ def test_unequal_multi_leg_migration():
     ]
     assert sum(e.amount for e in entries) == -10
     assert {e.movement for e in entries} == {Movement.CONTRACTION}
+
+
+def test_booked_value_in_a_foreign_currency():
+    accounts = [saas_account(on=JAN, state="active", currency="USD", region="americas")]
+    lines = [saas_line(on=JAN, seats=1) | {"booked_value": 30}, saas_line(on=MAR, seats=2) | {"booked_value": 40}]
+    rates = [fx_row(valid_from=date(2025, 1, 1), rate=1.25), fx_row(valid_from=MAR, rate=1.0)]
+    ledger = small_saas_ledger(accounts=accounts, lines=lines, tables={"price": price_rows(), "fx_rates": rates})
+    assert by_cause(ledger) == {"purchase": 30, "seats": 10}
 
 
 def test_in_state_residual():
@@ -338,7 +383,28 @@ def test_every_account_period_closes(grain: Grain, periods: list[date]):
             roll = roll_forward(ledger, account=account, period=period)
             assert roll.opening + sum(e.amount for e in roll.entries) == pytest.approx(roll.closing)
     total = sum(roll_forward(ledger, account=a, period=periods[-1]).closing for a in ACCOUNTS)
-    assert total == pytest.approx(582.5)
+    assert total == pytest.approx(608.5)  # a2 closes at 130 in its own currency
+
+
+def test_through_a_later_date():
+    ledger = saas_ledger(through=date(2026, 9, 15))
+    assert ledger.periods == [JAN, FEB, MAR, APR, MAY, JUN, JUL, AUG, SEP]
+    assert not [p for p in ledger.period_entries if p.period >= JUL]
+    for account in ACCOUNTS:
+        june = roll_forward(ledger, account=account, period=JUN).closing
+        for period in (JUL, AUG, SEP):
+            roll = roll_forward(ledger, account=account, period=period)
+            assert (roll.opening, roll.closing) == (june, june)
+
+
+def test_through_inside_the_last_period():
+    assert saas_ledger(through=LAST_STEP).periods == saas_ledger().periods
+
+
+def test_through_before_the_last_step():
+    through = date(2026, 3, 31)
+    with pytest.raises(ValueError, match=mentions("2026-03-31", LAST_STEP)):
+        _ = saas_ledger(through=through)
 
 
 def test_quarter_boundaries():
@@ -420,6 +486,34 @@ def test_stock_at_period_start():
     assert StateStock(period=JUN, state="suspended", count=1) in stocks
 
 
+def test_stock_from_a_change_mid_period():
+    accounts = [saas_account(on=JAN_20, state="active"), saas_account(on=date(2026, 5, 5), state="suspended")]
+    lines = [saas_line(on=JAN_20), saas_line(on=date(2026, 6, 10), seats=2)]
+    stocks = small_saas_ledger(accounts=accounts, lines=lines).counts.stocks
+    assert [(s.period, s.state) for s in stocks] == [(p, "active") for p in (FEB, MAR, APR, MAY)] + [(JUN, "suspended")]
+
+
+def test_state_change_on_the_first_day():
+    accounts = [saas_account(on=date(2026, 1, 10), state="trial"), saas_account(on=FEB, state="active")]
+    ledger = small_saas_ledger(accounts=accounts, lines=[saas_line(on=date(2026, 1, 10))])
+    february = account_period(ledger, period=FEB)
+    assert (february.opening_state, february.closing_state) == ("trial", "active")
+    assert StateStock(period=FEB, state="trial", count=1) in ledger.counts.stocks
+
+
+def test_several_changes_on_the_day_before():
+    jan_31 = date(2026, 1, 31)
+    accounts = [
+        saas_account(on=date(2026, 1, 5), state="trial"),
+        saas_account(on=jan_31, state="active"),
+        saas_account(on=jan_31, seq=1, state="suspended"),
+    ]
+    lines = [saas_line(on=date(2026, 1, 5)), saas_line(on=date(2026, 2, 10), seats=2)]
+    ledger = small_saas_ledger(accounts=accounts, lines=lines)
+    assert account_period(ledger, period=FEB).opening_state == "suspended"
+    assert StateStock(period=FEB, state="suspended", count=1) in ledger.counts.stocks
+
+
 def test_conversion_cohort():
     accounts: list[dict[str, object]] = []
     lines: list[dict[str, object]] = []
@@ -466,3 +560,8 @@ def test_cause_list():
     assert (causes["seats"].kind, causes["seats"].movement) == (CauseKind.TERM, None)
     assert all(c.movement is None for c in ledger.causes if c.kind is not CauseKind.TRANSITION)
     assert ledger.grouping is None
+
+
+def test_no_currency_cause():
+    names = {c.name for c in saas_ledger().causes}
+    assert not names & {"fx_changes", "currency"}

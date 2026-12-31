@@ -6,39 +6,33 @@ in SLayer datasets and everything the ledger needs from the source is a SLayer q
 
 ## Requirements
 
-### Requirement: Optional extra
-Reading a source SHALL need the `slayer` extra. The package SHALL import, and the ledger, trees, evaluation and
-display SHALL work on already-read steps, with pydantic alone. Importing the source reader without the extra MUST
-fail with an error naming `metric-trees[slayer]`.
-
-#### Scenario: Base install
-- **WHEN** SLayer is not installed and `metric_trees` is imported
-- **THEN** the import succeeds
-
-#### Scenario: Reader without the extra
-- **WHEN** SLayer is not installed and the source reader is imported
-- **THEN** an ImportError names `metric-trees[slayer]`
-
 ### Requirement: Contract datasets
-A store SHALL expose one dataset for account changes, one for line changes and one per lookup table the machine
-declares, with fields named after the change log's fixed fields and the machine's terms, attributes, keys and
-columns. Default dataset names SHALL be `account_changes`, `line_changes` and each table's own name; each SHALL be
-overridable per read. A dataset that exposes `recorded_at` SHALL filter on the read's `as_of` before anything is
-derived from its rows. A dated table's dataset SHALL also expose each row's end, the next visible start for the same
-keys, and declare its keys, start and end as an as-of key. How a dataset obtains its fields from the source is the
-mapper's concern.
+A store SHALL expose one dataset for account changes, one for line changes, one per lookup table the machine
+declares and, when the machine names a currency, one for exchange rates, with fields named after the change log's
+fixed fields and the machine's terms, attributes, keys and columns. The dataset names SHALL be fixed:
+`account_changes`, `line_changes`, each table's own name and `fx_rates`. A machine read from a database another
+machine also reads SHALL have a store of its own. A dataset that exposes `recorded_at` SHALL filter on the read's
+`as_of` before anything is derived from its rows. A dated table's dataset SHALL also expose each row's end, the next
+visible start for the same keys, and declare its keys, start and end as an as-of key. The `fx_rates` dataset SHALL
+expose `currency`, `valid_from` and `rate`, and MAY expose `recorded_at`; it SHALL keep, per currency and start, the
+visible row recorded latest, and needs no end and no as-of key. How a dataset obtains its fields from the source is
+the mapper's concern.
 
 #### Scenario: Fixture store
 - **WHEN** the SaaS fixture is loaded into DuckDB and read through its checked-in store
-- **THEN** the ledger equals the ledger of the same rows given to the rows input, and the example prints its golden output
-
-#### Scenario: Renamed datasets
-- **WHEN** a store names its datasets `acc`, `lin`, `p` and `x`, and a read is given those names
-- **THEN** the steps equal those of the default names
+- **THEN** the example prints its golden output
 
 #### Scenario: End derived after the as-of filter
-- **WHEN** the USD rate has rows from Mar 1 and from May 1, the latter recorded on Jun 15, and the store is read with `as_of` Jun 1
-- **THEN** the Mar 1 rate is in effect on May 10
+- **WHEN** a dated lookup table has rows for one key from Mar 1 and from May 1, the latter recorded on Jun 15, and the store is read with `as_of` Jun 1
+- **THEN** the Mar 1 row is in effect on May 10
+
+#### Scenario: Renamed datasets
+- **WHEN** a store names its line changes dataset `lin` and has no `line_changes`
+- **THEN** the read fails naming `line_changes` as missing
+
+#### Scenario: Rates without a currency
+- **WHEN** a machine names no currency
+- **THEN** its contract has no `fx_rates` dataset
 
 ### Requirement: Store conformance
 Every read MUST first check the store against the machine and refuse, naming the dataset and what is missing, when:
@@ -53,8 +47,8 @@ The check SHALL also be runnable on its own, without reading any rows.
 - **THEN** the read fails naming the dataset and `discount`
 
 #### Scenario: Dated table without an as-of key
-- **WHEN** the `fx` dataset has no range key
-- **THEN** the read fails naming `fx` and the missing as-of key
+- **WHEN** a dated lookup table's dataset has no range key
+- **THEN** the read fails naming the dataset and the missing as-of key
 
 #### Scenario: recorded_at without as_of
 - **WHEN** a dataset exposes `recorded_at` and its source has no `as_of` condition
@@ -64,28 +58,37 @@ The check SHALL also be runnable on its own, without reading any rows.
 - **WHEN** the store has no dataset for a table the machine declares
 - **THEN** the read fails naming the table
 
+#### Scenario: Missing rates dataset
+- **WHEN** the machine names a currency and the store has no `fx_rates` dataset, or it lacks `rate`
+- **THEN** the check fails naming `fx_rates` and what is missing
+
 ### Requirement: Steps and lookups resolved in the source
 A read SHALL return, for every line and every step that touches it, the account's and line's levels after the step
 and the columns of every lookup table for those levels: by key for an undated table, as of the step's date for a
 dated one. Each account, line, date and seq SHALL appear once. A dated-table change SHALL appear as the first step of
 its day for exactly the lines that hold the changed row's keys while it starts. A present line whose lookup finds no
 row MUST be refused, naming the account, line, date, table and keys; a null key finds no row. A read whose joins
-return a repeated step MUST be refused. Returned values SHALL be dates, integers, floats, strings and nulls.
+return a repeated step MUST be refused. The read SHALL NOT read `fx_rates`. Returned values SHALL be dates,
+integers, floats, strings and nulls.
 
 #### Scenario: Levels and lookups on every step
 - **WHEN** the fixture is read
-- **THEN** every step of every line carries the state, terms, attributes, base fee, seat price and FX rate in effect after it
+- **THEN** every step of every line carries the state, terms, attributes, base fee and seat price in effect after it, and no exchange rate
 
 #### Scenario: Dated-table step only for matching lines
-- **WHEN** the USD rate changes on Mar 1 and May 1
-- **THEN** the USD account's line has a first-of-day step on each date, and no EUR line has a step from them
+- **WHEN** a dated table keyed by `region` has a new row for `americas` on Mar 1 and May 1
+- **THEN** each line of an `americas` account has a first-of-day step on each date, and no other line has a step from them
+
+#### Scenario: No step from a rate change
+- **WHEN** the USD rate changes on Mar 1 and no USD line changes that day
+- **THEN** no line has a step on Mar 1
 
 #### Scenario: Unresolved lookup
 - **WHEN** a present line has `price_version` v9 and the price table has no such row
 - **THEN** the read fails naming the account, line, date, `price` and the keys
 
 #### Scenario: Null lookup key
-- **WHEN** a present line's account has a null `currency`, a key of `fx`
+- **WHEN** a present line has a null `tier`, a key of `price`
 - **THEN** the read fails as an unresolved lookup
 
 #### Scenario: Decimal column
@@ -105,45 +108,40 @@ SHALL appear exactly once.
 - **WHEN** a step changes only `tier`
 - **THEN** the read returns the before and the after price rows
 
-### Requirement: Period-start states from the source
-A read SHALL return each account's state at each period start of the machine's grain, taken as the state at the end
-of the day before. The ledger's stocks and its opening and closing states SHALL come from them.
-
-#### Scenario: Stock at period start
-- **WHEN** an account turns active on Jan 20 and is suspended on May 5
-- **THEN** it counts as active in the stocks of February to May and as suspended in June's
-
-#### Scenario: Change on the first day
-- **WHEN** an account's state changes on Feb 1
-- **THEN** its state at the start of February is the one before the change
-
 ### Requirement: Ties refused
 Every read MUST refuse, naming the rows, visible lookup rows that share table, keys and start, and visible change
-rows that share their key.
+rows that share their key. Translation MUST refuse, naming the rows, visible `fx_rates` rows that share currency,
+start and `recorded_at`.
 
 #### Scenario: Tied dated rows
-- **WHEN** two visible FX rows share currency, start and `recorded_at`
+- **WHEN** two visible rows of a dated table share keys, start and `recorded_at`
 - **THEN** the read fails naming them
 
 #### Scenario: Tied undated rows
 - **WHEN** two visible price rows share product, tier and price version, with the same `recorded_at`
 - **THEN** the read fails naming them
 
+#### Scenario: Tied rates
+- **WHEN** two visible `fx_rates` rows share currency, start and `recorded_at`
+- **THEN** translation fails naming them, and the data check reports them
+
 ### Requirement: Scaffold
 Given a machine and a mapping (a datasource name and, per contract dataset, a source relation or a dataset already in
 the store, and the source column of each contract field), the scaffold SHALL write datasets that conform. Where the
-mapping names a `recorded_at` column, the dataset SHALL filter on `as_of` and a lookup dataset SHALL keep the latest
-`recorded_at` per key and start. The checked-in fixture store SHALL equal what the scaffold writes from the fixture's
-mapping. For a dataset source the scaffold SHALL write a query-backed contract dataset over it, mapping contract
-fields to that dataset's fields, and generate the `as_of` condition, the latest-`recorded_at` dedupe, the derived end
-and the as-of key exactly as for a relation, with the `as_of` filter applied before the end is derived.
+mapping names a `recorded_at` column, the dataset SHALL filter on `as_of`, and a lookup or `fx_rates` dataset SHALL
+keep the latest `recorded_at` per key and start. The checked-in fixture store SHALL equal what the scaffold writes
+from the fixture's mapping. For a dataset source the scaffold SHALL write a query-backed contract dataset over it,
+mapping contract fields to that dataset's fields, and generate the `as_of` condition, the latest-`recorded_at` dedupe,
+the derived end and the as-of key exactly as for a relation, with the `as_of` filter applied before the end is
+derived.
 
 A mapping MAY also list transforms (see `source-transforms`). The scaffold SHALL write them in list order before the
 contract datasets and report every dataset it wrote, and a contract dataset's mapping MAY name a transform's output
 as its dataset. Before writing anything the scaffold MUST refuse, naming the transform and what is wrong, a mapping
 in which:
 - two transforms share a name, or a transform is named like a contract dataset or like its own source;
-- a transform's source is neither a dataset in the store nor a transform listed before it;
+- a transform's source, or the `within` dataset of a snapshot transform, is neither a dataset in the store nor a
+  transform listed before it;
 - a transform names a field its source does not have, names no key, or names a field twice;
 - a key, level or carried field has the name of a field the transform generates;
 - a contract dataset's mapping names a column a transform's output does not have.
@@ -152,11 +150,11 @@ A refused mapping SHALL leave the store unchanged.
 
 #### Scenario: Scaffolded store reads
 - **WHEN** datasets are scaffolded over the fixture's tables under other column names, with a mapping naming them
-- **THEN** the store conforms and its ledger equals the fixture's
+- **THEN** the store conforms and its ledger and translated ledger equal the fixture's
 
 #### Scenario: Fixture store is scaffold output
 - **WHEN** the scaffold is run with the fixture's machine and mapping
-- **THEN** the datasets it writes equal the checked-in ones
+- **THEN** the datasets it writes, `fx_rates` included, equal the checked-in ones
 
 #### Scenario: Source without recorded_at
 - **WHEN** a mapping names no `recorded_at` column
@@ -165,6 +163,10 @@ A refused mapping SHALL leave the store unchanged.
 #### Scenario: Scaffold over a dataset
 - **WHEN** the fixture's tables are exposed through intermediate datasets that rename columns and drop some rows, and the mapping names those datasets
 - **THEN** the store conforms and its ledger equals the fixture's, and the "End derived after the as-of filter" scenario holds on that store
+
+#### Scenario: Latest recorded rate
+- **WHEN** two rates rows share currency and start, recorded on Apr 1 and May 1, and the scaffolded `fx_rates` dataset is read with `as_of` Apr 15 and then without
+- **THEN** with `as_of` it holds the Apr 1 row, and without it the May 1 row
 
 #### Scenario: Transforms written first
 - **WHEN** a mapping lists a transform and maps the line contract dataset onto its output
@@ -207,9 +209,11 @@ repeated starts of an as-of key.
 - **THEN** it reports nothing
 
 ### Requirement: Command line
-A `metric-trees` command SHALL offer `scaffold` (machine, mapping, store) and `check` (machine, store, optionally the
-data check). `scaffold` SHALL write the mapping's transforms with its contract datasets and print the name of each
-dataset it wrote. `check` SHALL exit non-zero and print what is wrong when the store does not conform.
+A `metric-trees` command SHALL offer `scaffold` (machine, mapping, store), `check` (machine, store, optionally the
+data check) and `read` (machine, store, optionally `--as-of` and `--through`). `scaffold` SHALL write the mapping's
+transforms with its contract datasets and print the name of each dataset it wrote. `check` SHALL exit non-zero and
+print what is wrong when the store does not conform. `read` SHALL print the number of accounts, steps and entries and
+the ledger's first and last period.
 
 #### Scenario: Scaffold then check
 - **WHEN** `scaffold` is run for the fixture into an empty store and `check` is run on it
@@ -223,14 +227,20 @@ dataset it wrote. `check` SHALL exit non-zero and print what is wrong when the s
 - **WHEN** `scaffold` is run with a mapping that lists a transform feeding the line contract dataset, and `check` is run on the store
 - **THEN** both exit zero and `scaffold` prints the transform's dataset name
 
+#### Scenario: Read through a date
+- **WHEN** `read` is run on the fixture store with `--through 2026-09-15`
+- **THEN** it exits zero and prints 2026-09-01 as the last period
+
 ### Requirement: Mapping skill
 The repository SHALL ship a skill that maps a source to the contract: it inspects the source's schema through
-SLayer, asks which relations and columns hold account changes, line changes and each lookup table, asks about rows
-that move no value, how a line stop is recognised and corrected rows, runs the scaffold, edits the datasets for what
-a name mapping cannot express, and runs the conformance check, the data check and a ledger read. The skill SHALL say
-when each transform applies (a source of state intervals, a source with several changes per day, a consumer wanting
-intervals), what a transform expects of its source (exclusive ends, no overlapping intervals of one key, a dataset
-and not a bare relation), and show a mapping with a transform. Every command the skill names SHALL exist.
+SLayer, asks which relations and columns hold account changes, line changes, each lookup table and, when the machine
+names a currency, the exchange rates, asks about rows that move no value, how a line stop is recognised and corrected
+rows, runs the scaffold, edits the datasets for what a name mapping cannot express, and runs the conformance check,
+the data check and a ledger read. The skill SHALL say when each transform applies (a source of state intervals, a
+source with several changes per day, a consumer wanting intervals, a source of period snapshots), what a transform
+expects of its source (exclusive ends, no overlapping intervals of one key, a dataset and not a bare relation), and
+show a mapping with a transform. It SHALL say that the exchange rates convert into one reporting currency, divided,
+and that an account in the reporting currency needs a rate of 1. Every command the skill names SHALL exist.
 
 #### Scenario: Skill commands exist
 - **WHEN** the skill's text is scanned for `metric-trees` commands
@@ -250,15 +260,15 @@ without fields of a dataset whose fields cannot be told from its definition MUST
 asking for the fields. The store opener and the query runner the reader uses SHALL be public alongside it.
 
 #### Scenario: All fields
-- **WHEN** the fixture's `fx` dataset is read with no fields named
-- **THEN** four rows come back, each with `currency`, `valid_from`, `valid_to`, `rate` and `recorded_at`
+- **WHEN** the fixture's `fx_rates` dataset is read with no fields named
+- **THEN** four rows come back, each with `currency`, `valid_from`, `rate` and `recorded_at`
 
 #### Scenario: Chosen fields
-- **WHEN** `fx` is read for `currency` and `rate`
+- **WHEN** `fx_rates` is read for `currency` and `rate`
 - **THEN** each row has exactly those two keys
 
 #### Scenario: As of a date
-- **WHEN** `fx` is read with `as_of` Jun 1 2026
+- **WHEN** `fx_rates` is read with `as_of` Jun 1 2026
 - **THEN** three rows come back, without the rate recorded on Jun 15
 
 #### Scenario: Repeated rows kept
@@ -270,7 +280,7 @@ asking for the fields. The store opener and the query runner the reader uses SHA
 - **THEN** the read fails naming it
 
 #### Scenario: Unknown field
-- **WHEN** `fx` is read for a field it does not have
+- **WHEN** `fx_rates` is read for a field it does not have
 - **THEN** the read fails naming the dataset and the field
 
 #### Scenario: Decimal column
@@ -280,3 +290,11 @@ asking for the fields. The store opener and the query runner the reader uses SHA
 #### Scenario: Fields that cannot be told
 - **WHEN** a query-backed dataset whose last stage is a union is read with no fields named
 - **THEN** the read fails naming the dataset and asking for fields; with fields named it returns rows
+
+### Requirement: Required dependency
+SLayer SHALL be a dependency of the package. The source reader SHALL import with the package's own dependencies, and
+there SHALL be no `slayer` extra.
+
+#### Scenario: Reader imports
+- **WHEN** the package is installed with its dependencies and the source reader is imported
+- **THEN** the import succeeds

@@ -2,8 +2,19 @@
 
 from typing import final
 
-from metric_trees.models import Level, LookupTable, StateMachine
-from metric_trees.source.contract import ACCOUNTS, BOOKED_VALUE, LINES, VALID_FROM, VALID_TO, Json, JsonObject
+from metric_trees.models import FX_RATES, Level, LookupTable, StateMachine
+from metric_trees.source.contract import (
+    ACCOUNTS,
+    BOOKED_VALUE,
+    CURRENCY,
+    LINES,
+    RATE,
+    RECORDED_AT,
+    VALID_FROM,
+    VALID_TO,
+    Json,
+    JsonObject,
+)
 
 Query = JsonObject
 FOUND = "found"  # suffix of the column telling whether a lookup row joined
@@ -11,6 +22,7 @@ KEY_PREFIX, COLUMN_PREFIX = "key__", "col__"
 AND = " AND "
 STEP_DATE = "k.date"
 STEP_KEY = ["k.account", "k.line", STEP_DATE, "k.seq"]
+_LINE_KEY = ["account", "line", "date", "seq"]
 
 
 def lookup_column(*, table: str, name: str) -> str:
@@ -20,21 +32,22 @@ def lookup_column(*, table: str, name: str) -> str:
 
 @final
 class Queries:
-    """Query lists for one machine and the store's dataset names."""
+    """Query lists over one machine's contract datasets."""
 
-    def __init__(self, *, machine: StateMachine, names: dict[str, str], booked_value: bool):
+    def __init__(self, *, machine: StateMachine, booked_value: bool):
         self.machine = machine
-        self.accounts = names[ACCOUNTS]
-        self.lines = names[LINES]
-        self.tables = {t.name: names[t.name] for t in machine.tables}
+        self.accounts = ACCOUNTS
+        self.lines = LINES
+        self.tables = {t.name: t.name for t in machine.tables}
         self.account_attributes = [a.name for a in machine.attributes_at(Level.ACCOUNT)]
         self.line_attributes = [a.name for a in machine.attributes_at(Level.LINE)]
         self.terms = [t.name for t in machine.input_terms]
         self.booked_value = booked_value
         self.levels = {a.name: a.level for a in machine.attributes}
 
-    def ties(self) -> list[tuple[str, list[str], Query]]:
-        """(what, grouping fields, query) per change log and lookup table: groups of more than one visible row."""
+    def ties(self, *, rates: bool = False) -> list[tuple[str, list[str], Query]]:
+        """(what, grouping fields, query) per change log and lookup table, and the rates when `rates` and the machine
+        names a currency: groups of more than one visible row."""
         out = [
             ("account", ["account", "date", "seq"], self.accounts),
             ("line", ["account", "line", "date", "seq"], self.lines),
@@ -42,6 +55,8 @@ class Queries:
         out += [
             (t.name, [*t.keys, *([VALID_FROM] if t.dated else [])], self.tables[t.name]) for t in self.machine.tables
         ]
+        if rates and self.machine.currency is not None:
+            out.append((FX_RATES, [CURRENCY, VALID_FROM], FX_RATES))
         return [
             (
                 what,
@@ -56,13 +71,17 @@ class Queries:
             for what, fields, dataset in out
         ]
 
-    def nulls(self) -> list[tuple[str, list[str], list[str], Query]]:
-        """(dataset, fields, required fields, query) per change log and lookup table: rows with a null required one."""
+    def nulls(self, *, rates: bool = False) -> list[tuple[str, list[str], list[str], Query]]:
+        """(dataset, fields, required fields, query) per change log and lookup table, and the rates when `rates` and
+        the machine names a currency: rows with a null required one."""
         account, line = ["account", "date", "seq", "state"], ["account", "line", "date", "seq", "stopped"]
         out = [(self.accounts, account, account), (self.lines, line, line)]
         for t in self.machine.tables:
             required = [*([VALID_FROM] if t.dated else []), *t.columns]
             out.append((self.tables[t.name], [*t.keys, *required], required))
+        if rates and self.machine.currency is not None:
+            fields = [CURRENCY, VALID_FROM, RATE]
+            out.append((FX_RATES, fields, fields))
         return [
             (
                 dataset,
@@ -87,25 +106,6 @@ class Queries:
             "distinct_dimension_values": False,
             "order": _order(self.accounts, "account", "date", "seq"),
         }
-
-    def day_ends(self) -> list[Query]:
-        """Each account's last change of every day: its state at the end of that day."""
-        a = self.accounts
-        rank = f"ROW_NUMBER() OVER (PARTITION BY {a}.account, {a}.date ORDER BY {a}.seq DESC)"
-        return [
-            {
-                "name": "days",
-                "population": a,
-                "dimensions": [f"{a}.account", f"{a}.date", f"{a}.state", {"field": rank, "alias": "day_rank"}],
-                "distinct_dimension_values": False,
-            },
-            {
-                "population": "days",
-                "dimensions": ["days.account", "days.date", "days.state"],
-                "filters": ["days.day_rank = 1"],
-                "distinct_dimension_values": False,
-            },
-        ]
 
     def spine(self) -> list[Query]:
         """One row per account, line, date and seq of every step, with levels and lookups after it."""
@@ -294,6 +294,41 @@ class Queries:
 
     def _booked(self) -> list[str]:
         return [BOOKED_VALUE] if self.booked_value else []
+
+
+def currency_rates(*, currency: str, recorded_at: bool) -> list[Query]:
+    """Each account's distinct currency codes, left-joined to every visible `fx_rates` row of the code."""
+    a = ACCOUNTS
+    rate_fields = [VALID_FROM, RATE, *([RECORDED_AT] if recorded_at else [])]
+    return [
+        {
+            "name": "codes",
+            "population": a,
+            "dimensions": [f"{a}.account", {"field": f"{a}.{currency}", "alias": CURRENCY}],
+        },
+        {
+            "population": {
+                "dataset": "codes",
+                "alias": "c",
+                "joins": [{"type": "left", "dataset": FX_RATES, "alias": "r", "on": f"r.{CURRENCY} = c.{CURRENCY}"}],
+            },
+            "dimensions": ["c.account", f"c.{CURRENCY}", *(f"r.{f}" for f in rate_fields)],
+            "distinct_dimension_values": False,
+        },
+    ]
+
+
+def attribute_changes(*, machine: StateMachine, attribute: str) -> Query:
+    """The changes of one attribute: per account change, or per line change with its stop flag."""
+    level = next(a.level for a in machine.attributes if a.name == attribute)
+    dataset, fields = (ACCOUNTS, ["account", "date", "seq"]) if level is Level.ACCOUNT else (LINES, _LINE_KEY)
+    flags = [] if level is Level.ACCOUNT else ["stopped"]
+    return {
+        "population": dataset,
+        "dimensions": [f"{dataset}.{f}" for f in [*fields, *flags, attribute]],
+        "distinct_dimension_values": False,
+        "order": _order(dataset, *fields),
+    }
 
 
 def _spans(*, name: str, dataset: str, fields: list[str], partition: list[str]) -> Query:

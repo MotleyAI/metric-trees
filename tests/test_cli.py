@@ -64,7 +64,7 @@ def test_scaffold_with_transforms(place: Place, tmp_path: Path, capsys: pytest.C
     store = str(place.store)
     assert main(["scaffold", "--machine", str(MACHINE), "--mapping", str(mapping), "--store", store]) == 0
     printed = capsys.readouterr()
-    for name in ("line_days", "account_changes", "line_changes", "price", "fx"):
+    for name in ("line_days", "account_changes", "line_changes", "price", "fx_rates"):
         assert name in printed.out + printed.err
     assert main(["check", "--machine", str(MACHINE), "--store", store]) == 0
 
@@ -84,3 +84,9 @@ def test_read_summarises_the_ledger(capsys: pytest.CaptureFixture[str]):
     assert full[0].startswith("6 accounts, ")
     assert full[1] == "periods 2026-01-01 to 2026-06-01"
     assert early[0] != full[0]
+
+
+def test_read_through_a_date(capsys: pytest.CaptureFixture[str]):
+    store = str(SAAS / "store")
+    assert main(["read", "--machine", str(MACHINE), "--store", store, "--through", "2026-09-15"]) == 0
+    assert capsys.readouterr().out.splitlines()[1] == "periods 2026-01-01 to 2026-09-01"

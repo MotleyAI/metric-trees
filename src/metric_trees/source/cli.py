@@ -23,6 +23,7 @@ class _Arguments(BaseModel):
     mapping: Path | None = None
     data: bool = False
     as_of: dt.date | None = None
+    through: dt.date | None = None
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -41,9 +42,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         for problem in problems:
             print(problem)
         return 1 if problems else 0
-    ledger = compute_ledger(read_steps(storage=args.store, machine=machine, as_of=args.as_of))
-    accounts = {s.account for s in ledger.steps.accounts}
-    print(f"{len(accounts)} accounts, {len(ledger.steps.steps)} steps, {len(ledger.entries)} entries")
+    steps = read_steps(storage=args.store, machine=machine, as_of=args.as_of, through=args.through)
+    ledger = compute_ledger(steps)
+    print(f"{len(steps.account_changes)} accounts, {len(steps.steps)} steps, {len(ledger.entries)} entries")
     print(f"periods {ledger.periods[0]} to {ledger.periods[-1]}" if ledger.periods else "no periods")
     return 0
 
@@ -57,6 +58,7 @@ def _parser() -> argparse.ArgumentParser:
     _ = check.add_argument("--data", action="store_true", help="also report tied rows and SLayer's dataset validation")
     read = _shared(commands.add_parser("read", help="read the store's steps and summarise their ledger"))
     _ = read.add_argument("--as-of", help="read the rows recorded on or before this date (YYYY-MM-DD)")
+    _ = read.add_argument("--through", help="run the periods to the one holding this date (YYYY-MM-DD)")
     return parser
 
 

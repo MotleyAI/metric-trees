@@ -7,5 +7,5 @@ datasets:
   iri: line_changes.dataset.yaml
 - name: price
   iri: price.dataset.yaml
-- name: fx
-  iri: fx.dataset.yaml
+- name: fx_rates
+  iri: fx_rates.dataset.yaml

@@ -16,15 +16,23 @@ from builders import (
     grouped_saas_ledger,
     grouping,
     roll_forward,
+    saas_account,
     saas_grouping,
     saas_ledger,
+    saas_line,
+    saas_machine,
     simple_ledger,
     simple_line,
+    small_saas_store,
+    surcharge_machine,
+    surcharge_row,
     three_line_ledger,
 )
+from stores import read_csv
 
 import metric_trees
-from metric_trees import CauseKind, Ledger, Movement, Role
+from metric_trees import CauseKind, Ledger, Movement, Role, compute_ledger
+from metric_trees.source import read_steps
 
 LEDGER = saas_ledger()
 PRICING = ("pricing", "discount", "custom_seat_price", "price_version")
@@ -39,10 +47,8 @@ GROUPED_ORDER = [
     "migration",
     "seats",
     "pricing",
-    "currency",
     "product",
     "tier",
-    "fx",
     "residual",
 ]
 
@@ -210,8 +216,18 @@ def test_two_terms_in_one_step():
 
 
 def test_a_table_step_and_an_entity_step_at_one_key():
-    ledger = grouped(LEDGER, group("volume", "fx", "seats", role=Role.EXOGENOUS))
-    assert entries_at(ledger, account="a2", day=MAR) == [("a2-l1", 0, "volume", 50, Movement.EXPANSION)]
+    machine = surcharge_machine()
+    rows = [surcharge_row(valid_from=date(2025, 1, 1), factor=1), surcharge_row(valid_from=MAR, factor=1.5)]
+    store = small_saas_store(
+        accounts=[saas_account(on=JAN, state="active")],
+        lines=[saas_line(on=JAN, seats=2), saas_line(on=MAR, seats=4)],
+        tables={"price": read_csv("price.csv"), "surcharge": rows},
+        machine=machine,
+    )
+    ledger = compute_ledger(read_steps(storage=store, machine=machine))
+    assert amounts(ledger, date=MAR) == [("seats", 30), ("surcharge", 20)]
+    volume = grouped(ledger, group("volume", "surcharge", "seats", role=Role.EXOGENOUS))
+    assert entries_at(volume, account="a1", day=MAR) == [("l1", 0, "volume", 50, Movement.EXPANSION)]
 
 
 def test_different_steps_stay_apart():
@@ -305,7 +321,12 @@ def test_shared_role():
 
 
 def test_shared_role_with_residual():
-    assert cause(grouped(LEDGER, group("unexplained", "residual", "currency")), "unexplained").role is Role.UNSPECIFIED
+    terms = [
+        t.model_copy(update={"role": Role.UNSPECIFIED}) if t.name == "discount" else t
+        for t in saas_machine().value_terms
+    ]
+    ledger = saas_ledger(value_terms=terms)
+    assert cause(grouped(ledger, group("unexplained", "residual", "discount")), "unexplained").role is Role.UNSPECIFIED
 
 
 def test_mixed_roles_with_a_declared_role():
@@ -382,8 +403,7 @@ def test_counts_periods_and_input_pass_through():
     assert "lost" not in may
     assert ledger.periods == LEDGER.periods
     assert ledger.account_periods == LEDGER.account_periods
-    assert ledger.steps == LEDGER.steps
-    assert ledger.machine == LEDGER.machine
+    assert (ledger.machine, ledger.as_of, ledger.translated) == (LEDGER.machine, LEDGER.as_of, LEDGER.translated)
 
 
 # Totals
