@@ -90,9 +90,13 @@ def snapshots_to_changes(
     as_of: dt.date | None = None,
 ) -> list[Row]:
     """A change row per snapshot row, dated as given; with a `within` parent, also a stop row on the parent's next
-    snapshot date when the row's keys have no snapshot then. Field names from a `snapshots_to_changes` entry."""
+    snapshot date when the row's keys have no snapshot then; with `recorded_at`, only the rows recorded latest per keys
+    and date. Field names from a `snapshots_to_changes` entry."""
     keys, levels, date = _names(entry, "keys"), _names(entry, "levels"), _name(entry, "date")
-    own = visible(rows, recorded_at=_optional(entry, "recorded_at"), as_of=as_of)
+    recorded_at = _optional(entry, "recorded_at")
+    own = visible(rows, recorded_at=recorded_at, as_of=as_of)
+    if recorded_at is not None:
+        own = _latest(own, slot=[*keys, date], recorded_at=recorded_at)
     changes = [{k: r[k] for k in keys} | {"date": day(r[date]), "seq": 0} | {f: r[f] for f in levels} for r in own]
     within = entry.get("within")
     if within is None:

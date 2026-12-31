@@ -630,6 +630,39 @@ def test_hidden_parent_snapshot(blank: Place):
     assert canon(read(blank, name)) == canon([snapped(on=JAN), snapped(on=FEB, stop=True)])
 
 
+def test_revised_parent_snapshot(blank: Place):
+    """Two recorded revisions of one parent snapshot give one stop row."""
+    within = {"keys": ["owner"], "date": "taken", "recorded_at": "noted"}
+    parents = [parent(on=JAN), parent(on=FEB, noted=FEB), parent(on=FEB, noted=MAR)]
+    name = to_snapshots(blank, [snap(on=JAN)], parents=parents, entry={"within": within})
+    assert canon(read(blank, name, as_of=date(2026, 6, 1))) == canon([snapped(on=JAN), snapped(on=FEB, stop=True)])
+
+
+def revised(*, seats: float, within: bool) -> Row:
+    row = snapped(on=JAN, seats=seats)
+    return row if within else {f: v for f, v in row.items() if f != "stopped"}
+
+
+@pytest.mark.parametrize("within", [True, False])
+@pytest.mark.parametrize(("as_of", "seats"), [(date(2026, 2, 1), 12), (JAN_10, 10)])
+def test_revised_snapshot_row(blank: Place, within: bool, as_of: date, seats: float):
+    """Per keys and date, the visible revision recorded latest."""
+    rows = [snap(on=JAN, seats=10, seen=date(2026, 1, 2)), snap(on=JAN, seats=12, seen=date(2026, 1, 20))]
+    entry = {"recorded_at": "seen"} | ({} if within else {"within": None})
+    expected = canon([revised(seats=seats, within=within)])
+    reference = shapes.snapshots_to_changes(rows, entry=SNAP | entry, parents=[parent(on=JAN)], as_of=as_of)
+    assert canon(reference) == expected
+    name = to_snapshots(blank, rows, parents=[parent(on=JAN)], entry=entry)
+    assert canon(read(blank, name, as_of=as_of)) == expected
+
+
+def test_snapshot_rows_recorded_together(blank: Place):
+    """Rows of one key and date recorded at once stay tied."""
+    rows = [snap(on=JAN, seen=JAN_10), snap(on=JAN, seats=2, seen=JAN_10)]
+    name = to_snapshots(blank, rows, parents=[parent(on=JAN)], entry={"recorded_at": "seen"})
+    assert canon(read(blank, name, as_of=date(2026, 2, 1))) == canon([snapped(on=JAN), snapped(on=JAN, seats=2)])
+
+
 def test_hidden_snapshot_row(blank: Place):
     rows = [snap(on=JAN), snap(on=FEB, seats=2, seen=JUN_15)]
     name = to_snapshots(blank, rows, parents=[parent(on=JAN), parent(on=FEB)], entry={"recorded_at": "seen"})

@@ -278,17 +278,11 @@ class SnapshotsToChanges(_Entry):
         return [*self.keys, *self.generated(), *self.levels]
 
     def definition(self, *, datasource: str) -> JsonObject:
-        source, keys, levels = self.dataset, self.keys, self.levels
-        own: list[Json] = [*_columns(source, keys), _as(_day(f"{source}.{self.date}"), DATE), *_columns(source, levels)]
+        keys, levels = self.keys, self.levels
         if self.within is None:
-            dimensions = [*_columns(source, keys), _as(_day(f"{source}.{self.date}"), DATE), _as("0", SEQ)]
-            stage = _stage(
-                name="changes",
-                over=source,
-                dimensions=[*dimensions, *_columns(source, levels)],
-                filters=self._visible(),
-            )
-            return self._definition(datasource=datasource, stages=[stage])
+            dimensions: list[Json] = [*_columns("own", [*keys, DATE]), _as("0", SEQ), *_columns("own", levels)]
+            stages = [*self._own(), _stage(name="changes", over="own", dimensions=dimensions)]
+            return self._definition(datasource=datasource, stages=stages)
         within = self.within
         paired = keys[: len(within.keys)]
         following, rank = _fresh("next_snapshot", "next_rank", taken=[*self.kept(), *self.generated()])
@@ -311,7 +305,7 @@ class SnapshotsToChanges(_Entry):
         earliest = _window(partition=[*(f"later.{k}" for k in keys), f"later.{DATE}"], order=f"later.{following}")
         union: JsonObject = {"name": "rows", "operation": "union", "all": True, "inputs": ["changes", "stops"]}
         stages = [
-            _stage(name="own", over=source, dimensions=own, filters=self._visible()),
+            *self._own(),
             parents,
             _joined(
                 name="later",
@@ -354,6 +348,23 @@ class SnapshotsToChanges(_Entry):
         if within.recorded_at is not None:
             definition["query_variables"] = {AS_OF: NO_CUTOFF}
         return definition
+
+    def _own(self) -> list[JsonObject]:
+        """Stages ending in `own`: the visible snapshot rows, with `recorded_at` those recorded latest per keys and
+        date."""
+        source = self.dataset
+        day = _day(f"{source}.{self.date}")
+        dimensions: list[Json] = [*_columns(source, self.keys), _as(day, DATE), *_columns(source, self.levels)]
+        if self.recorded_at is None:
+            return [_stage(name="own", over=source, dimensions=dimensions)]
+        (rank,) = _fresh("latest_rank", taken=[*self.kept(), *self.generated()])
+        slot = [*(f"{source}.{k}" for k in self.keys), day]
+        latest = f"RANK() {_window(partition=slot, order=f'{source}.{self.recorded_at} DESC NULLS LAST')}"
+        held = [*self.keys, DATE, *self.levels]
+        return [
+            _stage(name="visible", over=source, dimensions=[*dimensions, _as(latest, rank)], filters=self._visible()),
+            _stage(name="own", over="visible", dimensions=_columns("visible", held), filters=[f"visible.{rank} = 1"]),
+        ]
 
 
 type Transform = Annotated[

@@ -9,8 +9,9 @@ snapshot row whose parent has a later snapshot date, the earliest such date bein
 snapshot row, the transform SHALL also return a stop row on that date with `seq` 0, `stopped` true and the row's
 levels. Nothing SHALL stop after the parent's last snapshot date. Dates SHALL be kept as given, whatever the
 machine's grain. The parent MAY name its own `recorded_at`, which SHALL filter its rows as the entry's does, so a
-parent snapshot recorded after the read's `as_of` gives no stop. Rows of one key and date SHALL be returned as they
-are, ties included.
+parent snapshot recorded after the read's `as_of` gives no stop. With `recorded_at`, the transform SHALL keep, per
+keys and date, the visible rows recorded latest. Rows of one key and date that remain SHALL be returned as they are,
+ties included.
 
 #### Scenario: Snapshot to log
 - **WHEN** an account's snapshots are active with 10 seats on Jan 1 and 12 seats on Feb 1
@@ -35,6 +36,11 @@ are, ties included.
 #### Scenario: Hidden parent snapshot
 - **WHEN** an account's Feb 1 snapshot is recorded after the read's `as_of`, and its line has no Feb 1 row
 - **THEN** the line has no stop row on Feb 1
+
+#### Scenario: Revised snapshot row
+- **WHEN** a line's Jan 1 snapshot row is recorded on Jan 2 with 10 seats and again on Jan 20 with 12 seats, and
+  the transform is read with `as_of` Feb 1
+- **THEN** it returns one change row on Jan 1, with 12 seats
 
 #### Scenario: Account snapshots without a parent
 - **WHEN** account snapshots are transformed with no `within`

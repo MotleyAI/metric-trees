@@ -86,8 +86,9 @@ Every decision taken while planning, with who took it.
     the account snapshots as `within`. Validation and chaining as for the other transforms; the `within` dataset
     must be in the store or an earlier transform.
 18. **Snapshot edge cases are specified** (codex): mid-period dates kept, gaps stop at the parent's next row, ties
-    pass through to the reader, nothing stops after the parent's last snapshot, a parent row recorded after `as_of`
-    gives no stop.
+    pass through to the reader, with `recorded_at` only the latest-recorded rows per keys and date are kept (as
+    intervals → change log does), nothing stops after the parent's last snapshot, a parent row recorded after
+    `as_of` gives no stop.
 19. **Every spec the plan contradicts gets a delta** (codex): `slayer-source`, `event-log`, `state-machine`,
     `ledger`, `metric-tree-generation`, `source-transforms`, `cause-grouping`, `ledger-comparison`.
 20. **Export surfaces updated** (codex): `read_rows`, `read_snapshot`, `AccountSnapshot`, `LineSnapshot`,
