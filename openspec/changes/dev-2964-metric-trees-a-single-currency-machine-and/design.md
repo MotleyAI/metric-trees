@@ -10,7 +10,8 @@ The shape this change moves to, stage by stage (diagram: https://claude.ai/artif
 
 1. `read_steps(storage=, machine=, as_of=, through=)` → `StepLog`: the change log with lookups joined in SLayer.
 2. `compute_ledger(steps)` → `Ledger` in each account's currency, holding results, the machine and `as_of`.
-3. `translate_ledger(ledger=, storage=)` → `Ledger` in the reporting currency. Optional.
+3. `translate_ledger(ledger=, storage=)` → `Ledger` in the reporting currency. Optional. One SLayer query joins each
+   account's currency to its rates; the entries are matched to those rates in memory.
 4. `group_causes(ledger=, grouping=)` unchanged; queries nothing.
 5. `movements_tree` / `drivers_tree(ledger=, cut=, storage=)`: a cut queries its one attribute.
 
@@ -110,6 +111,25 @@ Every decision taken while planning, with who took it.
 28. **Tests build stores through a test-only helper** (default) that loads rows into DuckDB and scaffolds a store,
     replacing the rows input inside `tests/`.
 29. **`fx_changes` sums within 1e-9 of zero book nothing** (default), as grouping does.
+30. **Each account's rates come from one SLayer query; the ledger stays in Python** (user). Options: (A) one query
+    joining the account changes' currency to `fx_rates`, entries matched to the rates in memory; (B) the ledger as a
+    dataset in the store, so translation and cuts are SLayer queries over it; (C) the whole ledger computed in SLayer,
+    Shapley included (by enumeration over every input, or analytically through the multilinear extension). Taken: A.
+    The join of two source datasets belongs in SLayer, but the entries exist only in memory, and SLayer queries
+    nothing held in memory. B would either write to the source database or recompute the ledger for every query
+    built on it; B and C move stateful logic (migration, cohorts, the period calendar) into generated SQL and lose
+    the errors that name an account, line and date. Analytical Shapley does not help: the mixed-key lookup rows it
+    needs are the expensive part either way. Worth revisiting only if a step log is too large to read into memory.
+31. **The rates query's shape** (default; corrected by codex). Two stages of one query, both sides as of
+    `ledger.as_of`: distinct (account, currency) from `account_changes`, then left-joined to `fx_rates` on the
+    currency with no distinct, giving account, currency, `valid_from`, `rate` and `recorded_at` when the dataset has
+    it. The left join returns an account with a null currency, or whose currency has no rate row, so translation
+    refuses it by name; a currency that changes shows as two codes for one account; a rate tie shows as two rows with
+    the same account, currency and `valid_from`, refused naming them. Built in `source/queries.py` and run through
+    the reader's runner.
+32. **Currency read as of the ledger's date, a negative rate, and how "One query" is observed are specified**
+    (codex). A currency change recorded after `as_of` is not seen; a negative rate is refused like a zero one; the
+    test wraps the reader's `Runner.run`, asserts one call, and checks the rows it returned for the fixture.
 
 ## Risks / Trade-offs
 

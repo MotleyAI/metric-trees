@@ -7,8 +7,9 @@ from the store when asked, and books the effect of rate changes as one revaluati
 
 ### Requirement: Translation input
 A ledger SHALL be translatable when its machine names a currency attribute. Translation SHALL take the ledger and
-the store, and SHALL read from the store, as of the ledger's as-of date, each account's currency code from the
-account changes and the visible rows of the `fx_rates` dataset for those codes. It SHALL read nothing else.
+the store, and SHALL read from the store, as of the ledger's as-of date, in one query that joins each account's
+currency code from the account changes to the visible rows of the `fx_rates` dataset for that code, returning per
+account its code and that code's rows. It SHALL read nothing else.
 Translating MUST be refused, with an error naming the reason, when:
 - the machine names no currency attribute;
 - the ledger is grouped or already translated;
@@ -35,6 +36,14 @@ Translating MUST be refused, with an error naming the reason, when:
 - **WHEN** an account with entries has a null currency
 - **THEN** translation fails naming the account
 
+#### Scenario: One query
+- **WHEN** the fixture's ledger is translated
+- **THEN** translation runs exactly one store query, and it returns each account with its currency and the visible rates of that currency
+
+#### Scenario: Currency as of the ledger's date
+- **WHEN** an EUR account has a change to USD dated May 1 and recorded on Jun 15, and the ledger was read with `as_of` Jun 1
+- **THEN** translation uses EUR for the account throughout, and refuses no currency change
+
 #### Scenario: Rates as of the ledger's date
 - **WHEN** the USD rate has a row from May 1 recorded on Jun 15, and the ledger was read with `as_of` Jun 1
 - **THEN** translation uses the rate in effect before May 1 for May
@@ -54,8 +63,16 @@ in the reporting currency SHALL need a row with rate 1.
 - **WHEN** an account has an entry on Jan 10 and its currency's first row starts on Feb 1
 - **THEN** translation fails naming the account, the currency and Jan 10
 
+#### Scenario: Currency with no rates
+- **WHEN** an account in GBP has an entry on Mar 10 and `fx_rates` has no GBP row
+- **THEN** translation fails naming the account, GBP and Mar 10
+
 #### Scenario: Zero rate
 - **WHEN** the rate in effect on a date an account needs is 0
+- **THEN** translation fails naming the account, the currency and the date
+
+#### Scenario: Negative rate
+- **WHEN** the rate in effect on a date an account needs is −1.1
 - **THEN** translation fails naming the account, the currency and the date
 
 #### Scenario: Reporting-currency account
