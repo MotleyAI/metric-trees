@@ -15,6 +15,7 @@ from builders import (
     grouped,
     grouped_saas_ledger,
     grouping,
+    path_ledger,
     roll_forward,
     saas_account,
     saas_grouping,
@@ -439,3 +440,14 @@ def test_role_sums_preserved():
 
     assert all(g.role is None for g in saas_grouping().groups)
     assert by_role(grouped_saas_ledger()) == pytest.approx(by_role(LEDGER))
+
+
+def test_ledger_with_path_steps_grouped():
+    ledger = path_ledger()
+    grouped_ledger = metric_trees.group_causes(ledger=ledger, grouping=saas_grouping())
+    assert [(r.entity_id, r.period, r.opening, r.closing) for r in grouped_ledger.roll_forwards] == [
+        (r.entity_id, r.period, r.opening, r.closing) for r in ledger.roll_forwards
+    ]
+    for r in grouped_ledger.roll_forwards:
+        assert r.opening + sum(e.amount for e in r.entries) == pytest.approx(r.closing)
+    assert grouped_ledger.counts == ledger.counts

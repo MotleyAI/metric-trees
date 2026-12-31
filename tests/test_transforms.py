@@ -1,10 +1,8 @@
 """The table-shape transforms: each against hand-written rows and against its Python reference."""
 
-import json
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import cast
 
 import duckdb
 import pytest
@@ -12,6 +10,7 @@ import shapes
 from builders import (
     APR,
     FEB,
+    FEB_28,
     JAN,
     MAR,
     MAY,
@@ -24,16 +23,22 @@ from builders import (
     mentions,
     rows_store,
     saas_machine,
+    saas_snapshot_accounts,
+    saas_snapshot_line,
     saas_steps,
     saas_tables,
     simple_machine,
+    snapshot_columns,
+    snapshot_entries,
+    snapshot_mapping,
+    snapshot_store,
     transformed_mapping,
+    trial_to_churned_snapshots,
 )
 from shapes import canon
 from stores import (
     LINE_KEYS,
     LINE_LEVELS,
-    SAAS,
     Place,
     dataset,
     empty_store,
@@ -47,9 +52,8 @@ from stores import (
 )
 
 import metric_trees.source as source
-from metric_trees import Level, StateMachine, compute_ledger
+from metric_trees import Level, compute_ledger
 from metric_trees.source import SourceMapping, check_store, read_steps, scaffold_datasets
-from metric_trees.source.contract import FieldType, contracts
 
 JAN_10, FEB_15, JUN_15 = date(2026, 1, 10), date(2026, 2, 15), date(2026, 6, 15)
 CHANGES = {
@@ -678,86 +682,6 @@ def test_hidden_snapshot_row(blank: Place):
 # Snapshots through the contract
 
 
-DUCKDB = {
-    FieldType.STRING: "VARCHAR",
-    FieldType.INTEGER: "BIGINT",
-    FieldType.FLOAT: "DOUBLE",
-    FieldType.BOOLEAN: "BOOLEAN",
-    FieldType.DATE: "DATE",
-}
-
-
-def snapshot_columns(machine: StateMachine) -> tuple[dict[str, str], dict[str, str]]:
-    """Column → DuckDB type of the account and line snapshot tables: the change log's fields without seq, stopped
-    and recorded_at."""
-    accounts, lines = contracts(machine)[:2]
-    generated = {"seq", "stopped", "recorded_at"}
-    return (
-        {f: DUCKDB[t] for f, t in accounts.fields.items() if f not in generated},
-        {f: DUCKDB[t] for f, t in lines.fields.items() if f not in generated},
-    )
-
-
-def snapshot_levels(machine: StateMachine) -> tuple[list[str], list[str]]:
-    """The levels of the account and line snapshot entries."""
-    account_columns, line_columns = snapshot_columns(machine)
-    return (
-        [c for c in account_columns if c not in ("account", "date")],
-        [c for c in line_columns if c not in ("account", "line", "date")],
-    )
-
-
-def snapshot_entries(machine: StateMachine, *, within: Mapping[str, object] | None = None) -> list[Row]:
-    """The account snapshot entry, and the line snapshot entry within the account snapshots."""
-    account_levels, line_levels = snapshot_levels(machine)
-    kind = "snapshots_to_changes"
-    account: Row = {"name": "account_log", "kind": kind, "dataset": "account_snaps", "keys": ["account"]}
-    line: Row = {"name": "line_log", "kind": kind, "dataset": "line_snaps", "keys": ["account", "line"]}
-    line["within"] = {"dataset": "account_snaps", "keys": ["account"], "date": "date"} | dict(within or {})
-    return [account | {"date": "date", "levels": account_levels}, line | {"date": "date", "levels": line_levels}]
-
-
-def snapshot_mapping(machine: StateMachine, *, within: Mapping[str, object] | None = None) -> SourceMapping:
-    """The fixture's mapping with the change log contract datasets over the snapshot transforms."""
-    account_levels, line_levels = snapshot_levels(machine)
-    mapping = cast(dict[str, object], json.loads((SAAS / "mapping.json").read_text()))
-    datasets = cast(dict[str, object], mapping["datasets"])
-    mapping["transforms"] = snapshot_entries(machine, within=within)
-    account_fields = ["account", "date", "seq", *account_levels]
-    line_fields = ["account", "line", "date", "seq", "stopped", *line_levels]
-    datasets["account_changes"] = {"dataset": "account_log", "columns": {f: f for f in account_fields}}
-    datasets["line_changes"] = {"dataset": "line_log", "columns": {f: f for f in line_fields}}
-    return SourceMapping.model_validate(mapping)
-
-
-def snapshot_store(
-    place: Place,
-    *,
-    machine: StateMachine,
-    accounts: Iterable[Mapping[str, object]],
-    lines: Iterable[Mapping[str, object]],
-) -> None:
-    """Load the snapshot rows and scaffold the machine's contract over the snapshot transforms."""
-    account_columns, line_columns = snapshot_columns(machine)
-    table_dataset(place.store, database=place.database, name="account_snaps", columns=account_columns, rows=accounts)
-    table_dataset(place.store, database=place.database, name="line_snaps", columns=line_columns, rows=lines)
-    _ = scaffold_datasets(machine=machine, mapping=snapshot_mapping(machine), storage=place.store)
-
-
-def saas_snapshot_accounts(*dates: date) -> list[Row]:
-    attributes: Row = {"currency": "EUR", "region": "emea", "payment_period": "monthly"}
-    return [{"account": "a1", "date": d, "state": "active"} | attributes for d in dates]
-
-
-def saas_snapshot_line(on: date, *, seats: float = 1) -> Row:
-    terms: Row = {"seats": seats, "discount": 0, "custom_seat_price": None}
-    return (
-        {"account": "a1", "line": "l1", "date": on}
-        | terms
-        | {"product": "core", "tier": "basic", "price_version": "v1"}
-    )
-
-
 def test_snapshot_to_log(blank: Place):
     machine = simple_machine()
     accounts = [{"account": "a1", "date": m, "state": "active", "region": "emea"} for m in (JAN, FEB)]
@@ -867,4 +791,38 @@ def test_fixture_through_snapshots(place: Place):
         expected.entries,
         expected.roll_forwards,
         expected.counts,
+    )
+
+
+# Snapshots that skip states
+
+
+def test_snapshot_store_read_with_paths(place: Place):
+    trial_to_churned_snapshots(place)
+    steps = read_steps(storage=place.store, machine=saas_machine(), transition_paths=True)
+    assert steps.transition_paths
+    ledger = compute_ledger(steps)
+    assert by_cause(ledger, entity_id="a1", date=FEB_28) == {}
+    counts = {(c.period, c.cause): c.count for c in ledger.counts.transitions}
+    assert (counts[(FEB, "conversion")], counts[(FEB, "cancel")]) == (1, 1)
+
+
+def test_snapshot_store_read_without_paths(place: Place):
+    trial_to_churned_snapshots(place)
+    steps = read_steps(storage=place.store, machine=saas_machine())
+    assert not steps.transition_paths
+    with pytest.raises(ValueError, match=mentions("a1", "2026-02-28", "trial", "churned")):
+        _ = compute_ledger(steps)
+
+
+def test_paths_option_changes_nothing_read(place: Place):
+    trial_to_churned_snapshots(place)
+    plain = read_steps(storage=place.store, machine=saas_machine())
+    paths = read_steps(storage=place.store, machine=saas_machine(), transition_paths=True)
+    assert (paths.accounts, paths.steps, paths.combinations, paths.as_of, paths.through) == (
+        plain.accounts,
+        plain.steps,
+        plain.combinations,
+        plain.as_of,
+        plain.through,
     )

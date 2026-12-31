@@ -301,3 +301,10 @@ def test_simple_ledger_runs():
     assert by_cause(simple_ledger(accounts=[acct(on=JAN, state="active")], lines=[simple_line(on=JAN)])) == {
         "purchase": 200
     }
+
+
+def test_transition_paths_off_by_default():
+    assert not StepLog(machine=saas_machine()).transition_paths
+    assert not saas_steps().transition_paths
+    assert saas_steps(transition_paths=True).transition_paths
+    assert StepLog.model_validate_json(saas_steps(transition_paths=True).model_dump_json()).transition_paths

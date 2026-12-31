@@ -11,9 +11,11 @@ from builders import (
     acct,
     amounts,
     by_cause,
+    funnel_transitions,
     fx_row,
     line_steps,
     mentions,
+    priced_line,
     read,
     roll_forward,
     saas_account,
@@ -29,6 +31,9 @@ from builders import (
     stop,
     surcharge_machine,
     surcharge_row,
+    tied_machine,
+    two_valued_machine,
+    valued_run_machine,
 )
 from stores import read_csv
 
@@ -36,17 +41,21 @@ from metric_trees import (
     AccountPeriod,
     CauseKind,
     CohortSize,
+    CohortTransitionCount,
     Grain,
     Ledger,
     LineChange,
     Lines,
     Movement,
+    MovementRule,
     State,
+    StateMachine,
     StateStock,
     StepLog,
     Transition,
     TransitionCount,
     compute_ledger,
+    movement_entries,
 )
 
 ACCOUNTS = ["a1", "a2", "a3", "a4", "a5", "a6"]
@@ -565,3 +574,163 @@ def test_cause_list():
 def test_no_currency_cause():
     names = {c.name for c in saas_ledger().causes}
     assert not names & {"fx_changes", "currency"}
+
+
+# Path steps
+
+
+def path_ledger(*, accounts: list[Row], lines: list[Row], machine: StateMachine) -> Ledger:
+    """Simple-machine rows read with transition paths accepted under the machine's states and transitions."""
+    return simple_ledger(
+        accounts=accounts, lines=lines, transition_paths=True, states=machine.states, transitions=machine.transitions
+    )
+
+
+def path_entries(ledger: Ledger, *, period: date) -> list[tuple[str, float, Movement | None]]:
+    """(cause, amount, movement) of a period's entries, in ledger order."""
+    return [(e.cause, e.amount, e.movement) for e in ledger.entries if e.period == period]
+
+
+def test_one_value_moving_transition():
+    accounts = [saas_account(on=JAN, state="lead"), saas_account(on=FEB, state="active")]
+    lines = [saas_line(line="l1", on=JAN, seats=1), saas_line(line="l2", on=JAN, seats=5)]
+    funnel = funnel_transitions(saas_machine())
+    ledger = small_saas_ledger(accounts=accounts, lines=lines, transition_paths=True, transitions=funnel)
+    assert sorted((e.line_id, e.cause, e.amount, e.movement, e.date, e.period) for e in ledger.entries) == [
+        ("l1", "conversion", 30, Movement.NEW, FEB, FEB),
+        ("l2", "conversion", 70, Movement.NEW, FEB, FEB),
+    ]
+
+
+def test_declared_pair_wins():
+    accounts = [saas_account(on=JAN, state="lead"), saas_account(on=FEB, state="active")]
+    lines = [saas_line(line="l1", on=JAN, seats=1), saas_line(line="l2", on=JAN, seats=5)]
+    ledger = small_saas_ledger(accounts=accounts, lines=lines, transition_paths=True)
+    assert amounts(ledger) == [("purchase", 30), ("purchase", 70)]
+    assert ledger.entries == small_saas_ledger(accounts=accounts, lines=lines).entries
+
+
+def test_declared_pairs_book_as_without_paths():
+    paths, plain = saas_ledger(transition_paths=True), saas_ledger()
+    assert (paths.entries, paths.roll_forwards, paths.account_periods, paths.counts) == (
+        plain.entries,
+        plain.roll_forwards,
+        plain.account_periods,
+        plain.counts,
+    )
+
+
+def trial_to_churned(**machine_updates: object) -> Ledger:
+    """A fixture account in trial in January and churned in February, its line worth 50 throughout."""
+    accounts = [saas_account(on=JAN, state="trial"), saas_account(on=FEB, state="churned")]
+    lines = [saas_line(on=JAN, seats=3), saas_line(on=FEB, seats=3)]
+    return small_saas_ledger(accounts=accounts, lines=lines, transition_paths=True, **machine_updates)
+
+
+def test_through_a_valued_state_between_unvalued_ones():
+    assert trial_to_churned().entries == []
+
+
+def test_leave_and_re_enter():
+    feb_10 = date(2026, 2, 10)
+    accounts = [acct(on=JAN, state="monthly"), acct(on=feb_10, seq=1, state="annual")]
+    lines = [priced_line(on=JAN, value=100), priced_line(on=feb_10, seq=1, value=300)]
+    ledger = path_ledger(accounts=accounts, lines=lines, machine=two_valued_machine())
+    assert path_entries(ledger, period=FEB) == [
+        ("cancel", -100, Movement.CHURN),
+        ("win_back", 300, Movement.REACTIVATION),
+    ]
+    assert {(e.date, e.seq, e.period) for e in ledger.entries if e.period == FEB} == {(feb_10, 1, FEB)}
+
+
+def test_run_through_an_intermediate_valued_state():
+    accounts = [acct(on=JAN, state="monthly"), acct(on=FEB, state="enterprise")]
+    lines = [priced_line(on=JAN, value=100), priced_line(on=FEB, value=300)]
+    ledger = path_ledger(accounts=accounts, lines=lines, machine=valued_run_machine())
+    assert path_entries(ledger, period=FEB) == [("to_enterprise", 200, Movement.EXPANSION)]
+
+
+def test_leaving_through_an_intermediate_valued_state():
+    accounts = [acct(on=JAN, state="monthly"), acct(on=FEB, state="churned")]
+    ledger = path_ledger(accounts=accounts, lines=[priced_line(on=JAN, value=100)], machine=valued_run_machine())
+    assert path_entries(ledger, period=FEB) == [("cancel", -100, Movement.CHURN)]
+
+
+def test_booked_value_on_a_path_step():
+    accounts = [saas_account(on=JAN, state="lead"), saas_account(on=FEB, state="active")]
+    lines = [saas_line(on=JAN, seats=8) | {"booked_value": 105}]
+    funnel = funnel_transitions(saas_machine())
+    ledger = small_saas_ledger(accounts=accounts, lines=lines, transition_paths=True, transitions=funnel)
+    assert amounts(ledger) == [("conversion", 105)]
+
+
+def test_no_path_refused():
+    accounts = [
+        saas_account(on=JAN, state="active"),
+        saas_account(on=FEB, state="churned"),
+        saas_account(on=MAR, state="trial"),
+    ]
+    with pytest.raises(ValueError, match=mentions("a1", "2026-03-01", "churned", "trial")):
+        _ = small_saas_ledger(accounts=accounts, lines=[saas_line(on=JAN)], transition_paths=True)
+
+
+def test_tied_paths_refused():
+    accounts = [acct(on=JAN, state="lead"), acct(on=FEB, state="active")]
+    names = ("a1", "2026-02-01", "lead", "active", "demo_start", "demo_conversion", "trial_start", "conversion")
+    with pytest.raises(ValueError, match=mentions(*names)):
+        _ = path_ledger(accounts=accounts, lines=[simple_line(on=JAN)], machine=tied_machine())
+
+
+# Path step counts
+
+
+def test_conversion_counted_at_age_0():
+    accounts = [acct(on=date(2026, 1, 5), state="lead"), acct(on=JAN_20, state="active")]
+    ledger = simple_ledger(
+        accounts=accounts,
+        lines=[simple_line(on=date(2026, 1, 5))],
+        transition_paths=True,
+        transitions=funnel_transitions(simple_machine()),
+    )
+    counts = ledger.counts
+    assert TransitionCount(period=JAN, cause="trial_start", count=1) in counts.transitions
+    assert TransitionCount(period=JAN, cause="conversion", count=1) in counts.transitions
+    assert CohortSize(state="trial", entry_period=JAN, size=1) in counts.cohorts
+    assert counts.cohort_transitions == [
+        CohortTransitionCount(transition="conversion", entry_period=JAN, period=JAN, count=1)
+    ]
+    assert amounts(ledger) == [("conversion", 200)]
+
+
+def test_nothing_booked_both_counted():
+    counts = trial_to_churned().counts
+    assert TransitionCount(period=FEB, cause="conversion", count=1) in counts.transitions
+    assert TransitionCount(period=FEB, cause="cancel", count=1) in counts.transitions
+    assert counts.cohort_transitions == [
+        CohortTransitionCount(transition="conversion", entry_period=JAN, period=FEB, count=1)
+    ]
+
+
+def test_suspended_to_churned():
+    accounts = [
+        saas_account(on=JAN, state="active"),
+        saas_account(on=FEB, state="suspended"),
+        saas_account(on=MAR, state="churned"),
+    ]
+    ledger = small_saas_ledger(accounts=accounts, lines=[saas_line(on=JAN)], transition_paths=True)
+    assert by_cause(ledger, date=MAR) == {}
+    march = {c.cause: c.count for c in ledger.counts.transitions if c.period == MAR}
+    assert march == {"unsuspend": 1, "cancel": 1}
+
+
+def test_reactivation_after_a_path_through_a_valued_state():
+    accounts = [
+        saas_account(on=date(2026, 1, 5), state="lead"),
+        saas_account(on=JAN_20, state="churned"),
+        saas_account(on=date(2026, 3, 10), state="active"),
+    ]
+    ledger = small_saas_ledger(accounts=accounts, lines=[saas_line(on=date(2026, 1, 5))], transition_paths=True)
+    assert by_cause(ledger, period=JAN) == {}
+    assert [account_period(ledger, period=p).valued_before for p in (JAN, FEB, MAR)] == [False, True, True]
+    march = [e for e in movement_entries(ledger=ledger, rule=MovementRule.ACCOUNT_NET) if e.period == MAR]
+    assert [(e.cause, e.amount, e.movement) for e in march] == [("win_back", 30, Movement.REACTIVATION)]

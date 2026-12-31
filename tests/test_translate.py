@@ -20,6 +20,7 @@ from builders import (
     fx_row,
     group,
     grouped,
+    path_translated,
     roll_forward,
     saas_account,
     saas_ledger,
@@ -482,3 +483,18 @@ def test_tied_rates_refused():
     store, ledger = read_local(accounts=[usd_account()], lines=[saas_line(on=JAN)], rates=[*eur_rates(), tie, tie])
     with pytest.raises(ValueError, match=r"(?s)(?=.*fx_rates)(?=.*USD)(?=.*2025-01-01)"):
         _ = translate_ledger(ledger=ledger, storage=store)
+
+
+@pytest.mark.parametrize("rule", list(MovementRule))
+def test_ledger_with_path_steps_translated(rule: MovementRule):
+    result = path_translated()
+    ledger = result.translated
+    assert len(ledger.roll_forwards) == len(result.local.roll_forwards)
+    labelled: dict[tuple[str, date], float] = defaultdict(float)
+    for e in movement_entries(ledger=ledger, rule=rule):
+        labelled[(e.entity_id, e.period)] += e.amount
+    for r in ledger.roll_forwards:
+        assert r.opening + sum(e.amount for e in r.entries) == pytest.approx(r.closing)
+        assert labelled[(r.entity_id, r.period)] == pytest.approx(r.closing - r.opening)
+    assert by_cause(ledger, entity_id="p1", cause="conversion") == {"conversion": pytest.approx(24)}
+    assert by_cause(ledger, entity_id="p4") == by_cause(result.local, entity_id="p4")

@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.core.models import DatasourceConfig  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
 from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from stores import LINE_KEYS, LINE_LEVELS, SAAS, SAAS_STORE, empty_store, read_csv
+from stores import LINE_KEYS, LINE_LEVELS, SAAS, SAAS_STORE, Place, empty_store, read_csv, table_dataset
 
 import metric_trees
 from metric_trees import (
@@ -117,8 +117,12 @@ def _value(value: object, *, field: str, kind: FieldType) -> object:
     return str(value) if kind is FieldType.STRING else value
 
 
-def read(*, storage: Path, machine: StateMachine, as_of: date | None, through: date | None) -> StepLog:
-    """`read_steps`, passing `through` only when given."""
+def read(
+    *, storage: Path, machine: StateMachine, as_of: date | None, through: date | None, transition_paths: bool = False
+) -> StepLog:
+    """`read_steps`, passing `through` and `transition_paths` only when given."""
+    if transition_paths:
+        return read_steps(storage=storage, machine=machine, as_of=as_of, through=through, transition_paths=True)
     if through is None:
         return read_steps(storage=storage, machine=machine, as_of=as_of)
     return read_steps(storage=storage, machine=machine, as_of=as_of, through=through)
@@ -132,15 +136,21 @@ def saas_rows_store(**machine_updates: object) -> Path:
     )
 
 
-_STEPS: dict[tuple[date | None, date | None, str], StepLog] = {}
+_STEPS: dict[tuple[date | None, date | None, bool, str], StepLog] = {}
 _STORES: dict[str, Path] = {}
 
 
-def saas_steps(*, as_of: date | None = None, through: date | None = None, **machine_updates: object) -> StepLog:
+def saas_steps(
+    *,
+    as_of: date | None = None,
+    through: date | None = None,
+    transition_paths: bool = False,
+    **machine_updates: object,
+) -> StepLog:
     """The fixture read through its checked-in store, or through a store of its own when machine updates change the
-    contract; cached per as_of, through and updates."""
+    contract; cached per as_of, through, transition_paths and updates."""
     updates = repr(sorted(machine_updates.items()))
-    key = (as_of, through, updates)
+    key = (as_of, through, transition_paths, updates)
     if key not in _STEPS:
         machine = saas_machine(**machine_updates)
         store = SAAS_STORE
@@ -148,18 +158,27 @@ def saas_steps(*, as_of: date | None = None, through: date | None = None, **mach
             if updates not in _STORES:
                 _STORES[updates] = saas_rows_store(**machine_updates)
             store = _STORES[updates]
-        _STEPS[key] = read(storage=store, machine=machine, as_of=as_of, through=through)
+        _STEPS[key] = read(
+            storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths
+        )
     return _STEPS[key]
 
 
-_LEDGERS: dict[tuple[date | None, date | None, str], Ledger] = {}
+_LEDGERS: dict[tuple[date | None, date | None, bool, str], Ledger] = {}
 
 
-def saas_ledger(*, as_of: date | None = None, through: date | None = None, **machine_updates: object) -> Ledger:
+def saas_ledger(
+    *,
+    as_of: date | None = None,
+    through: date | None = None,
+    transition_paths: bool = False,
+    **machine_updates: object,
+) -> Ledger:
     """The fixture's ledger in each account's currency, cached like `saas_steps`."""
-    key = (as_of, through, repr(sorted(machine_updates.items())))
+    key = (as_of, through, transition_paths, repr(sorted(machine_updates.items())))
     if key not in _LEDGERS:
-        _LEDGERS[key] = compute_ledger(saas_steps(as_of=as_of, through=through, **machine_updates))
+        steps = saas_steps(as_of=as_of, through=through, transition_paths=transition_paths, **machine_updates)
+        _LEDGERS[key] = compute_ledger(steps)
     return _LEDGERS[key]
 
 
@@ -360,11 +379,12 @@ def simple_steps(
     lines: Iterable[Row],
     as_of: date | None = None,
     through: date | None = None,
+    transition_paths: bool = False,
     **updates: object,
 ) -> StepLog:
     machine = simple_machine(**updates)
     store = rows_store(machine=machine, accounts=accounts, lines=lines)
-    return read(storage=store, machine=machine, as_of=as_of, through=through)
+    return read(storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths)
 
 
 def simple_ledger(
@@ -373,9 +393,13 @@ def simple_ledger(
     lines: Iterable[Row],
     as_of: date | None = None,
     through: date | None = None,
+    transition_paths: bool = False,
     **updates: object,
 ) -> Ledger:
-    return compute_ledger(simple_steps(accounts=accounts, lines=lines, as_of=as_of, through=through, **updates))
+    steps = simple_steps(
+        accounts=accounts, lines=lines, as_of=as_of, through=through, transition_paths=transition_paths, **updates
+    )
+    return compute_ledger(steps)
 
 
 def small_saas_store(
@@ -400,11 +424,12 @@ def small_saas_steps(
     tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
     as_of: date | None = None,
     through: date | None = None,
+    transition_paths: bool = False,
     **machine_updates: object,
 ) -> StepLog:
     machine = saas_machine(**machine_updates)
     store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
-    return read(storage=store, machine=machine, as_of=as_of, through=through)
+    return read(storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths)
 
 
 def small_saas_ledger(
@@ -414,10 +439,17 @@ def small_saas_ledger(
     tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
     as_of: date | None = None,
     through: date | None = None,
+    transition_paths: bool = False,
     **machine_updates: object,
 ) -> Ledger:
     steps = small_saas_steps(
-        accounts=accounts, lines=lines, tables=tables, as_of=as_of, through=through, **machine_updates
+        accounts=accounts,
+        lines=lines,
+        tables=tables,
+        as_of=as_of,
+        through=through,
+        transition_paths=transition_paths,
+        **machine_updates,
     )
     return compute_ledger(steps)
 
@@ -438,12 +470,14 @@ def small_saas_translated(
     as_of: date | None = None,
     through: date | None = None,
     machine: StateMachine | None = None,
+    transition_paths: bool = False,
 ) -> Translated:
     """The rows read with the fixture's price table and these `fx_rates` rows, then translated."""
     machine = machine or saas_machine()
     tables = {"price": read_csv("price.csv"), "fx_rates": [*rates]}
     store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
-    local = compute_ledger(read(storage=store, machine=machine, as_of=as_of, through=through))
+    steps = read(storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths)
+    local = compute_ledger(steps)
     translated = metric_trees.translate_ledger(ledger=local, storage=store)
     return Translated(store=store, local=local, translated=translated)
 
@@ -542,6 +576,191 @@ def grouped_saas_ledger() -> Ledger:
 
 
 STEP = date(2026, 2, 10)
+
+
+# Machines and rows for state changes explained by a path of transitions
+
+
+def funnel_transitions(machine: StateMachine) -> list[Transition]:
+    """The machine's transitions without `purchase`, so lead reaches active only through trial."""
+    return [t for t in machine.transitions if t.name != "purchase"]
+
+
+def saas_funnel_machine() -> StateMachine:
+    return saas_machine(transitions=funnel_transitions(saas_machine()))
+
+
+def tied_machine() -> StateMachine:
+    """The simple machine where lead reaches active only through `demo` or `trial`, both two steps long."""
+    machine = simple_machine()
+    demo = [
+        Transition(name="demo_start", source="lead", target="demo"),
+        Transition(name="demo_conversion", source="demo", target="active", movement=Movement.NEW),
+    ]
+    transitions = [*funnel_transitions(machine), *demo]
+    return simple_machine(states=[*machine.states, State(name="demo")], transitions=transitions)
+
+
+def two_valued_machine() -> StateMachine:
+    """Valued `monthly` and `annual`, joined only through `churned`."""
+    return simple_machine(
+        states=[State(name="lead"), State(name="monthly", valued=True), State(name="annual", valued=True)]
+        + [State(name="churned")],
+        transitions=[
+            Transition(name="purchase", source="lead", target="monthly", movement=Movement.NEW),
+            Transition(name="cancel", source="monthly", target="churned", movement=Movement.CHURN),
+            Transition(name="win_back", source="churned", target="annual", movement=Movement.REACTIVATION),
+        ],
+    )
+
+
+def valued_run_machine() -> StateMachine:
+    """Valued `monthly` → `annual` → `enterprise`, with no movements declared, and `annual` → `churned`."""
+    valued = [State(name=n, valued=True) for n in ("monthly", "annual", "enterprise")]
+    return simple_machine(
+        states=[State(name="lead"), *valued, State(name="churned")],
+        transitions=[
+            Transition(name="purchase", source="lead", target="monthly", movement=Movement.NEW),
+            Transition(name="to_annual", source="monthly", target="annual"),
+            Transition(name="to_enterprise", source="annual", target="enterprise"),
+            Transition(name="cancel", source="annual", target="churned", movement=Movement.CHURN),
+        ],
+    )
+
+
+def priced_line(*, on: date, value: float, seq: int = 0) -> Row:
+    """A simple-machine line worth `value`: no base, 10 per seat."""
+    return simple_line(on=on, seq=seq, base=0, seats=value / 10)
+
+
+JAN_5, JAN_20, FEB_10, MAR_10 = date(2026, 1, 5), date(2026, 1, 20), date(2026, 2, 10), date(2026, 3, 10)
+
+
+def path_rows() -> tuple[list[Row], list[Row]]:
+    """Accounts whose state changes the funnel machine explains only by paths: p1 (USD) lead → active (+30), then +10
+    seats; p2 trial → churned; p3 first seen active (+40), suspended, then suspended → churned; p4 lead → churned,
+    then won back (+30)."""
+    accounts = [
+        saas_account(account="p1", on=JAN_5, state="lead", currency="USD", region="americas"),
+        saas_account(account="p1", on=JAN_20, state="active", currency="USD", region="americas"),
+        saas_account(account="p2", on=JAN_5, state="trial"),
+        saas_account(account="p2", on=FEB_10, state="churned"),
+        saas_account(account="p3", on=JAN_5, state="active"),
+        saas_account(account="p3", on=FEB_10, state="suspended"),
+        saas_account(account="p3", on=MAR_10, state="churned"),
+        saas_account(account="p4", on=JAN_5, state="lead"),
+        saas_account(account="p4", on=JAN_20, state="churned"),
+        saas_account(account="p4", on=MAR_10, state="active"),
+    ]
+    lines = [
+        saas_line(account="p1", on=JAN_5, seats=1),
+        saas_line(account="p1", on=FEB_10, seats=2),
+        saas_line(account="p2", on=JAN_5, seats=3),
+        saas_line(account="p3", on=JAN_5, seats=2),
+        saas_line(account="p4", on=JAN_5, seats=1),
+    ]
+    return accounts, lines
+
+
+def path_ledger() -> Ledger:
+    """`path_rows` read under the funnel machine with transition paths accepted."""
+    accounts, lines = path_rows()
+    return small_saas_ledger(
+        accounts=accounts, lines=lines, transition_paths=True, transitions=funnel_transitions(saas_machine())
+    )
+
+
+def path_translated() -> Translated:
+    """`path_ledger` translated, the USD rate falling from 1.25 to 1 in February."""
+    accounts, lines = path_rows()
+    rates = [*eur_rates(), fx_row(valid_from=date(2025, 1, 1), rate=1.25), fx_row(valid_from=FEB, rate=1.0)]
+    return small_saas_translated(
+        accounts=accounts, lines=lines, rates=rates, machine=saas_funnel_machine(), transition_paths=True
+    )
+
+
+# Period snapshots mapped through `snapshots_to_changes`
+
+
+def snapshot_columns(machine: StateMachine) -> tuple[dict[str, str], dict[str, str]]:
+    """Column → DuckDB type of the account and line snapshot tables: the change log's fields without seq, stopped
+    and recorded_at."""
+    accounts, lines = contracts(machine)[:2]
+    generated = {"seq", "stopped", "recorded_at"}
+    return (
+        {f: _DUCKDB_TYPES[t] for f, t in accounts.fields.items() if f not in generated},
+        {f: _DUCKDB_TYPES[t] for f, t in lines.fields.items() if f not in generated},
+    )
+
+
+def snapshot_levels(machine: StateMachine) -> tuple[list[str], list[str]]:
+    """The levels of the account and line snapshot entries."""
+    account_columns, line_columns = snapshot_columns(machine)
+    return (
+        [c for c in account_columns if c not in ("account", "date")],
+        [c for c in line_columns if c not in ("account", "line", "date")],
+    )
+
+
+def snapshot_entries(machine: StateMachine, *, within: Mapping[str, object] | None = None) -> list[Row]:
+    """The account snapshot entry, and the line snapshot entry within the account snapshots."""
+    account_levels, line_levels = snapshot_levels(machine)
+    kind = "snapshots_to_changes"
+    account: Row = {"name": "account_log", "kind": kind, "dataset": "account_snaps", "keys": ["account"]}
+    line: Row = {"name": "line_log", "kind": kind, "dataset": "line_snaps", "keys": ["account", "line"]}
+    line["within"] = {"dataset": "account_snaps", "keys": ["account"], "date": "date"} | dict(within or {})
+    return [account | {"date": "date", "levels": account_levels}, line | {"date": "date", "levels": line_levels}]
+
+
+def snapshot_mapping(machine: StateMachine, *, within: Mapping[str, object] | None = None) -> SourceMapping:
+    """The fixture's mapping with the change log contract datasets over the snapshot transforms."""
+    account_levels, line_levels = snapshot_levels(machine)
+    mapping = cast(dict[str, object], json.loads((SAAS / "mapping.json").read_text()))
+    datasets = cast(dict[str, object], mapping["datasets"])
+    mapping["transforms"] = snapshot_entries(machine, within=within)
+    account_fields = ["account", "date", "seq", *account_levels]
+    line_fields = ["account", "line", "date", "seq", "stopped", *line_levels]
+    datasets["account_changes"] = {"dataset": "account_log", "columns": {f: f for f in account_fields}}
+    datasets["line_changes"] = {"dataset": "line_log", "columns": {f: f for f in line_fields}}
+    return SourceMapping.model_validate(mapping)
+
+
+def snapshot_store(
+    place: Place,
+    *,
+    machine: StateMachine,
+    accounts: Iterable[Mapping[str, object]],
+    lines: Iterable[Mapping[str, object]],
+) -> None:
+    """Load the snapshot rows and scaffold the machine's contract over the snapshot transforms."""
+    account_columns, line_columns = snapshot_columns(machine)
+    table_dataset(place.store, database=place.database, name="account_snaps", columns=account_columns, rows=accounts)
+    table_dataset(place.store, database=place.database, name="line_snaps", columns=line_columns, rows=lines)
+    _ = scaffold_datasets(machine=machine, mapping=snapshot_mapping(machine), storage=place.store)
+
+
+def saas_snapshot_accounts(*dates: date, account: str = "a1", state: str = "active") -> list[Row]:
+    attributes: Row = {"currency": "EUR", "region": "emea", "payment_period": "monthly"}
+    return [{"account": account, "date": d, "state": state} | attributes for d in dates]
+
+
+def saas_snapshot_line(on: date, *, seats: float = 1, account: str = "a1") -> Row:
+    terms: Row = {"seats": seats, "discount": 0, "custom_seat_price": None}
+    return (
+        {"account": account, "line": "l1", "date": on}
+        | terms
+        | {"product": "core", "tier": "basic", "price_version": "v1"}
+    )
+
+
+JAN_31, FEB_28 = date(2026, 1, 31), date(2026, 2, 28)
+
+
+def trial_to_churned_snapshots(place: Place) -> None:
+    """Fixture-machine snapshots of `a1`: trial on Jan 31, churned on Feb 28, its line worth 50 on both."""
+    accounts = [*saas_snapshot_accounts(JAN_31, state="trial"), *saas_snapshot_accounts(FEB_28, state="churned")]
+    lines = [saas_snapshot_line(JAN_31, seats=3), saas_snapshot_line(FEB_28, seats=3)]
+    snapshot_store(place, machine=saas_machine(), accounts=accounts, lines=lines)
 
 
 def three_line_ledger() -> Ledger:

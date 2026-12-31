@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from builders import saas_machine, simple_machine
+from builders import mentions, saas_machine, simple_machine, tied_machine
 from pydantic import ValidationError
 
 from metric_trees import (
@@ -12,6 +12,7 @@ from metric_trees import (
     Lines,
     Lookup,
     LookupTable,
+    Movement,
     RateBasis,
     Role,
     StateMachine,
@@ -250,3 +251,54 @@ def test_grain_periods(grain: Grain, day: date, start: date, next_start: date):
     assert grain.start(day) == start
     assert grain.shift(start, 1) == next_start
     assert grain.shift(next_start, -1) == start
+
+
+# One transition per state pair, and the path of a pair
+
+
+def test_two_transitions_on_one_pair_refused():
+    non_payment = Transition(name="non_payment", source="active", target="churned", movement=Movement.CHURN)
+    with pytest.raises(ValidationError, match=mentions("active", "churned", "cancel", "non_payment")):
+        _ = saas_machine(transitions=[*saas_machine().transitions, non_payment])
+
+
+def path(machine: StateMachine, source: str, target: str) -> list[str]:
+    return [t.name for t in machine.path(source=source, target=target)]
+
+
+@pytest.mark.parametrize(
+    ("source", "target", "expected"),
+    [
+        ("lead", "active", ["purchase"]),
+        ("trial", "churned", ["conversion", "cancel"]),
+        ("lead", "churned", ["purchase", "cancel"]),
+        ("suspended", "churned", ["unsuspend", "cancel"]),
+    ],
+    ids=["declared-pair", "intermediate-state", "shortest-of-several", "suspended-to-churned"],
+)
+def test_path(source: str, target: str, expected: list[str]):
+    assert path(saas_machine(), source, target) == expected
+
+
+def test_path_is_a_chain_of_declared_transitions():
+    transitions = saas_machine().path(source="trial", target="churned")
+    assert [(t.source, t.target) for t in transitions] == [("trial", "active"), ("active", "churned")]
+    assert all(t in saas_machine().transitions for t in transitions)
+
+
+def test_path_ignores_the_order_transitions_are_declared_in():
+    machine = saas_machine()
+    reversed_machine = saas_machine(transitions=machine.transitions[::-1])
+    for source, target in [("lead", "churned"), ("trial", "churned"), ("lead", "active")]:
+        assert path(reversed_machine, source, target) == path(machine, source, target)
+
+
+def test_tied_paths():
+    names = ("lead", "active", "demo_start", "demo_conversion", "trial_start", "conversion")
+    with pytest.raises(ValueError, match=mentions(*names)):
+        _ = tied_machine().path(source="lead", target="active")
+
+
+def test_no_path():
+    with pytest.raises(ValueError, match=mentions("churned", "trial")):
+        _ = saas_machine().path(source="churned", target="trial")
