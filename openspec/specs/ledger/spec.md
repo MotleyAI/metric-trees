@@ -10,11 +10,11 @@ Each account's changes SHALL be grouped into steps by (date, seq) and processed 
 line changes that share account, date and seq SHALL be one step. A dated table's new visible row for a line's keys
 SHALL be an implicit step for every line that holds those keys. All table changes on one date SHALL form one step,
 ordered before every entity step on that date whatever the entities' seq. A line whose keys match no changed table
-row SHALL have no step on that date.
+row SHALL have no step on that date. An exchange-rate change SHALL NOT be a step.
 
 #### Scenario: FX before same-day changes
-- **WHEN** an FX rate changes on Mar 1 and the same line's seats change on Mar 1 with seq 0
-- **THEN** the FX step comes first, so the seat change is valued at the new rate
+- **WHEN** a rate looked up from a dated table changes on Mar 1 and the same line's seats change on Mar 1 with seq 0
+- **THEN** the table step comes first, so the seat change is valued at the new row
 
 #### Scenario: Account and line change at one key
 - **WHEN** an account goes from trial to active on Jan 20 with seq 0 and its line's seats change on Jan 20 with seq 0
@@ -25,7 +25,7 @@ row SHALL have no step on that date.
 - **THEN** the line has one table step on Mar 1, and its change is split between the two tables by Shapley value
 
 #### Scenario: Table change for other keys
-- **WHEN** the USD rate changes on Mar 1 and a line's account is in EUR
+- **WHEN** a dated table keyed by `region` changes its `americas` row on Mar 1 and a line's account is in `emea`
 - **THEN** the line has no step on Mar 1
 
 ### Requirement: State changes go to their transition
@@ -80,8 +80,8 @@ Within an unchanged state, per line:
 - **THEN** the read fails naming the account, line, date, the price table and (pro, v1)
 
 #### Scenario: Key of a dated table changes
-- **WHEN** an account's `currency` goes from EUR to USD in a step that also changes its line's seats
-- **THEN** the coalition with the new currency and old seats is valued at the USD rate in effect on the step's date
+- **WHEN** an account's `region` goes from `emea` to `americas` in a step that also changes its line's seats, and a dated table keyed by `region` feeds the formula
+- **THEN** the coalition with the new region and old seats is valued at the `americas` row in effect on the step's date
 
 ### Requirement: Migration
 When the machine declares a `migration` line change, a line stop and a line start on the same account at the same date SHALL be booked as `migration`. With several stops and starts that date, all of them SHALL form one group. Each leg SHALL keep its own amount. Without a declared migration, such pairs SHALL be booked as stopped and added.
@@ -95,7 +95,10 @@ When the machine declares a `migration` line change, a line stop and a line star
 - **THEN** three `migration` entries, −30, −40 and +60, whose net is −10
 
 ### Requirement: Residual against booked value
-When a line carries a booked value, its value before and after each step SHALL be the booked value. In an in-state step, booked delta minus formula delta SHALL be booked to the cause `residual`. In a state-change step, the transition SHALL take the whole booked change, with no residual.
+When a line carries a booked value, its value before and after each step SHALL be the booked value. Booked values
+SHALL be in the account's currency, as the formula is. In an in-state step, booked delta minus formula delta SHALL
+be booked to the cause `residual`. In a state-change step, the transition SHALL take the whole booked change, with no
+residual.
 
 #### Scenario: In-state residual
 - **WHEN** seats go from 10 to 12 (formula delta +20) and the booked value goes from 200 to 225
@@ -105,8 +108,16 @@ When a line carries a booked value, its value before and after each step SHALL b
 - **WHEN** an account converts and the line's booked value is 105 while the formula gives 100
 - **THEN** one `conversion` entry of +105 and no residual
 
+#### Scenario: Booked value in a foreign currency
+- **WHEN** a USD account's line has a booked value equal to its formula value throughout, and the USD rate changes
+- **THEN** the ledger books no `residual` for that line
+
 ### Requirement: Periods and roll-forward
-Periods SHALL be keyed by start date and half-open at the machine's grain. A step SHALL belong to the period containing its date. For every account × period, opening (the value after all steps dated before the period start) plus the period's entries MUST equal closing (the value after all steps dated before the next period start).
+Periods SHALL be keyed by start date and half-open at the machine's grain. A step SHALL belong to the period
+containing its date. The periods SHALL run from the period of the first change to the period of the last step, or to
+the period containing the read's `through` date when one is given. A `through` date before the last step MUST be
+refused, naming both dates. For every account × period, opening (the value after all steps dated before the period
+start) plus the period's entries MUST equal closing (the value after all steps dated before the next period start).
 
 #### Scenario: Change on the first day
 - **WHEN** a change is dated on Feb 1 with monthly grain
@@ -115,6 +126,18 @@ Periods SHALL be keyed by start date and half-open at the machine's grain. A ste
 #### Scenario: Every account-period closes
 - **WHEN** the ledger is computed for the fixture at month, quarter and year grain
 - **THEN** every account × period roll-forward closes
+
+#### Scenario: Through a later date
+- **WHEN** the fixture's last step is in June 2026 and it is read with `through` 2026-09-15
+- **THEN** the periods run to September 2026, and July to September book no entries and close at June's closing
+
+#### Scenario: Through inside the last period
+- **WHEN** the fixture is read with `through` on the day of its last step
+- **THEN** the periods are those of a read without `through`
+
+#### Scenario: Through before the last step
+- **WHEN** the fixture is read with `through` 2026-03-31
+- **THEN** the read fails naming 2026-03-31 and the date of the last step
 
 ### Requirement: Period entries
 The ledger SHALL provide one aggregated entry per account × line × period × cause. Summed over lines, that is one entry per account × period × cause.
@@ -148,3 +171,34 @@ Readers of a ledger SHALL take causes from the ledger, not from the machine.
 #### Scenario: Computed ledger
 - **WHEN** the ledger is computed for the fixture
 - **THEN** its causes are the machine's, in the machine's order, `cancel` carries churn, and `seats` carries no movement
+
+#### Scenario: No currency cause
+- **WHEN** the ledger is computed for the fixture
+- **THEN** it has no `fx_changes` cause and no cause for the currency attribute
+
+### Requirement: Period-start states
+Each account's state at each period start SHALL be its state after its last change dated before that start, and the
+initial state before its first change. The ledger's stocks and its opening and closing states SHALL come from them.
+They SHALL be derived from the account changes the read returns, with no read of their own.
+
+#### Scenario: Stock at period start
+- **WHEN** an account turns active on Jan 20 and is suspended on May 5
+- **THEN** it counts as active in the stocks of February to May and as suspended in June's
+
+#### Scenario: Change on the first day
+- **WHEN** an account's state changes on Feb 1
+- **THEN** its state at the start of February is the one before the change
+
+#### Scenario: Several changes on the day before
+- **WHEN** an account goes active with seq 0 and suspended with seq 1 on Jan 31
+- **THEN** its state at the start of February is suspended
+
+### Requirement: Ledger contents
+A ledger SHALL carry its entries, period entries, roll-forwards, account periods, counts, periods and causes, the
+machine, the as-of date it was read at, the grouping applied if any, and whether it is translated. It SHALL NOT carry
+the steps it was computed from. A stage that needs anything else from the source SHALL read it from the store as of
+the ledger's as-of date.
+
+#### Scenario: No steps on the ledger
+- **WHEN** the fixture's ledger is computed with `as_of` 2026-06-01
+- **THEN** it records that as-of date and its machine, it is not translated, and it carries no steps
