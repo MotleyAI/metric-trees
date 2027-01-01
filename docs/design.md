@@ -86,12 +86,14 @@ Conventions the machine does not settle, and the choices taken:
 - **Input:** a change log is the source of truth: one row per change of an entity or line, keyed by date and `seq`
   and carrying every level after the change, with a line stop as an explicit row, plus lookup tables (dated ones by
   start) and, for a machine naming a currency, the exchange rates. A period snapshot is the special case where every
-  change between two snapshots is one unordered step; since it can skip states, it is read with `transition_paths`.
+  change between two snapshots is one unordered step; since it can skip states, it is read with `transition_paths`
+  or at period grain.
 - **Reading the source:** only through a SLayer store, whose contract datasets have fixed names (`account_changes`,
   `line_changes`, each table's name, `fx_rates`) and hold the mapping from a source schema. SLayer queries build the
-  steps, resolve lookups (by key, or as of the step's date for a dated table) and fetch the key combinations Shapley
+  steps, resolve lookups (by key, or as of the step's date for a dated table) and fetch the key mixes the attribution
   needs; the states at period starts follow from the account changes in memory. Rows that are in no database are
-  loaded into one first. A read may name a `through` date that extends the periods past the last step.
+  loaded into one first. A read's `through` date runs the periods at least to the period holding it; an earlier date
+  changes nothing, so it is not a cut-off, and a source with scheduled future changes can be read through today.
 - **Each stage reads what it needs:** the ledger carries its results, the machine and the as-of date of the read, not
   the steps. A stage that needs more source data queries the store itself, as of that date: translation reads the
   accounts' currencies and their rates in one query, and a cut tree reads its one attribute.
@@ -106,8 +108,31 @@ Conventions the machine does not settle, and the choices taken:
   tied rows for the reader to refuse, and chains with other transforms and contract datasets with nothing
   materialised.
 - **Several changes at once:** steps run in (date, seq) order, with dated-table changes first in their day.
-  Within one step, the change is split over the inputs that changed (terms, key attributes, dated tables) by exact
-  Shapley value, which depends only on the formula's value, not on how it is written.
+  Within one step, the change is split over the inputs that changed (terms, key attributes, dated tables) in three
+  stages: the customer's choices (endogenous key attributes), the customer's quantities (endogenous terms), and
+  everything the customer does not decide (every other term and key attribute, and every dated table whatever its
+  role). A stage is valued with earlier stages at their ending values and later ones at their starting values, and
+  the inputs of one stage share its change by exact Shapley value, which depends only on the formula's value, not on
+  how it is written. This is price-volume-mix, volume at the old price and price at the new volume: seats 5 → 8 and a
+  seat price 10 → 12 in one step book seats +30 and the price +16, where Shapley over both books 33 and 13. A machine
+  with no endogenous input is split by Shapley over all its inputs.
+- **A key mix with no row:** a stage that mixes a step's before and after keys of a table reads the table's row for
+  that mix; a mix with no row is valued at the line's ending row, since an option starts at its first price. An
+  incomplete price list therefore moves amounts between a step's causes instead of stopping the read; totals still
+  close, and a repeated row is still refused.
+- **Period read:** `read_steps(..., period_steps=True)` reads one step per account, line and period in which a line
+  row, an account row or a dated-table row for the line's keys starts, dated the period's last day and holding the
+  levels and lookups in effect at its end. It is a mode of the reader over the same contract datasets, filtering on
+  `recorded_at` first like any read. A dated-table change is no step of its own: the table is a last-stage input of
+  the period step, its rows of the day before the period against those of its last day, also when its keys change,
+  so a lever is valued after the customer's moves. A key mix's starting row is the one in effect the day before the
+  period, else the earliest start inside it. The states an account passes through inside the period are kept: each
+  differing pair contributes its declared transition, else its shortest path, and loops are removed, so lead → trial
+  → active in one month books `trial_start` and `conversion`, and active → churned → active books no transition. A
+  snapshot store has one state per period, so the pair falls back to its shortest path. By design the read nets a
+  change undone within the period, several changes of one input, a churn and win-back, and a line added and stopped
+  in the period. With a declared migration, every stop and start of one account in one period is a migration, since
+  the period's steps share a date, as snapshots already behave. The step log and the ledger record the read.
 - **Expansion versus contraction:** every cause keeps its own split amount. Movements are a labelling on top, by one
   of three rules: `event` (each entry by its own transition or sign), `term` (gross per entity, period and cause) or
   `account_net` (the default: one label per entity-period from its states at start and end, net sign when it stays
@@ -116,14 +141,16 @@ Conventions the machine does not settle, and the choices taken:
   start (default) or the cohort that entered the source state in one period. The ledger counts both; rate nodes are
   not generated yet.
 - **Lines:** an entity may have several lines (e.g. subscriptions); adding or stopping one is a line change, and a
-  same-day stop and start can be declared a migration.
+  same-day stop and start (in a period read, a stop and start in one period) can be declared a migration.
 - **Translation:** `translate_ledger` turns a ledger in each account's currency into the reporting currency. Each
   entry is divided by the rate in effect on its date (units of the account's currency per unit of the reporting
   currency), the residual like any other cause; an account in the reporting currency has a rate of 1. Per account,
   line and period, translated closing − translated opening − the translated entries is booked to `fx_changes`
   (exogenous), dated the period's last day, so every account and period closes in the reporting currency however
   often the rate moves. Openings and closings use the rate on the day before the period and on its last day. The
-  translated ledger keeps its periods and counts, and grouping, the trees, the comparator and the display take it
+  entries of a period-read ledger are all translated at their period's opening rate, the rate of the day before the
+  period, or the currency's first rate starting inside the period when none is in effect then, so a rate move inside
+  a period reaches no customer item and `fx_changes` books it. The translated ledger keeps its periods and counts, and grouping, the trees, the comparator and the display take it
   like any other; it is translated before it is grouped.
 - **Backdated rows:** rows may carry `recorded_at`; reading `as_of` a date drops what was recorded later, before any end
   is derived, so a hidden change leaves the earlier levels in effect. For one lookup key and start the latest
@@ -142,6 +169,12 @@ Conventions the machine does not settle, and the choices taken:
   summed over a day (`aggregate`) or over a period of the ledger's grain (`period`), with a mapping between cause
   names. `period` is how a ledger read from snapshots is checked against event-level truth; what nets within a
   period shows as keys on one side only.
+- **Alignment:** `align_ledgers` takes the ledger of an event read and the ledger of a period read of one store, read
+  alike (machine, as-of date, periods, translation, grouping). Per account and period their openings, closings and
+  total changes must agree within the tolerance, else it is refused; it returns the per-cause differences per period,
+  which come from netting within a period and from the attribution of merged changes, and are all zero where each
+  unit changes at most one input once per period. The caller supplies two reads of one store: a ledger carries no
+  store identity, and the refused openings and closings are the guard.
 - **Grouping causes:** one business action may change several inputs, and a reader may want "pricing" rather than
   each price term. A `CauseGrouping` maps causes to group names, many to one, and is declared apart from the machine,
   since a display may want several groupings of one ledger. `group_causes` returns a ledger in which entries of one
@@ -240,7 +273,7 @@ on a lever's net effect.
 
 - Whether a storage standard (e.g. in Ossie) should store the machine with trees as views, or the tree with the
   machine as a generator pattern. Trees with no entity behind them need the tree format either way.
-- How the ledger is computed. Answered: the attribution arithmetic (sequential, Shapley within an unordered step,
-  migration, residual) and the translation run in this package, because only per-change order makes tier and
+- How the ledger is computed. Answered: the attribution arithmetic (sequential, ordered stages with Shapley inside
+  a stage of an unordered step, migration, residual) and the translation run in this package, because only per-change order makes tier and
   price-list causes separable and the entries exist only in memory; everything read from the source, steps, lookups,
   rates and cut attributes included, is a SLayer query (section 4).

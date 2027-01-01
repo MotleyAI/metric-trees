@@ -30,8 +30,9 @@ DAY = dt.timedelta(days=1)
 
 
 def translate_ledger(*, ledger: Ledger, storage: str | Path) -> Ledger:
-    """The ledger in the reporting currency: every entry divided by the rate on its date, and one `fx_changes` entry
-    per account, line and period for the rest of the change in translated value."""
+    """The ledger in the reporting currency: every entry divided by the rate on its date (a period read's at its
+    period's opening rate), and one `fx_changes` entry per account, line and period for the rest of the change in
+    translated value."""
     currency = ledger.machine.currency
     if currency is None:
         raise ValueError("The machine names no currency attribute, so its ledger cannot be translated")
@@ -47,10 +48,8 @@ def translate_ledger(*, ledger: Ledger, storage: str | Path) -> Ledger:
     for e in ledger.entries:
         by_account[e.entity_id].append(e)
     entries: list[LedgerEntry] = []
-    for account, local in by_account.items():
-        translated = [
-            e.model_copy(update={"amount": rates.value(e.amount, account=account, day=e.date)}) for e in local
-        ]
+    for local in by_account.values():
+        translated = [e.model_copy(update={"amount": _entry_value(e, ledger=ledger, rates=rates)}) for e in local]
         revalued = _revaluations(local=local, translated=translated, periods=ledger.periods, grain=grain, rates=rates)
         entries += sorted([*translated, *revalued], key=lambda e: e.date)
     causes = _causes(ledger.causes)
@@ -118,8 +117,9 @@ class _Rates:
         assert code is not None
         return code
 
-    def value(self, amount: float, *, account: str, day: dt.date) -> float:
-        """The amount in the reporting currency at the account's rate on `day`; no rate is needed for zero."""
+    def value(self, amount: float, *, account: str, day: dt.date, until: dt.date | None = None) -> float:
+        """The amount in the reporting currency at the account's rate on `day`, else at its first rate starting by
+        `until` when given; no rate is needed for zero."""
         if abs(amount) <= ZERO:
             return 0.0
         code = self.code(account)
@@ -128,12 +128,24 @@ class _Rates:
             raise ValueError(f"{where}, but {FX_RATES!r} holds no row for {code}")
         starts, rates = self._by_code[code]
         i = bisect_right(starts, day)
+        if i == 0 and until is not None and starts[0] <= until:
+            i = 1
         if i == 0:
             raise ValueError(f"{where}, before the first {FX_RATES!r} row for {code} from {starts[0]}")
         rate = rates[i - 1]
         if rate <= 0:
             raise ValueError(f"{where}, and the rate in effect is {rate}, not positive")
         return amount / rate
+
+
+def _entry_value(entry: LedgerEntry, *, ledger: Ledger, rates: _Rates) -> float:
+    """An event read's entry at the rate on its date; a period read's at its period's opening rate, else at the first
+    rate starting inside the period."""
+    account = entry.entity_id
+    if not ledger.period_steps:
+        return rates.value(entry.amount, account=account, day=entry.date)
+    end = ledger.machine.grain.shift(entry.period, 1) - DAY
+    return rates.value(entry.amount, account=account, day=entry.period - DAY, until=end)
 
 
 def _revaluations(

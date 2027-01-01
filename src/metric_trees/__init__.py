@@ -1,11 +1,14 @@
 from metric_trees.baselines import BaselineProvider, PreviousPeriod, PreviousYear
 from metric_trees.compare import (
+    Alignment,
+    CauseDifference,
     CauseMapping,
     CompareMode,
     Comparison,
     ComparisonKey,
     Mismatch,
     TruthRow,
+    align_ledgers,
     compare_ledger,
 )
 from metric_trees.display import render
@@ -69,10 +72,12 @@ __all__ = [
     "AccountPeriod",
     "Actual",
     "Actuals",
+    "Alignment",
     "Attribute",
     "BaselineProvider",
     "Cause",
     "CauseGroup",
+    "CauseDifference",
     "CauseGrouping",
     "CauseKind",
     "CauseMapping",
@@ -123,6 +128,7 @@ __all__ = [
     "Transition",
     "TransitionCount",
     "TruthRow",
+    "align_ledgers",
     "compare_ledger",
     "compute_ledger",
     "drivers_tree",

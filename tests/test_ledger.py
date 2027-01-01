@@ -19,9 +19,11 @@ from builders import (
     read,
     roll_forward,
     saas_account,
+    saas_grouping,
     saas_ledger,
     saas_line,
     saas_machine,
+    saas_translated,
     simple_ledger,
     simple_line,
     simple_machine,
@@ -56,6 +58,7 @@ from metric_trees import (
     Transition,
     TransitionCount,
     compute_ledger,
+    group_causes,
     movement_entries,
 )
 
@@ -89,8 +92,20 @@ def account_period(ledger: Ledger, *, account: str = "a1", period: date) -> Acco
 def test_no_steps_on_the_ledger():
     june = date(2026, 6, 1)
     ledger = saas_ledger(as_of=june)
-    assert (ledger.as_of, ledger.machine, ledger.translated) == (june, saas_machine(), False)
+    assert (ledger.as_of, ledger.machine, ledger.translated, ledger.period_steps) == (
+        june,
+        saas_machine(),
+        False,
+        False,
+    )
     assert "steps" not in Ledger.model_fields
+
+
+def test_period_read_recorded():
+    local = saas_ledger(period_steps=True)
+    translated = saas_translated(period_steps=True)
+    grouped_ledger = group_causes(ledger=translated, grouping=saas_grouping())
+    assert (local.period_steps, translated.period_steps, grouped_ledger.period_steps) == (True, True, True)
 
 
 def test_entry_fields():
@@ -221,7 +236,7 @@ def test_single_term():
 def test_unordered_two_term_step():
     lines = [simple_line(on=JAN), simple_line(on=FEB, seats=12, rate=1.25)]
     ledger = simple_ledger(accounts=[acct(on=JAN, state="active")], lines=lines)
-    assert by_cause(ledger, date=FEB) == pytest.approx({"seats": 18, "rate": -42})
+    assert by_cause(ledger, date=FEB) == pytest.approx({"seats": 20, "rate": -44})
 
 
 def test_same_changes_sequenced():
@@ -246,18 +261,20 @@ def test_tier_versus_price_version():
 
 
 def test_two_keys_of_one_table_in_one_step():
-    lines = [saas_line(on=JAN), saas_line(on=FEB, tier="pro", price_version="v2")]
-    ledger = small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
-    # basic v1 30, pro v1 55, basic v2 37, pro v2 68
-    assert by_cause(ledger, date=FEB) == pytest.approx({"tier": 28, "price_version": 10})
+    lines = [saas_line(on=JAN), saas_line(on=FEB, product="suite", tier="pro")]
+    suite_basic = {"product": "suite", "tier": "basic", "price_version": "v1", "base_fee": "15", "seat_price": "8"}
+    tables = {"price": [*price_rows(), suite_basic]}
+    ledger = small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines, tables=tables)
+    # core basic 30, core pro 55, suite basic 23, suite pro 40
+    assert by_cause(ledger, date=FEB) == pytest.approx({"tier": 21, "product": -11})
 
 
 def test_missing_combination():
     lines = [saas_line(on=JAN), saas_line(on=FEB, tier="pro", price_version="v2")]
     tables = {"price": price_rows(without=("pro", "v1"))}
-    accounts = [saas_account(on=JAN, state="active")]
-    with pytest.raises(ValueError, match=mentions("a1", "l1", "2026-02-01", "price", "pro", "v1")):
-        _ = small_saas_steps(accounts=accounts, lines=lines, tables=tables)
+    ledger = small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines, tables=tables)
+    # (pro, v1) valued at the ending row (pro, v2): tier 30 → 68, price_version nothing.
+    assert by_cause(ledger, date=FEB) == pytest.approx({"tier": 38})
 
 
 def test_key_of_a_dated_table_changes():
@@ -270,8 +287,8 @@ def test_key_of_a_dated_table_changes():
         surcharge_row(region="americas", valid_from=FEB, factor=1.25),
     ]
     ledger = compute_ledger(surcharge_steps(accounts=accounts, lines=lines, surcharge=surcharge))
-    # emea 30 → americas at 1.25 on Feb 15: 40 × 1.25 = 50; {region} alone 30 × 1.25 = 37.5, {seats} alone 40.
-    assert by_cause(ledger, date=feb_15) == pytest.approx({"seats": 11.25, "region": 8.75})
+    # Seats at the emea row, 30 → 40; region at the new seats, 40 → 40 × 1.25 = 50.
+    assert by_cause(ledger, date=feb_15) == pytest.approx({"seats": 10, "region": 10})
 
 
 def test_lookup_resolves_in_value():
@@ -281,7 +298,7 @@ def test_lookup_resolves_in_value():
 
 def test_unordered_term_and_discount_in_fixture():
     assert by_cause(saas_ledger(), entity_id="a3", date=date(2026, 4, 10)) == pytest.approx(
-        {"seats": 17.5, "discount": -20}
+        {"seats": 20, "discount": -22.5}
     )
 
 
@@ -377,6 +394,7 @@ def test_change_on_first_day():
     assert roll_forward(ledger, account="a4", period=FEB).opening == 90
 
 
+@pytest.mark.parametrize("period_steps", [False, True], ids=["event", "period"])
 @pytest.mark.parametrize(
     ("grain", "periods"),
     [
@@ -385,8 +403,9 @@ def test_change_on_first_day():
         (Grain.YEAR, [JAN]),
     ],
 )
-def test_every_account_period_closes(grain: Grain, periods: list[date]):
-    ledger = saas_ledger(grain=grain)
+def test_every_account_period_closes(grain: Grain, periods: list[date], period_steps: bool):
+    ledger = saas_ledger(grain=grain, period_steps=period_steps)
+    assert ledger.period_steps is period_steps
     assert ledger.periods == periods
     for account in ACCOUNTS:
         for period in periods:
@@ -412,9 +431,11 @@ def test_through_inside_the_last_period():
 
 
 def test_through_before_the_last_step():
-    through = date(2026, 3, 31)
-    with pytest.raises(ValueError, match=mentions("2026-03-31", LAST_STEP)):
-        _ = saas_ledger(through=through)
+    assert saas_ledger(through=date(2026, 3, 31)) == saas_ledger()
+
+
+def test_through_before_the_last_step_of_a_period_read():
+    assert saas_ledger(through=date(2026, 3, 31), period_steps=True) == saas_ledger(period_steps=True)
 
 
 def test_quarter_boundaries():

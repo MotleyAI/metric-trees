@@ -374,8 +374,8 @@ def test_baseline_on_a_group_leaf():
     )
     assert [n.metric for n in evaluated.nodes].count("pricing") == 1
     node = evaluated.node(metric="pricing")
-    assert (node.scenario, node.actual, node.baseline, node.contribution) == (Scenario.PLAN, 0, 14, -14)
+    assert (node.scenario, node.actual, node.baseline, node.contribution) == (Scenario.PLAN, 0, 11.5, -11.5)
     controlled = evaluated.node(metric="controlled")
-    assert (controlled.baseline, controlled.flags) == (14, [])
+    assert (controlled.baseline, controlled.flags) == (11.5, [])
     lost = evaluated.node(metric="lost")
     assert (lost.scenario, lost.baseline, lost.flags) == (Scenario.MODELLED, None, ["no provider: MD"])
