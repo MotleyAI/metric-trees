@@ -6,11 +6,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import cast, final
 
-from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.client.slayer_client import SlayerClient  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.models import SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.query import SlayerQuery  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.async_utils import run_sync
+from slayer.client.slayer_client import SlayerClient
+from slayer.core.models import SlayerDataset
+from slayer.core.query import SlayerQuery
+from slayer.storage.yaml_storage import YAMLStorage
 
 from metric_trees.source.contract import AS_OF
 from metric_trees.source.queries import Queries, Query

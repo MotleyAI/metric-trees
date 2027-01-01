@@ -1,3 +1,4 @@
+import re
 from datetime import date
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from builders import (
     MAY,
     Row,
     by_cause,
+    dataset_backed_store,
     eur_rates,
     fx_row,
     keyless_machine,
@@ -34,8 +36,9 @@ from builders import (
     surcharge_machine,
     surcharge_row,
 )
-from slayer.core.models import DatasetField, SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from stores import SAAS_STORE, delete_dataset, edit_dataset, read_csv
+from slayer.core.enums import DataType
+from slayer.core.models import DatasetField, SlayerDataset
+from stores import SAAS_STORE, delete_dataset, edit_dataset, read_csv, retype_fields, undeclare_fields
 
 from metric_trees import StepLog, compute_ledger
 from metric_trees.source import check_store, read_steps
@@ -194,8 +197,124 @@ def test_conformance_check_reads_no_rows(tmp_path: Path):
     assert check_store(storage=store, machine=saas_machine()) == []
 
 
+def test_missing_datasource(tmp_path: Path):
+    store, machine = scaffolded_store(tmp_path / "store", database=None), saas_machine()
+    problems = check_store(storage=store, machine=machine)
+    assert len(problems) == len(contracts(machine)), problems
+    for contract, problem in zip(contracts(machine), problems, strict=True):
+        assert re.search(naming(contract.name, "datasource", "'saas'"), problem), problem
+    with pytest.raises(ValueError, match="datasource 'saas'"):
+        _ = read_steps(storage=store, machine=machine)
+
+
 def test_conformance_check_on_the_fixture_store():
     assert check_store(storage=SAAS_STORE, machine=saas_machine()) == []
+
+
+# Field types
+
+DATE_TIME = "(datetime|timestamp)"
+# (dataset, field, datatype served) → the expected and the served type the refusal names.
+WRONG_TYPES: dict[tuple[str, str, DataType], tuple[str, ...]] = {
+    ("fx_rates", "valid_from", DataType.DATETIME): (r"\bdate\b", DATE_TIME),
+    ("account_changes", "date", DataType.DATETIME): (r"\bdate\b", DATE_TIME),
+    ("line_changes", "recorded_at", DataType.DATETIME_TZ): (r"\bdate\b", "datetimetz|timestamp"),
+    ("line_changes", "seq", DataType.STRING): ("integer", "string"),
+    ("line_changes", "stopped", DataType.INTEGER): ("boolean", "integer"),
+    ("line_changes", "seats", DataType.STRING): ("string",),
+    ("line_changes", "booked_value", DataType.BOOLEAN): ("boolean",),
+    ("surcharge", "factor", DataType.DATE): (r"\bdate\b",),
+    ("fx_rates", "rate", DataType.STRING): ("string",),
+    ("line_changes", "tier", DataType.INTEGER): ("string", "integer"),
+    ("account_changes", "state", DataType.BOOLEAN): ("string", "boolean"),
+    ("surcharge", "region", DataType.FLOAT): ("string", "float"),
+}
+NUMERIC = [("line_changes", "seats"), ("line_changes", "booked_value"), ("surcharge", "factor"), ("fx_rates", "rate")]
+
+
+def typed_store() -> Path:
+    """A surcharge store, every contract field declared with the contract's type."""
+    lines = [saas_line(on=JAN), saas_line(on=APR, seats=2)]
+    return surcharge_store(accounts=[saas_account(on=JAN, state="active")], lines=lines, surcharge=EMEA_SURCHARGE)
+
+
+def naming(*parts: str) -> str:
+    """A regex matching text that holds every pattern, whatever the case."""
+    return "(?is)" + "".join(f"(?=.*({p}))" for p in parts)
+
+
+@pytest.mark.parametrize("case", WRONG_TYPES, ids=[f"{d}.{f}" for d, f, _ in WRONG_TYPES])
+def test_field_served_with_another_type(case: tuple[str, str, DataType]):
+    dataset, field, served = case
+    store, machine = typed_store(), surcharge_machine()
+    assert check_store(storage=store, machine=machine) == []
+    retype_fields(store, field, dataset=dataset, datatype=served)
+    named = naming(dataset, rf"\b{field}\b", *WRONG_TYPES[case])
+    problems = check_store(storage=store, machine=machine)
+    assert len(problems) == 1, problems
+    assert re.search(named, problems[0]), problems
+    with pytest.raises(ValueError, match=named):
+        _ = read_steps(storage=store, machine=machine)
+
+
+def test_date_served_with_a_time_of_day():
+    store, machine = typed_store(), surcharge_machine()
+    # Both bounds: SLayer refuses an as-of key whose bounds differ in type.
+    retype_fields(store, "valid_from", "valid_to", dataset="surcharge", datatype=DataType.DATETIME)
+    problems = check_store(storage=store, machine=machine)
+    for bound in ("valid_from", "valid_to"):
+        named = naming("surcharge", bound, r"\bdate\b", DATE_TIME)
+        assert len([p for p in problems if re.search(named, p)]) == 1, problems
+    assert len(problems) == 2
+    with pytest.raises(ValueError, match=naming("surcharge", "valid_from", r"\bdate\b", DATE_TIME)):
+        _ = read_steps(storage=store, machine=machine)
+
+
+@pytest.mark.parametrize("served", [DataType.INTEGER, DataType.DECIMAL, DataType.FLOAT])
+def test_numeric_field_of_any_numeric_type(served: DataType):
+    store, machine = typed_store(), surcharge_machine()
+    for dataset, field in NUMERIC:
+        retype_fields(store, field, dataset=dataset, datatype=served)
+    assert check_store(storage=store, machine=machine) == []
+
+
+def test_decimal_lookup_column_conforms_and_reads_as_a_float():
+    store, machine = typed_store(), surcharge_machine()
+    with duckdb.connect(str(store.parent / "rows.duckdb")) as con:
+        _ = con.execute("ALTER TABLE surcharge ALTER factor TYPE DECIMAL(6, 2)")
+    retype_fields(store, "factor", dataset="surcharge", datatype=DataType.DECIMAL)
+    assert check_store(storage=store, machine=machine) == []
+    factors = [s.lookups["surcharge"]["factor"] for s in read_steps(storage=store, machine=machine).steps]
+    assert factors == [1.0, 1.1, 1.1, 1.2]
+    assert all(type(f) is float for f in factors)
+
+
+def query_backed_store(path: Path) -> Path:
+    """The surcharge machine's contract scaffolded over intermediate datasets, with no database behind it."""
+    store = dataset_backed_store(path, machine=surcharge_machine(), rows={})
+    (path / "source.duckdb").unlink()
+    return store
+
+
+def test_types_not_declared_in_the_definition(tmp_path: Path):
+    store, machine = query_backed_store(tmp_path), surcharge_machine()
+    for contract in contracts(machine):
+        undeclare_fields(store, contract.name)
+    assert check_store(storage=store, machine=machine) == []
+
+
+def test_wrong_type_behind_a_query_backed_dataset(tmp_path: Path):
+    store, machine = query_backed_store(tmp_path), surcharge_machine()
+    as_text = {"raw_seq AS BIGINT": "raw_seq AS VARCHAR"}
+    for contract in contracts(machine):
+        rewrite = as_text if contract.name == "line_changes" else {}
+        undeclare_fields(store, contract.name, rewrite=rewrite)
+    named = naming("line_changes", r"\bseq\b", "integer", "string")
+    problems = check_store(storage=store, machine=machine)
+    assert len(problems) == 1, problems
+    assert re.search(named, problems[0]), problems
+    with pytest.raises(ValueError, match=named):
+        _ = read_steps(storage=store, machine=machine)
 
 
 # Steps and lookups resolved in the source

@@ -7,21 +7,33 @@ import shutil
 import tempfile
 from collections.abc import Iterable, Mapping
 from datetime import date
+from itertools import product
 from pathlib import Path
 from typing import cast
 
 import duckdb
 from pydantic import BaseModel
-from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.models import DatasourceConfig  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from stores import LINE_KEYS, LINE_LEVELS, SAAS, SAAS_STORE, Place, empty_store, read_csv, table_dataset
+from slayer.async_utils import run_sync
+from slayer.core.models import DatasourceConfig
+from slayer.storage.yaml_storage import YAMLStorage
+from stores import (
+    LINE_KEYS,
+    LINE_LEVELS,
+    SAAS,
+    SAAS_STORE,
+    Place,
+    empty_store,
+    read_csv,
+    save_dataset,
+    table_dataset,
+)
 
 import metric_trees
 from metric_trees import (
     AccountChange,
     Attribute,
     Combination,
+    Grain,
     Ledger,
     Level,
     LineChange,
@@ -560,6 +572,38 @@ def scaffolded_store(
     return path
 
 
+def dataset_backed_store(path: Path, *, machine: StateMachine, rows: dict[str, list[Row]]) -> Path:
+    """Each contract dataset's rows as a `src_<name>` table of `src_<field>` columns, a `raw_<name>` dataset renaming
+    them to `raw_<field>`, and the contract scaffolded over those datasets."""
+    database = path / "source.duckdb"
+    datasets: dict[str, DatasetMapping] = {}
+    store = empty_store(path / "store", database=database)
+    with duckdb.connect(str(database)) as con:
+        for contract in contracts(machine):
+            fields = list(contract.fields)
+            declared = ", ".join(f"src_{f} {_DUCKDB_TYPES[k]}" for f, k in contract.fields.items())
+            _ = con.execute(f"CREATE TABLE src_{contract.name} ({declared})")
+            values = [[row.get(f) for f in fields] for row in rows.get(contract.name, [])]
+            if values:
+                marks = ", ".join("?" for _ in fields)
+                _ = con.executemany(f"INSERT INTO src_{contract.name} VALUES ({marks})", values)
+            select = ", ".join(f"src_{f} AS raw_{f}" for f in fields)
+            save_dataset(
+                store,
+                {
+                    "name": f"raw_{contract.name}",
+                    "data_source": "saas",
+                    "source": f"SELECT {select} FROM src_{contract.name}",
+                    "fields": [{"name": f"raw_{f}"} for f in fields],
+                },
+            )
+            datasets[contract.name] = DatasetMapping(
+                dataset=f"raw_{contract.name}", columns={f: f"raw_{f}" for f in fields}
+            )
+    _ = scaffold_datasets(machine=machine, mapping=SourceMapping(datasource="saas", datasets=datasets), storage=store)
+    return store
+
+
 TRANSFORM_KINDS = {"intervals_to_changes", "changes_to_days", "changes_to_intervals", "snapshots_to_changes"}
 
 
@@ -1003,3 +1047,50 @@ def change(
 ) -> AccountChange:
     held: dict[str, str | None] = {**attributes}
     return AccountChange(account=account, date=on, state=state, states=[*states], attributes=held)
+
+
+# One lookup table in every shape: keyed or keyless, dated or undated, keys of either level or both
+
+SHAPE_KEYS: dict[str, list[str]] = {"line": ["tier"], "account": ["region"], "mixed": ["region", "tier"], "keyless": []}
+KEY_PRICES = {"emea": 100, "apac": 200, "basic": 1, "pro": 2}  # a row's price is the sum over its keys
+KEYLESS_PRICE = 5
+LATER_PRICE = 10  # added by the version of a dated table's rows that starts on MAR_10
+KEY_VALUES = {"region": ["emea", "apac"], "tier": ["basic", "pro"]}
+
+
+def shape_machine(*, keys: str, dated: bool, grain: Grain = Grain.MONTH) -> StateMachine:
+    """The lever machine with `list_price` keyed by `SHAPE_KEYS[keys]`."""
+    table = LookupTable(
+        name="list_price", keys=SHAPE_KEYS[keys], columns=["seat_price"], dated=dated, role=Role.CONTROLLED
+    )
+    return lever_machine(tables=[table], grain=grain)
+
+
+def shape_price(*values: str, later: bool = False) -> float:
+    return (sum(KEY_PRICES[v] for v in values) if values else KEYLESS_PRICE) + (LATER_PRICE if later else 0)
+
+
+def shape_prices(*, keys: str, dated: bool) -> list[Row]:
+    """A row per combination of the keys' values; dated, a version from `OLD` and a dearer one from `MAR_10`."""
+    names = SHAPE_KEYS[keys]
+    rows: list[Row] = []
+    for values in product(*(KEY_VALUES[k] for k in names)):
+        held: Row = dict(zip(names, values, strict=True))
+        if not dated:
+            rows.append(held | {"seat_price": shape_price(*values)})
+            continue
+        rows.append(held | {"valid_from": OLD, "seat_price": shape_price(*values)})
+        rows.append(held | {"valid_from": MAR_10, "seat_price": shape_price(*values, later=True)})
+    return rows
+
+
+def shape_steps(*, keys: str, dated: bool, period_steps: bool) -> StepLog:
+    """An account moving from emea to apac on MAR_5, its line from basic to pro on MAR_20."""
+    machine = shape_machine(keys=keys, dated=dated)
+    store = rows_store(
+        machine=machine,
+        accounts=[lever_account(on=JAN), lever_account(on=MAR_5, region="apac")],
+        lines=[lever_line(on=JAN, seats=1), lever_line(on=MAR_20, seats=1, tier="pro")],
+        tables={"list_price": shape_prices(keys=keys, dated=dated)},
+    )
+    return read(storage=store, machine=machine, as_of=None, through=None, period_steps=period_steps)

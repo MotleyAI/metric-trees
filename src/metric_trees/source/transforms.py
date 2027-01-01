@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
-from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.models import SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.async_utils import run_sync
+from slayer.core.models import SlayerDataset
+from slayer.storage.yaml_storage import YAMLStorage
 
 from metric_trees.source.contract import AS_OF, AS_OF_PLACEHOLDER, NO_CUTOFF, VALID_FROM, VALID_TO, Json, JsonObject
 from metric_trees.source.run import fields_of
