@@ -20,9 +20,9 @@ class Shape(StrEnum):
 
 
 class Population(StrEnum):
-    """Who could take an item at period start."""
+    """Who could take an item."""
 
-    STATE = "state"  # accounts in the transition's source state
+    STATE = "state"  # accounts in the transition's source state during the period
     COHORTS = "cohorts"  # the source state's entry cohorts
     LINES = "lines"  # lines of accounts in a valued state
     ACCOUNTS = "accounts"  # accounts in a valued state, with a line for a line-held item

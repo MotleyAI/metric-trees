@@ -383,7 +383,8 @@ class _AccountSteps:
         return [opening, closing]
 
     def _transition(self, *, key: Key, before: _Snapshot, after: _Snapshot, path: list[Transition]) -> None:
-        """Book along the path, cut at its unvalued states; a stretch's change goes to its last transition."""
+        """Book along the path, cut at its unvalued states; a stretch's change goes to its first transition when it
+        starts in an unvalued state, else to its last."""
         day = key[0]
         source, target = before[0], after[0]
         period = self.machine.grain.start(day)
@@ -396,10 +397,10 @@ class _AccountSteps:
         end = {line: self._value(state=target, snapshot=after, line=line, day=day) for line in lines}
         stretches = _stretches(path=path, valued=self.valuer.valued)
         for i, stretch in enumerate(stretches):
-            last = stretch[-1]
+            booked = stretch[0] if stretch[0].source not in self.valuer.valued else stretch[-1]
             for line in lines:
                 amount = (end[line] if i == len(stretches) - 1 else 0.0) - (start[line] if i == 0 else 0.0)
-                _ = self._book(key=key, line=line, cause=last.name, amount=amount, movement=last.movement)
+                _ = self._book(key=key, line=line, cause=booked.name, amount=amount, movement=booked.movement)
 
     def _path(self, *, day: dt.date, states: list[str]) -> list[Transition]:
         """Each differing pair's declared transition, or its path when the read accepts transition paths, with the

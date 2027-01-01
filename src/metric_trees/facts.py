@@ -26,7 +26,8 @@ from metric_trees.translate import Rates
 
 DATABASE, MODEL, STORE = "facts.duckdb", "facts.json", "store"
 DATASOURCE = "facts"
-ACCOUNT_PERIODS, LINE_PERIODS, COHORT_PERIODS, TAKINGS = "account_periods", "line_periods", "cohort_periods", "takings"
+ACCOUNT_PERIODS, STATE_PERIODS, LINE_PERIODS = "account_periods", "state_periods", "line_periods"
+COHORT_PERIODS, TAKINGS = "cohort_periods", "takings"
 PRICE, QUANTITY = "price__", "quantity__"  # prefixes of a term's price and quantity columns
 TOLERANCE = 1e-6
 
@@ -116,7 +117,7 @@ def _check_machine(machine: StateMachine) -> None:
     nullable = sorted(t for t in _quantity_terms(machine) if t in machine.expression.nullable)
     if nullable:
         raise ValueError(f"The facts cannot price endogenous term(s) {nullable}, read only inside coalesce")
-    lines = {"account", "line", "period", "state", "value", PERIODS_IN_STATE, LINES_COUNT}
+    lines = {"account", "line", "period", "state", "entered", "value", PERIODS_IN_STATE, LINES_COUNT}
     takings = {"item", "amount", "at_start", "entry_period", "age", "destination", "base"}
     names = [(a.name, lines | takings) for a in machine.attributes] + [(t.name, lines) for t in machine.input_terms]
     clashes = sorted(n for n, own in names if n in own or n.startswith((PRICE, QUANTITY)))
@@ -153,7 +154,7 @@ class _Start(BaseModel):
 
 @final
 class _Builder:
-    """The four tables, from the ledger, the account change rows and the period line steps."""
+    """The five tables, from the ledger, the account change rows and the period line steps."""
 
     def __init__(
         self,
@@ -190,6 +191,7 @@ class _Builder:
     def tables(self) -> dict[str, tuple[Columns, list[Record]]]:
         return {
             ACCOUNT_PERIODS: (self._account_columns(), self._account_rows()),
+            STATE_PERIODS: (self._state_columns(), self._state_rows()),
             LINE_PERIODS: (self._line_columns(), self._line_rows()),
             COHORT_PERIODS: (self._cohort_columns(), self._cohort_rows()),
             TAKINGS: (self._taking_columns(), self._taking_rows()),
@@ -284,6 +286,28 @@ class _Builder:
                 )
         return rows
 
+    def _state_columns(self) -> Columns:
+        columns = {"account": "VARCHAR", "period": "DATE", "state": "VARCHAR", "entered": "BOOLEAN"}
+        columns |= dict.fromkeys(self.account_attributes, "VARCHAR")
+        return columns | {"value": "DOUBLE", PERIODS_IN_STATE: "BIGINT", LINES_COUNT: "BIGINT"}
+
+    def _state_rows(self) -> list[Record]:
+        """Each account's period-start row, then one per state its booked transitions of the period entered."""
+        targets = {t.name: t.target for t in self.machine.transitions}
+        entered: dict[tuple[str, dt.date], list[str]] = defaultdict(list)
+        for b in self.ledger.transitions_booked:
+            entered[(b.entity_id, b.period)].append(targets[b.transition])
+        rows: list[Record] = []
+        for start in self._account_rows():
+            key = (str(start["account"]), _date(start["period"]))
+            rows.append(_record(start, {"entered": False}))
+            seen = {start["state"]}
+            for state in entered.get(key, []):
+                if state not in seen:
+                    seen.add(state)
+                    rows.append(_record(start, {"state": state, "entered": True, PERIODS_IN_STATE: 0}))
+        return rows
+
     def _line_columns(self) -> Columns:
         columns = {"account": "VARCHAR", "line": "VARCHAR", "period": "DATE", "state": "VARCHAR"}
         columns |= dict.fromkeys(self.account_attributes, "VARCHAR")
@@ -367,9 +391,7 @@ class _Builder:
             if item is not None:
                 amounts = entries[(b.entity_id, b.period, item.cause)]
                 taken = self._transition_takings(item=item, account=b.entity_id, period=b.period, amounts=amounts)
-                if b.entry_period is not None:
-                    taken = [_record(r, {"state": item.source, "entry_period": b.entry_period}) for r in taken]
-                rows += taken
+                rows += [_record(r, {"state": item.source, "entry_period": b.entry_period}) for r in taken]
         for c in self.ledger.line_changes_booked:
             item = self.items.get(c.change)
             if item is not None:
@@ -529,6 +551,7 @@ def _write_store(*, root: Path, machine: StateMachine, columns: Mapping[str, Col
             )
     definitions: list[tuple[str, list[str], list[Record]]] = [
         (ACCOUNT_PERIODS, ["account", "period"], []),
+        (STATE_PERIODS, ["account", "period", "state"], [_relationship(ACCOUNT_PERIODS, "account", "period")]),
         (LINE_PERIODS, ["account", "line", "period"], [_relationship(ACCOUNT_PERIODS, "account", "period")]),
         (
             COHORT_PERIODS,
@@ -542,6 +565,7 @@ def _write_store(*, root: Path, machine: StateMachine, columns: Mapping[str, Col
                 _relationship(ACCOUNT_PERIODS, "account", "period"),
                 _relationship(LINE_PERIODS, "account", "line", "period"),
                 _relationship(COHORT_PERIODS, "account", "state", "entry_period", "period"),
+                _relationship(STATE_PERIODS, "account", "period", "state"),
             ],
         ),
     ]
@@ -564,6 +588,8 @@ def population_dataset(item: Item) -> str:
     """The dataset whose rows are the item's population units."""
     if item.population is Population.COHORTS:
         return COHORT_PERIODS
+    if item.population is Population.STATE:
+        return STATE_PERIODS
     return LINE_PERIODS if item.unit is Level.LINE else ACCOUNT_PERIODS
 
 

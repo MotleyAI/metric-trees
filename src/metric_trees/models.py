@@ -392,7 +392,7 @@ class StateMachine(BaseModel):
         return next((t for t in self.transitions if (t.source, t.target) == (source, target)), None)
 
     def path(self, *, source: str, target: str) -> list[Transition]:
-        """The unique shortest chain of transitions from `source` to `target`; refuses no path or tied paths."""
+        """The shortest chain of transitions from `source` to `target`, the one declared first on a tie."""
         pair = (source, target)
         if pair not in self._paths:
             self._paths[pair] = _shortest_path(transitions=self.transitions, source=source, target=target)
@@ -488,7 +488,7 @@ def _one_transition_per_pair(transitions: list[Transition]) -> None:
 
 
 def _shortest_path(*, transitions: list[Transition], source: str, target: str) -> list[Transition] | str:
-    """Breadth-first from `source`: the unique shortest path to `target`, or why there is none."""
+    """Breadth-first from `source`: the shortest path to `target`, the one declared first on a tie, or why none."""
     leaving: dict[str, list[Transition]] = defaultdict(list)
     for t in transitions:
         leaving[t.source].append(t)
@@ -505,10 +505,8 @@ def _shortest_path(*, transitions: list[Transition], source: str, target: str) -
     found = paths.get(target)
     if found is None:
         return f"no path of declared transitions from {source!r} to {target!r}"
-    if len(found) > 1:
-        tied = sorted(" → ".join(t.name for t in p) for p in found)
-        return f"tied shortest paths from {source!r} to {target!r}: {'; '.join(tied)}"
-    return found[0]
+    position = {t.name: i for i, t in enumerate(transitions)}
+    return min(found, key=lambda p: [position[t.name] for t in p])
 
 
 _STRING = re.compile(r"'(?:[^']|'')*'")

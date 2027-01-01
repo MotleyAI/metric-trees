@@ -227,10 +227,11 @@ class _ItemSplit:
         self.root = population_dataset(item) if item.population is not None else ACCOUNT_PERIODS
         self.takings = f"{self.root}.{TAKINGS}"
         line_unit = item.unit is Level.LINE
-        self.line_takings = None if line_unit or self.root != ACCOUNT_PERIODS else f"{self.root}.line_periods.{TAKINGS}"
         self.lines = self.root if line_unit else f"{self.root}.line_periods"
-        if item.population is Population.COHORTS:
+        if item.population in (Population.COHORTS, Population.STATE):
             self.lines = f"{self.root}.{ACCOUNT_PERIODS}.line_periods"
+        through_lines = not line_unit and item.population is not Population.COHORTS
+        self.line_takings = f"{self.lines}.{TAKINGS}" if through_lines else None
         self.levels = {a.name: a.level for a in machine.attributes}
         self.quantities = [t.name for t in machine.input_terms if t.role is Role.ENDOGENOUS]
         self.choice = [a.name for a in machine.key_attributes if a.role is Role.ENDOGENOUS]
