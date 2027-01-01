@@ -49,7 +49,7 @@ from builders import (
 )
 from stores import SAAS_STORE, Place, read_csv
 
-from metric_trees import Grain, Ledger, StepLog, compute_ledger
+from metric_trees import Grain, Ledger, StateMachine, StepLog, compute_ledger
 from metric_trees.source import read_steps
 
 DAY = timedelta(days=1)
@@ -60,9 +60,11 @@ def period_end(day: date, grain: Grain = Grain.MONTH) -> date:
     return grain.shift(grain.start(day), 1) - DAY
 
 
-def surcharge_steps(*, accounts: list[Row], lines: list[Row], surcharge: list[Row]) -> StepLog:
+def surcharge_steps(
+    *, accounts: list[Row], lines: list[Row], surcharge: list[Row], machine: StateMachine | None = None
+) -> StepLog:
     """The rows read at period grain under the surcharge machine, with the fixture's price table."""
-    machine = surcharge_machine()
+    machine = machine or surcharge_machine()
     tables: dict[str, list[Row]] = {"price": [dict(r) for r in read_csv("price.csv")], "surcharge": surcharge}
     store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
     return read(storage=store, machine=machine, as_of=None, through=None, period_steps=True)
@@ -144,6 +146,23 @@ def test_step_from_a_table_row():
     steps = surcharge_steps(accounts=accounts, lines=lines, surcharge=surcharge)
     march = [(s.account, s.line, s.lookups["surcharge"]["factor"]) for s in steps.steps if s.date == MAR_31]
     assert march == [("a2", "l1", 1.5), ("a2", "l2", 1.5)]
+
+
+def test_keyless_dated_table_at_period_grain():
+    machine = surcharge_machine()
+    keyless = [t.model_copy(update={"keys": []}) if t.name == "surcharge" else t for t in machine.tables]
+    surcharge: list[Row] = [
+        {"valid_from": OLD, "factor": 1, "recorded_at": None},
+        {"valid_from": MAR_10, "factor": 1.5, "recorded_at": None},
+    ]
+    steps = surcharge_steps(
+        accounts=[saas_account(on=JAN, state="active")],
+        lines=[saas_line(on=JAN)],
+        surcharge=surcharge,
+        machine=machine.model_copy(update={"tables": keyless}),
+    )
+    rows = {c.starting: c.columns["factor"] for c in steps.combinations if c.table == "surcharge" and c.date == MAR_31}
+    assert rows == {True: 1, False: 1.5}
 
 
 def test_states_inside_the_period():
