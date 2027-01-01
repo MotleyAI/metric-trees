@@ -1,21 +1,21 @@
 ## 1. Failing tests (pr-tests)
 
-- [ ] 1.1 Align the existing tests the plan contradicts (approved in the plan): `tests/test_ledger.py` (`a3` amounts
+- [x] 1.1 Align the existing tests the plan contradicts (approved in the plan): `tests/test_ledger.py` (`a3` amounts
   17.5 / −20 → 20 / −22.5; two-term step 18 / −42 → 20 / −44), `tests/test_transforms.py` (same 18 / −42),
   `tests/test_movements.py` (17.5 / −20), `tests/test_grouping.py` (`a3` pricing −20 → −22.5), the
   missing-combination refusals in `tests/test_steps.py` and `tests/test_source.py` (now fallback tests), the
   `through`-before-last-step refusal (now ignored), and `examples/saas/truth.csv`; verify they fail only for the
   planned reasons
-- [ ] 1.2 Recompute every other fixture step that changes inputs of more than one stage; if any amount other than
+- [x] 1.2 Recompute every other fixture step that changes inputs of more than one stage; if any amount other than
   `a3`'s moves, or a golden under `tests/golden/` changes, report the list to the user before editing it
-- [ ] 1.3 Ledger tests for every scenario of "Ordered attribution", "Missing key mixes", the modified "In-state
+- [x] 1.3 Ledger tests for every scenario of "Ordered attribution", "Missing key mixes", the modified "In-state
   changes go to their inputs" and "Periods and roll-forward", built on hand-made `StepLog`s; verify each fails
-- [ ] 1.4 Ledger tests for "Period steps" and "Period step state path" on hand-made period `StepLog`s, including the
+- [x] 1.4 Ledger tests for "Period steps" and "Period step state path" on hand-made period `StepLog`s, including the
   `StepLog` refusals; verify each fails
-- [ ] 1.5 Reader and CLI tests for "Period read", the modified "Mixed combinations from the source" and "Command
+- [x] 1.5 Reader and CLI tests for "Period read", the modified "Mixed combinations from the source" and "Command
   line", on stores built in `tests/stores.py`; verify each fails
-- [ ] 1.6 Translation tests for the modified "Translated entries"; verify each fails
-- [ ] 1.7 Alignment tests for "Ledger alignment", with one store where every line and account changes one input once
+- [x] 1.6 Translation tests for the modified "Translated entries"; verify each fails
+- [x] 1.7 Alignment tests for "Ledger alignment", with one store where every line and account changes one input once
   per period (no difference) and the fixture read both ways; verify each fails
 
 ## 2. Ordered attribution

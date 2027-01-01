@@ -19,7 +19,14 @@ from stores import LINE_KEYS, LINE_LEVELS, SAAS, SAAS_STORE, Place, empty_store,
 
 import metric_trees
 from metric_trees import (
+    AccountChange,
+    Attribute,
+    Combination,
     Ledger,
+    Level,
+    LineChange,
+    Lines,
+    LineStep,
     Lookup,
     LookupTable,
     Movement,
@@ -118,9 +125,24 @@ def _value(value: object, *, field: str, kind: FieldType) -> object:
 
 
 def read(
-    *, storage: Path, machine: StateMachine, as_of: date | None, through: date | None, transition_paths: bool = False
+    *,
+    storage: Path,
+    machine: StateMachine,
+    as_of: date | None,
+    through: date | None,
+    transition_paths: bool = False,
+    period_steps: bool = False,
 ) -> StepLog:
-    """`read_steps`, passing `through` and `transition_paths` only when given."""
+    """`read_steps`, passing `through`, `transition_paths` and `period_steps` only when given."""
+    if period_steps:
+        return read_steps(
+            storage=storage,
+            machine=machine,
+            as_of=as_of,
+            through=through,
+            transition_paths=transition_paths,
+            period_steps=True,
+        )
     if transition_paths:
         return read_steps(storage=storage, machine=machine, as_of=as_of, through=through, transition_paths=True)
     if through is None:
@@ -136,7 +158,7 @@ def saas_rows_store(**machine_updates: object) -> Path:
     )
 
 
-_STEPS: dict[tuple[date | None, date | None, bool, str], StepLog] = {}
+_STEPS: dict[tuple[date | None, date | None, bool, bool, str], StepLog] = {}
 _STORES: dict[str, Path] = {}
 
 
@@ -145,12 +167,13 @@ def saas_steps(
     as_of: date | None = None,
     through: date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
     **machine_updates: object,
 ) -> StepLog:
     """The fixture read through its checked-in store, or through a store of its own when machine updates change the
-    contract; cached per as_of, through, transition_paths and updates."""
+    contract; cached per as_of, through, transition_paths, period_steps and updates."""
     updates = repr(sorted(machine_updates.items()))
-    key = (as_of, through, transition_paths, updates)
+    key = (as_of, through, transition_paths, period_steps, updates)
     if key not in _STEPS:
         machine = saas_machine(**machine_updates)
         store = SAAS_STORE
@@ -159,12 +182,17 @@ def saas_steps(
                 _STORES[updates] = saas_rows_store(**machine_updates)
             store = _STORES[updates]
         _STEPS[key] = read(
-            storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths
+            storage=store,
+            machine=machine,
+            as_of=as_of,
+            through=through,
+            transition_paths=transition_paths,
+            period_steps=period_steps,
         )
     return _STEPS[key]
 
 
-_LEDGERS: dict[tuple[date | None, date | None, bool, str], Ledger] = {}
+_LEDGERS: dict[tuple[date | None, date | None, bool, bool, str], Ledger] = {}
 
 
 def saas_ledger(
@@ -172,24 +200,33 @@ def saas_ledger(
     as_of: date | None = None,
     through: date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
     **machine_updates: object,
 ) -> Ledger:
     """The fixture's ledger in each account's currency, cached like `saas_steps`."""
-    key = (as_of, through, transition_paths, repr(sorted(machine_updates.items())))
+    key = (as_of, through, transition_paths, period_steps, repr(sorted(machine_updates.items())))
     if key not in _LEDGERS:
-        steps = saas_steps(as_of=as_of, through=through, transition_paths=transition_paths, **machine_updates)
+        steps = saas_steps(
+            as_of=as_of,
+            through=through,
+            transition_paths=transition_paths,
+            period_steps=period_steps,
+            **machine_updates,
+        )
         _LEDGERS[key] = compute_ledger(steps)
     return _LEDGERS[key]
 
 
-_TRANSLATED: dict[date | None, Ledger] = {}
+_TRANSLATED: dict[tuple[date | None, bool], Ledger] = {}
 
 
-def saas_translated(*, as_of: date | None = None) -> Ledger:
+def saas_translated(*, as_of: date | None = None, period_steps: bool = False) -> Ledger:
     """The fixture's ledger translated into the reporting currency through its checked-in store."""
-    if as_of not in _TRANSLATED:
-        _TRANSLATED[as_of] = metric_trees.translate_ledger(ledger=saas_ledger(as_of=as_of), storage=SAAS_STORE)
-    return _TRANSLATED[as_of]
+    key = (as_of, period_steps)
+    if key not in _TRANSLATED:
+        local = saas_ledger(as_of=as_of, period_steps=period_steps)
+        _TRANSLATED[key] = metric_trees.translate_ledger(ledger=local, storage=SAAS_STORE)
+    return _TRANSLATED[key]
 
 
 def truth_rows() -> list[TruthRow]:
@@ -380,11 +417,19 @@ def simple_steps(
     as_of: date | None = None,
     through: date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
     **updates: object,
 ) -> StepLog:
     machine = simple_machine(**updates)
     store = rows_store(machine=machine, accounts=accounts, lines=lines)
-    return read(storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths)
+    return read(
+        storage=store,
+        machine=machine,
+        as_of=as_of,
+        through=through,
+        transition_paths=transition_paths,
+        period_steps=period_steps,
+    )
 
 
 def simple_ledger(
@@ -394,10 +439,17 @@ def simple_ledger(
     as_of: date | None = None,
     through: date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
     **updates: object,
 ) -> Ledger:
     steps = simple_steps(
-        accounts=accounts, lines=lines, as_of=as_of, through=through, transition_paths=transition_paths, **updates
+        accounts=accounts,
+        lines=lines,
+        as_of=as_of,
+        through=through,
+        transition_paths=transition_paths,
+        period_steps=period_steps,
+        **updates,
     )
     return compute_ledger(steps)
 
@@ -425,11 +477,19 @@ def small_saas_steps(
     as_of: date | None = None,
     through: date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
     **machine_updates: object,
 ) -> StepLog:
     machine = saas_machine(**machine_updates)
     store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
-    return read(storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths)
+    return read(
+        storage=store,
+        machine=machine,
+        as_of=as_of,
+        through=through,
+        transition_paths=transition_paths,
+        period_steps=period_steps,
+    )
 
 
 def small_saas_ledger(
@@ -440,6 +500,7 @@ def small_saas_ledger(
     as_of: date | None = None,
     through: date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
     **machine_updates: object,
 ) -> Ledger:
     steps = small_saas_steps(
@@ -449,6 +510,7 @@ def small_saas_ledger(
         as_of=as_of,
         through=through,
         transition_paths=transition_paths,
+        period_steps=period_steps,
         **machine_updates,
     )
     return compute_ledger(steps)
@@ -471,12 +533,20 @@ def small_saas_translated(
     through: date | None = None,
     machine: StateMachine | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
 ) -> Translated:
     """The rows read with the fixture's price table and these `fx_rates` rows, then translated."""
     machine = machine or saas_machine()
     tables = {"price": read_csv("price.csv"), "fx_rates": [*rates]}
     store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
-    steps = read(storage=store, machine=machine, as_of=as_of, through=through, transition_paths=transition_paths)
+    steps = read(
+        storage=store,
+        machine=machine,
+        as_of=as_of,
+        through=through,
+        transition_paths=transition_paths,
+        period_steps=period_steps,
+    )
     local = compute_ledger(steps)
     translated = metric_trees.translate_ledger(ledger=local, storage=store)
     return Translated(store=store, local=local, translated=translated)
@@ -774,3 +844,161 @@ def three_line_ledger() -> Ledger:
         saas_line(line="l3", on=STEP, seats=3, tier="pro", discount=0.5),
     ]
     return small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
+
+
+# A machine whose lines are priced by a lookup table, for ordered attribution and period reads
+
+
+OLD = date(2025, 1, 1)
+JAN_31, FEB_28, MAR_31 = date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31)
+MAR_3, MAR_5, MAR_20, MAR_25 = date(2026, 3, 3), date(2026, 3, 5), date(2026, 3, 20), date(2026, 3, 25)
+LEVER_KEYS = ("product", "tier", "price_version")
+
+
+def lever_machine(*, dated: bool = True, **updates: object) -> StateMachine:
+    """The simple machine's states with declared lines worth seat_price × seats × (1 − discount), the seat price from a
+    `list_price` table keyed by product and tier (endogenous) and price_version (controlled)."""
+    lines = Lines(
+        added=LineChange(name="line_added"),
+        stopped=LineChange(name="line_stopped"),
+        migration=LineChange(name="migration"),
+    )
+    fields: dict[str, object] = {
+        "lines": lines,
+        "value_terms": [
+            Term(name="seats", role=Role.ENDOGENOUS),
+            Term(name="discount", role=Role.CONTROLLED),
+            Term(name="seat_price", lookup=Lookup(table="list_price", column="seat_price")),
+        ],
+        "value": "seat_price * seats * (1 - discount)",
+        "attributes": [
+            Attribute(name="region", level=Level.ACCOUNT),
+            Attribute(name="product", role=Role.ENDOGENOUS),
+            Attribute(name="tier", role=Role.ENDOGENOUS),
+            Attribute(name="price_version", role=Role.CONTROLLED),
+        ],
+        "tables": [
+            LookupTable(
+                name="list_price", keys=[*LEVER_KEYS], columns=["seat_price"], dated=dated, role=Role.CONTROLLED
+            )
+        ],
+    }
+    return simple_machine(**(fields | updates))
+
+
+def lever_account(*, account: str = "a1", on: date, state: str = "active", region: str = "emea") -> Row:
+    return acct(account=account, on=on, state=state, attributes={"region": region})
+
+
+def lever_line(
+    *,
+    account: str = "a1",
+    line: str = "l1",
+    on: date,
+    seats: float = 5,
+    discount: float = 0,
+    product: str = "core",
+    tier: str = "basic",
+    price_version: str = "v1",
+    recorded_at: date | None = None,
+) -> Row:
+    """A line change row of the lever machine."""
+    return {
+        "account": account,
+        "line": line,
+        "date": on,
+        "seq": 0,
+        "stopped": False,
+        "recorded_at": recorded_at,
+        "seats": seats,
+        "discount": discount,
+        "product": product,
+        "tier": tier,
+        "price_version": price_version,
+    }
+
+
+def list_price(
+    *,
+    price: float,
+    tier: str = "basic",
+    valid_from: date | None = OLD,
+    product: str = "core",
+    price_version: str = "v1",
+) -> Row:
+    """A `list_price` row; undated when `valid_from` is None."""
+    row: Row = {"product": product, "tier": tier, "price_version": price_version, "seat_price": price}
+    return row if valid_from is None else row | {"valid_from": valid_from}
+
+
+def lever_store(*, accounts: Iterable[Row], lines: Iterable[Row], prices: Iterable[Row], dated: bool = True) -> Path:
+    return rows_store(machine=lever_machine(dated=dated), accounts=accounts, lines=lines, tables={"list_price": prices})
+
+
+def lever_reads(
+    *, accounts: Iterable[Row], lines: Iterable[Row], prices: Iterable[Row], as_of: date | None = None
+) -> tuple[Ledger, Ledger]:
+    """The event ledger and the period ledger of one lever store."""
+    machine = lever_machine()
+    store = lever_store(accounts=accounts, lines=lines, prices=prices)
+    event = compute_ledger(read(storage=store, machine=machine, as_of=as_of, through=None))
+    period = compute_ledger(read(storage=store, machine=machine, as_of=as_of, through=None, period_steps=True))
+    return event, period
+
+
+# Hand-made step logs
+
+
+def lever_step(
+    *,
+    on: date,
+    account: str = "a1",
+    line: str = "l1",
+    seats: float = 5,
+    discount: float = 0,
+    product: str = "core",
+    tier: str = "basic",
+    price_version: str = "v1",
+    price: float = 10,
+    stopped: bool = False,
+) -> LineStep:
+    """A lever-machine line step whose `list_price` row holds `price`."""
+    if stopped:
+        return LineStep(account=account, line=line, date=on, stopped=True)
+    return LineStep(
+        account=account,
+        line=line,
+        date=on,
+        terms={"seats": seats, "discount": discount},
+        attributes={"product": product, "tier": tier, "price_version": price_version},
+        lookups={"list_price": {"seat_price": price}},
+    )
+
+
+def lever_mix(
+    *,
+    on: date,
+    price: float,
+    tier: str = "basic",
+    product: str = "core",
+    price_version: str = "v1",
+    starting: bool = False,
+    account: str = "a1",
+    line: str = "l1",
+) -> Combination:
+    """A `list_price` row at a mix of a step's keys; `starting` marks a period step's starting row."""
+    return Combination(
+        account=account,
+        line=line,
+        date=on,
+        table="list_price",
+        keys={"product": product, "tier": tier, "price_version": price_version},
+        columns={"seat_price": price},
+        starting=starting,
+    )
+
+
+def change(
+    *, on: date, state: str, states: Iterable[str] = (), account: str = "a1", **attributes: str
+) -> AccountChange:
+    return AccountChange(account=account, date=on, state=state, states=[*states], attributes=attributes)

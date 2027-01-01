@@ -424,6 +424,20 @@ def test_repeated_combination_refused():
         _ = StepLog.model_validate(data)
 
 
+def test_absent_mix():
+    price = [r for r in read_csv("price.csv") if (r["product"], r["tier"], r["price_version"]) != ("core", "pro", "v1")]
+    steps = small_saas_steps(
+        accounts=[saas_account(on=JAN, state="active")],
+        lines=[saas_line(on=JAN), saas_line(on=FEB, tier="pro", price_version="v2")],
+        tables={"price": price},
+    )
+    assert combination_keys(steps, on=FEB, table="price") == {
+        ("core", "basic", "v1"),
+        ("core", "basic", "v2"),
+        ("core", "pro", "v2"),
+    }
+
+
 # Ties refused
 
 
