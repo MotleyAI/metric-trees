@@ -2,6 +2,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).parent.parent
 SAAS = ROOT / "examples" / "saas"
@@ -22,13 +23,13 @@ def test_example_prints_the_golden_output():
 def undeclared(value: object) -> object:
     """The machine JSON without its split declarations."""
     if isinstance(value, dict):
-        return {k: undeclared(v) for k, v in value.items() if k not in DECLARATIONS}
+        return {k: undeclared(v) for k, v in cast(dict[str, object], value).items() if k not in DECLARATIONS}
     if isinstance(value, list):
-        return [undeclared(v) for v in value]
+        return [undeclared(v) for v in cast(list[object], value)]
     return value
 
 
 def test_declared_machine_differs_only_by_its_declarations():
-    plain = json.loads((SAAS / "machine.json").read_text())
-    declared = json.loads((SAAS / "machine_declared.json").read_text())
+    plain = cast(object, json.loads((SAAS / "machine.json").read_text()))
+    declared = cast(object, json.loads((SAAS / "machine_declared.json").read_text()))
     assert (undeclared(declared), declared != plain) == (plain, True)

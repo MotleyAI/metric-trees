@@ -1,6 +1,7 @@
 """The fixture as a DuckDB file, and SLayer store helpers; needs no metric_trees.source."""
 
 import csv
+import json
 from collections.abc import Callable, Iterable, Mapping
 from datetime import date
 from pathlib import Path
@@ -9,9 +10,10 @@ from typing import cast
 import duckdb
 from pydantic import BaseModel
 from shapes import changes_to_intervals
-from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.models import DatasourceConfig, SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.async_utils import run_sync
+from slayer.core.enums import DataType
+from slayer.core.models import DatasourceConfig, SlayerDataset
+from slayer.storage.yaml_storage import YAMLStorage
 
 SAAS = Path(__file__).parent.parent / "examples" / "saas"
 SAAS_STORE = SAAS / "store"
@@ -97,6 +99,34 @@ def edit_dataset(store: Path, name: str, edit: Callable[[SlayerDataset], SlayerD
     if new.name != name:
         _ = run_sync(storage.delete_dataset(name))
     run_sync(storage.save_dataset(new))
+
+
+def retype_fields(store: Path, *fields: str, dataset: str, datatype: DataType) -> None:
+    """Declare another datatype for the named fields of a dataset."""
+
+    def edit(d: SlayerDataset) -> SlayerDataset:
+        assert set(fields) <= {f.name for f in d.fields}, fields
+        retyped = [f.model_copy(update={"datatype": datatype}) if f.name in fields else f for f in d.fields]
+        return d.model_copy(update={"fields": retyped})
+
+    edit_dataset(store, dataset, edit)
+
+
+def undeclare_fields(store: Path, name: str, *, rewrite: Mapping[str, str] | None = None) -> None:
+    """Store a query-backed dataset without declared fields, each `rewrite` key in its definition's JSON replaced."""
+    storage = YAMLStorage(base_dir=str(store))
+    old = run_sync(storage.get_dataset(name))
+    assert old is not None, name
+    assert old.source_queries, name
+    text = old.model_dump_json(exclude={"fields"})
+    for before, after in (rewrite or {}).items():
+        assert before in text, before
+        text = text.replace(before, after)
+    data = cast(dict[str, object], json.loads(text))
+    run_sync(storage.save_dataset(SlayerDataset.model_validate(data)))
+    stored = run_sync(storage.get_dataset(name))
+    assert stored is not None, name
+    assert stored.fields == [], name
 
 
 def delete_dataset(store: Path, name: str) -> None:

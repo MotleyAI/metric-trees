@@ -38,7 +38,15 @@ the mapper's concern.
 Every read MUST first check the store against the machine and refuse, naming the dataset and what is missing, when:
 - a contract dataset or a required field is absent;
 - a dated table's dataset declares no as-of key over its keys and start;
-- a dataset exposes `recorded_at` without filtering on `as_of`.
+- a dataset exposes `recorded_at` without filtering on `as_of`;
+- a contract dataset names a datasource the store does not hold;
+- a contract field is served with another type than the contract's: `date`, `valid_from`, `valid_to` and
+  `recorded_at` a date without a time of day, `seq` an integer, `stopped` a boolean, a term, a lookup column,
+  `booked_value` and `rate` a number of any numeric type, every other field a string. The refusal SHALL name the
+  dataset, the field, the type expected and the type served.
+
+The types checked SHALL be the ones the store serves for the dataset's fields, whether or not its definition declares
+them.
 
 The check SHALL also be runnable on its own, without reading any rows.
 
@@ -61,6 +69,26 @@ The check SHALL also be runnable on its own, without reading any rows.
 #### Scenario: Missing rates dataset
 - **WHEN** the machine names a currency and the store has no `fx_rates` dataset, or it lacks `rate`
 - **THEN** the check fails naming `fx_rates` and what is missing
+
+#### Scenario: Missing datasource
+- **WHEN** a contract dataset names a datasource the store does not hold
+- **THEN** the check fails naming the dataset and the datasource
+
+#### Scenario: Date served with a time of day
+- **WHEN** a dated lookup table's dataset serves `valid_from` as a timestamp
+- **THEN** the read fails naming the dataset, `valid_from`, a date as expected and the timestamp type served
+
+#### Scenario: Decimal column
+- **WHEN** a lookup table's dataset serves a column as a decimal
+- **THEN** the store conforms and the read returns the column as a float
+
+#### Scenario: Types not declared in the definition
+- **WHEN** a query-backed contract dataset's definition declares no field types and its stages yield the contract's types
+- **THEN** the store conforms
+
+#### Scenario: Wrong type behind a query-backed dataset
+- **WHEN** a query-backed line changes dataset's definition declares no field types and its stages yield `seq` as a string
+- **THEN** the check fails naming the dataset, `seq`, an integer as expected and the string type served, without reading any rows
 
 ### Requirement: Steps and lookups resolved in the source
 A read SHALL return, for every line and every step that touches it, the account's and line's levels after the step
@@ -137,7 +165,8 @@ keep the latest `recorded_at` per key and start. The checked-in fixture store SH
 from the fixture's mapping. For a dataset source the scaffold SHALL write a query-backed contract dataset over it,
 mapping contract fields to that dataset's fields, and generate the `as_of` condition, the latest-`recorded_at` dedupe,
 the derived end and the as-of key exactly as for a relation, with the `as_of` filter applied before the end is
-derived.
+derived. Every dataset the scaffold writes SHALL carry its fields and their types in the store, a query-backed one
+included.
 
 A mapping MAY also list transforms (see `source-transforms`). The scaffold SHALL write them in list order before the
 contract datasets and report every dataset it wrote, and a contract dataset's mapping MAY name a transform's output
@@ -199,6 +228,10 @@ A refused mapping SHALL leave the store unchanged.
 #### Scenario: Contract column missing from a transform
 - **WHEN** a contract dataset's mapping names a column its transform's output does not have
 - **THEN** the scaffold fails naming the contract dataset and the column, and the store is unchanged
+
+#### Scenario: Query-backed dataset carries its field types
+- **WHEN** datasets are scaffolded over intermediate datasets, with and without a transform
+- **THEN** every written dataset's definition lists its fields with their types, and each contract field's type is the contract's
 
 ### Requirement: Data check
 A data check SHALL report, without raising, tied rows and what SLayer's own dataset validation finds, including

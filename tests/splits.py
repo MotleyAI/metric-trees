@@ -4,6 +4,7 @@ import tempfile
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import duckdb
 from builders import Row, read, rows_store, saas_machine, saas_translated, simple_machine, small_saas_store
@@ -98,14 +99,21 @@ def saas_split(
 
 def declared(machine: StateMachine, **changes: Mapping[str, object]) -> StateMachine:
     """The machine with fields merged into named transitions, attributes or value terms, revalidated."""
-    data = machine.model_dump()
+    data: dict[str, object] = machine.model_dump()
+
+    def merged(element: object) -> object:
+        if not isinstance(element, dict):
+            return element
+        fields = cast(dict[str, object], element)
+        return fields | dict(changes.get(str(fields["name"]), {}))
+
     for kind in ("transitions", "attributes", "value_terms"):
-        data[kind] = [e | dict(changes.get(e["name"], {})) for e in data[kind]]
+        data[kind] = [merged(e) for e in cast(list[object], data[kind])]
     lines = data.get("lines")
-    if lines is not None:
+    if isinstance(lines, dict):
+        roles = cast(dict[str, object], lines)
         for role in ("added", "stopped", "migration"):
-            if lines.get(role) is not None:
-                lines[role] = lines[role] | dict(changes.get(lines[role]["name"], {}))
+            roles[role] = merged(roles.get(role))
     return StateMachine.model_validate(data)
 
 

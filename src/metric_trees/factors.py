@@ -10,7 +10,7 @@ from enum import StrEnum
 from typing import final
 
 from pydantic import BaseModel, model_validator
-from slayer.core.errors import AssociatedGrainWarning  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.core.errors import AssociatedGrainWarning
 
 from metric_trees.facts import ACCOUNT_PERIODS, PRICE, QUANTITY, TAKINGS, Facts, population_dataset
 from metric_trees.items import Item, PassedThrough, Population, Shape
@@ -335,7 +335,8 @@ class _ItemSplit:
 
     def _extras(self) -> dict[str, dict[Key, list[Row]]]:
         """The per-entry-period, per-option and per-origin rows, by cell."""
-        shape, found = self.item.shape, {}
+        shape = self.item.shape
+        found: dict[str, dict[Key, list[Row]]] = {}
         if self.item.population is Population.COHORTS:
             metrics = [_metric(f"count({self.root}.*)", "n"), self._takers_metric()]
             found["cohorts"] = self._grouped(extra=[_dim(f"{self.root}.entry_period", "c")], metrics=metrics)

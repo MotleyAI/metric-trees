@@ -12,6 +12,7 @@ from builders import (
     Row,
     by_cause,
     changes_entry,
+    dataset_backed_store,
     days_entry,
     eur_rates,
     fx_row,
@@ -45,7 +46,7 @@ from stores import (
 )
 
 import metric_trees
-from metric_trees import StateMachine, compute_ledger
+from metric_trees import compute_ledger
 from metric_trees.source import (
     ChangesToDays,
     ChangesToIntervals,
@@ -59,17 +60,10 @@ from metric_trees.source import (
     scaffold_datasets,
 )
 from metric_trees.source.checks import validation_findings
-from metric_trees.source.contract import FieldType, contracts
+from metric_trees.source.contract import VALID_TO, FieldType, contracts
 from metric_trees.source.run import open_store
 
 CONTRACT = ["account_changes", "line_changes", "price", "fx_rates"]
-SQL_TYPES = {
-    FieldType.STRING: "VARCHAR",
-    FieldType.INTEGER: "BIGINT",
-    FieldType.FLOAT: "DOUBLE",
-    FieldType.BOOLEAN: "BOOLEAN",
-    FieldType.DATE: "DATE",
-}
 
 
 def renamed(name: str) -> str:
@@ -185,38 +179,6 @@ def test_scaffold_over_a_dataset(tmp_path: Path):
     _ = scaffolded_store(store, database=None, mapping=intermediate_datasets(store))
     assert check_store(storage=store, machine=saas_machine()) == []
     assert compute_ledger(read_steps(storage=store, machine=saas_machine())).entries == saas_ledger().entries
-
-
-def dataset_backed_store(path: Path, *, machine: StateMachine, rows: dict[str, list[Row]]) -> Path:
-    """Each contract dataset's rows as a `src_<name>` table of `src_<field>` columns, a `raw_<name>` dataset renaming
-    them to `raw_<field>`, and the contract scaffolded over those datasets."""
-    database = path / "source.duckdb"
-    datasets: dict[str, DatasetMapping] = {}
-    store = empty_store(path / "store", database=database)
-    with duckdb.connect(str(database)) as con:
-        for contract in contracts(machine):
-            fields = list(contract.fields)
-            declared = ", ".join(f"src_{f} {SQL_TYPES[k]}" for f, k in contract.fields.items())
-            _ = con.execute(f"CREATE TABLE src_{contract.name} ({declared})")
-            values = [[row.get(f) for f in fields] for row in rows.get(contract.name, [])]
-            if values:
-                marks = ", ".join("?" for _ in fields)
-                _ = con.executemany(f"INSERT INTO src_{contract.name} VALUES ({marks})", values)
-            select = ", ".join(f"src_{f} AS raw_{f}" for f in fields)
-            save_dataset(
-                store,
-                {
-                    "name": f"raw_{contract.name}",
-                    "data_source": "saas",
-                    "source": f"SELECT {select} FROM src_{contract.name}",
-                    "fields": [{"name": f"raw_{f}"} for f in fields],
-                },
-            )
-            datasets[contract.name] = DatasetMapping(
-                dataset=f"raw_{contract.name}", columns={f: f"raw_{f}" for f in fields}
-            )
-    _ = scaffold_datasets(machine=machine, mapping=SourceMapping(datasource="saas", datasets=datasets), storage=store)
-    return store
 
 
 def test_end_derived_after_the_as_of_filter_over_a_dataset(tmp_path: Path):
@@ -425,6 +387,40 @@ def test_refused_transforms(place: Place, case: str):
     assert store_files(place.store) == before
 
 
+# Field types
+
+
+def field_types(store: Path, name: str) -> dict[str, str]:
+    """Field → declared datatype of a stored dataset, every field typed."""
+    stored = dataset(store, name)
+    assert stored is not None, name
+    assert stored.fields, name
+    assert all(f.datatype is not None for f in stored.fields), name
+    return {f.name: str(f.datatype) for f in stored.fields}
+
+
+def test_query_backed_dataset_carries_its_field_types(tmp_path: Path):
+    machine = surcharge_machine()
+    store = dataset_backed_store(tmp_path, machine=machine, rows={})
+    for contract in contracts(machine):
+        expected = {f: t.value for f, t in contract.fields.items()}
+        if contract.dated:
+            expected[VALID_TO] = FieldType.DATE.value
+        assert field_types(store, contract.name) == expected, contract.name
+
+
+def test_transform_outputs_carry_their_field_types(place: Place):
+    mapping = transformed_mapping(transforms=[intervals_entry(), changes_entry()], lines="line_log")
+    machine = saas_machine()
+    written = scaffold_datasets(machine=machine, mapping=SourceMapping.model_validate(mapping), storage=place.store)
+    types = {name: field_types(place.store, name) for name in written}
+    for contract in contracts(machine):
+        expected = {f: t.value for f, t in contract.fields.items()}
+        assert types[contract.name].items() <= expected.items(), contract.name
+    assert sorted(types["line_changes"]) == sorted(["account", "line", "date", "seq", "stopped", *LINE_LEVELS])
+    assert types["line_log"]["date"] == types["line_intervals"]["valid_from"] == FieldType.DATE.value
+
+
 # Data check
 
 
@@ -473,6 +469,5 @@ def test_drift_still_reported(tmp_path: Path, saas_db: Path):
     assert any("price" in problem and "seat_price" in problem for problem in report), report
 
 
-@pytest.mark.xfail(strict=True, reason="DEV-2944: validate-datasets trial-executes a {? ?} source unbound")
 def test_slayer_validation_of_the_fixture_store():
-    assert validation_findings(store=open_store(SAAS_STORE), names=CONTRACT, raw=True) == []
+    assert validation_findings(store=open_store(SAAS_STORE), names=CONTRACT) == []

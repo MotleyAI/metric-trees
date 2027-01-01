@@ -587,14 +587,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "motley-slayer", specifier = ">=2.7,<3" },
+    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
     { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "lefthook", specifier = ">=2.3.3" },
-    { name = "motley-slayer", specifier = ">=2.7,<3" },
+    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-xdist", specifier = ">=3.9.0" },
     { name = "ruff", specifier = ">=0.17.8" },
@@ -603,7 +603,7 @@ dev = [
 [[package]]
 name = "motley-slayer"
 version = "2.7.0"
-source = { registry = "https://pypi.org/simple" }
+source = { git = "https://github.com/MotleyAI/slayer?branch=main#f9d54794a15560dda25c6be58c11d877bb1c0dc7" }
 dependencies = [
     { name = "duckdb" },
     { name = "duckdb-engine" },
@@ -627,10 +627,6 @@ dependencies = [
     { name = "tantivy" },
     { name = "typing-extensions" },
     { name = "uvicorn" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/51/2f/5f0e35e30882e362baca46312f5d1fd6554f26c86e1ea08583917e970655/motley_slayer-2.7.0.tar.gz", hash = "sha256:6821d452db81f086aab86fb6395e69b6cb417337caee9d33401bb8f8f7a63b20", size = 2643408, upload-time = "2026-12-29T16:40:24.004Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/af/0a2bb748b6d75c15c77aaf8ec281c3a72d2dd942cfcb5ee9e88f6a4c79b1/motley_slayer-2.7.0-py3-none-any.whl", hash = "sha256:3c560c5922a59aa5be5b12ea50aeab841d4266e1ef99ca77e13f0b4b3518bc4d", size = 2939750, upload-time = "2026-12-29T16:40:22.138Z" },
 ]
 
 [[package]]

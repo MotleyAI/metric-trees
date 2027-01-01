@@ -2,6 +2,7 @@ import tomllib
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
+from typing import cast
 
 import pytest
 from builders import (
@@ -496,5 +497,7 @@ def test_two_additive_quantities():
 
 
 def test_duckdb_is_a_runtime_dependency():
-    project = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]
+    project = cast(
+        dict[str, list[str]], tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]
+    )
     assert any(d.split("[")[0].split(">")[0].split("=")[0].strip() == "duckdb" for d in project["dependencies"])

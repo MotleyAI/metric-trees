@@ -520,7 +520,7 @@ _KEYWORDS = frozenset(
 def condition_names(condition: str) -> set[str]:
     """The field names a split condition reads: identifiers outside string literals, no keywords or functions."""
     text = _STRING.sub(" ", condition).replace('"', " ")
-    return {n for n in _NAME.findall(text) if n.lower() not in _KEYWORDS}
+    return {m.group(0) for m in _NAME.finditer(text) if m.group(0).lower() not in _KEYWORDS}
 
 
 def _check_event(*, what: str, role: Role, event: Event, allowed: set[str]) -> None:
