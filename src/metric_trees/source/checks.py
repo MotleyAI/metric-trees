@@ -3,12 +3,11 @@
 from collections.abc import Iterable
 from pathlib import Path
 
-from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.models import SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.engine.query_engine import SlayerQueryEngine  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.live_schema.range_key_check import RangeKeyFinding  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.live_schema.schema_drift import WholeDatasetDelete  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.async_utils import run_sync
+from slayer.core.models import SlayerDataset
+from slayer.engine.query_engine import SlayerQueryEngine
+from slayer.live_schema.range_key_check import RangeKeyFinding
+from slayer.storage.yaml_storage import YAMLStorage
 
 from metric_trees.models import StateMachine
 from metric_trees.source.contract import (
@@ -72,19 +71,14 @@ def data_check(*, storage: str | Path, machine: StateMachine) -> list[str]:
     return problems + [_finding(e) for e in findings]
 
 
-def validation_findings(*, store: YAMLStorage, names: Iterable[str], raw: bool = False) -> list[object]:
-    """SLayer's `validate_datasets` entries for the named datasets' datasources; unless `raw`, without the false
-    drift it reports for a SQL source holding a `{? ?}` block, whose trial it runs unbound."""
+def validation_findings(*, store: YAMLStorage, names: Iterable[str]) -> list[object]:
+    """SLayer's `validate_datasets` entries for the named datasets' datasources."""
     datasets = _datasets(store=store, names=names)
-    unbound = {d.name for d in datasets if d.source is not None and "{?" in d.source}
     engine = SlayerQueryEngine(storage=store)
     entries: list[object] = []
     for datasource in sorted({d.data_source for d in datasets}):
         entries += engine.run_sync(engine.validate_datasets(data_source=datasource))
-    if raw:
-        return entries
-    # Until DEV-2944 lands: SLayer trial-executes the raw source text.
-    return [e for e in entries if not (isinstance(e, WholeDatasetDelete) and e.dataset_name in unbound and _failed(e))]
+    return entries
 
 
 def dataset_fields(store: YAMLStorage, name: str) -> set[str]:
@@ -104,10 +98,6 @@ def _fields(dataset: SlayerDataset) -> set[str]:
 def _source_text(dataset: SlayerDataset) -> str:
     stages = [s.model_dump_json() for s in dataset.source_queries or []]
     return " ".join([dataset.source or "", *dataset.filters, *stages])
-
-
-def _failed(entry: WholeDatasetDelete) -> bool:
-    return any("Trial-execute on dataset.sql failed" in r.reason for r in entry.reasons)
 
 
 def _finding(entry: object) -> str:

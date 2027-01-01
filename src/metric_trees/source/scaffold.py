@@ -3,9 +3,9 @@
 from pathlib import Path
 
 from pydantic import BaseModel, model_validator
-from slayer.async_utils import run_sync  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.core.models import SlayerDataset  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
-from slayer.storage.yaml_storage import YAMLStorage  # pyright: ignore[reportMissingTypeStubs]  # until DEV-2931 ships py.typed
+from slayer.async_utils import run_sync
+from slayer.core.models import SlayerDataset
+from slayer.storage.yaml_storage import YAMLStorage
 
 from metric_trees.models import StateMachine
 from metric_trees.source.contract import (

@@ -28,6 +28,9 @@ dev = [
     "ruff>=0.17.8",
 ]
 
+[tool.uv.sources]
+motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "main" }
+
 [tool.ruff]
 line-length = 120
 
