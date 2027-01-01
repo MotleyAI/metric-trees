@@ -37,6 +37,10 @@ The facts SHALL hold:
   the one in which it last entered that state to this one, so 1 in the period after) and `lines` (its lines present
   at period start). In the period of its first change the row SHALL hold the machine's initial state, a null
   `periods_in_state`, no lines, a value of 0, and the account's first attribute values in the period.
+- `state_periods`: one row per account, period and state the account was in during the period: its state at period
+  start, and every state its booked transitions of the period entered, in the path's order, each once. A row SHALL
+  carry whether its state was entered during the period, the account's attributes, value and `lines` at period start,
+  and `periods_in_state`, 0 for an entered state.
 - `line_periods`: one row per line present at period start and period, with its account, line attributes,
   non-lookup terms and value at period start, and for each endogenous term the line's price per unit of that term.
 - `cohort_periods`: for each source state of a transition with an entry-cohort basis, one row per entry of an account
@@ -69,6 +73,11 @@ closes the previous period with.
 - **WHEN** an account's first change is on Jan 10, to `active` in region `emea`
 - **THEN** its January row has the initial state, region `emea`, no lines and a value of 0, and its February row has state `active`
 
+#### Scenario: States of a period
+- **WHEN** an account in lead at the start of March purchases on Mar 5 and cancels on Mar 20
+- **THEN** its March `state_periods` rows are `lead` (not entered), `active` and `churned` (both entered, with
+  `periods_in_state` 0), each with the account's period-start value of 0
+
 #### Scenario: Cohort membership
 - **WHEN** an account enters `trial` in January, converts in February, and `conversion` has an entry-cohort basis
 - **THEN** it has `cohort_periods` rows for January, February and every later period, with entry period January and ages 0, 1, 2, …
@@ -88,7 +97,7 @@ it, 0 when it booked none, and:
 - for a line of a transition into a valued state or of an added line, the line's choice (its endogenous key
   attributes at period end), its quantity per endogenous term, and its base amount and price per unit of each term,
   such that base plus price times quantity over the terms equals the row's amount;
-- for a transition with an entry-cohort basis, its source state and the entry period.
+- for a transition, its source state, and for one with an entry-cohort basis, the entry period.
 
 The rows SHALL come from the ledger's period entries and its booked transitions and line changes: a transition and
 each of its lines, a booked line change, and each in-state entry of an endogenous term or key attribute. A term
@@ -144,8 +153,10 @@ the prices 0.
 ### Requirement: Datasets over the facts
 The store SHALL hold one dataset per table, with `takings` related to `line_periods` by account, line and period and
 to `account_periods` by account and period, `line_periods` related to `account_periods` by account and period,
-`cohort_periods` related to `account_periods` by account and period, and `takings` related to `cohort_periods` by
-account, state, entry period and period. A taking whose line
+`cohort_periods` related to `account_periods` by account and period, `state_periods` related to `account_periods` by
+account and period, `takings` related to `cohort_periods` by account, state, entry period and period, and `takings`
+related to `state_periods` by account, period and state. The population of a transition with a state population SHALL
+be its source state's `state_periods` rows. A taking whose line
 was not present at period start SHALL have no `line_periods` row. For every item with a population, the dataset of
 its population SHALL carry a boolean field telling whether the row satisfies the item's condition, true for every
 row when none is declared; a null in the condition SHALL count as not satisfied. A condition that the store cannot

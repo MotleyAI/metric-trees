@@ -18,6 +18,8 @@ records which existing formats the vocabulary is taken from. The path from input
 | Ledger, roll-forwards, counts | `metric_trees.ledger` |
 | Translation into the reporting currency | `metric_trees.translate` |
 | Movements and drivers trees, per-attribute cuts | `metric_trees.movements`, `metric_trees.trees` |
+| Period facts: DuckDB tables with a SLayer store | `metric_trees.facts` |
+| The exact split of customer-driven items into typed factors | `metric_trees.items`, `metric_trees.factors`, `metric_trees.factor_tree` |
 | Baselines (previous period, previous year) and evaluation | `metric_trees.baselines`, `metric_trees.evaluate` |
 | Plain-text display | `metric_trees.display` |
 | Comparison with an external ground truth | `metric_trees.compare` |
@@ -79,6 +81,27 @@ The result is a ledger like any other, so `compare_ledger`, both trees and `rend
 the parts after attribution: entries of one group at one account, line and step become one entry, and no total
 changes. A cause in no group keeps its name. A group takes the role its members share, or the one it declares when
 they differ. Counts stay per transition and line change. The example's third block is the grouped drivers tree.
+
+### Splitting items into factors
+
+Each customer-driven item of a period ledger splits exactly into typed factors: population, incidence, selection,
+choice, quantity and price, multiplying back to its amount. The machine declares who can act and what is counted
+(`examples/saas/machine_declared.json` is the fixture's machine with such declarations). `write_facts` writes the
+ledger and the period-start state of every account and line to a DuckDB file with a SLayer store, and `split`
+queries it:
+
+```python
+machine = StateMachine.model_validate(json.loads(Path("examples/saas/machine_declared.json").read_text()))
+period = compute_ledger(read_steps(storage=store, machine=machine, period_steps=True))
+ledger = translate_ledger(ledger=period, storage=store)
+facts = write_facts(ledger=ledger, storage=store, target="facts")
+result = split(facts=facts)  # split(facts=facts, by=["region"]) groups the cells
+drivers = drivers_tree(ledger=ledger, split=result)  # each item's cause is the product of its factors
+```
+
+`align_ledgers(event=..., period=...)` says how far the period read's causes differ from the event read's. The
+example's fourth to sixth blocks show the alignment, one month's cells and the drivers tree with factors;
+[docs/factors.md](docs/factors.md) describes the factor types, the shapes and the facts.
 
 ## Reading a source
 

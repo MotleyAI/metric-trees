@@ -10,12 +10,12 @@ its exact amount.
 The split SHALL derive its items from the machine. Each is one customer event type with a name, a unit, a sign and a
 shape:
 
-| Item | Name | Unit | Population at period start | Shape | Sign |
+| Item | Name | Unit | Population | Shape | Sign |
 |---|---|---|---|---|---|
-| Transition from an unvalued state into a valued one | the transition's | account | accounts in the source state | choice then quantity | + |
-| Transition from a valued state into an unvalued one | the transition's | account | accounts in the source state | known value | − |
-| Transition between two valued states | the transition's | account | accounts in the source state | gap | + |
-| Transition between two unvalued states | the transition's | account | accounts in the source state | incidence only | + |
+| Transition from an unvalued state into a valued one | the transition's | account | accounts in the source state during the period | choice then quantity | + |
+| Transition from a valued state into an unvalued one | the transition's | account | accounts in the source state during the period | known value | − |
+| Transition between two valued states | the transition's | account | accounts in the source state during the period | gap | + |
+| Transition between two unvalued states | the transition's | account | accounts in the source state during the period | incidence only | + |
 | Endogenous non-lookup term, rising | `<term>.increase` | declared | lines of accounts in a valued state | quantity | + |
 | Endogenous non-lookup term, falling | `<term>.decrease` | declared | lines of accounts in a valued state | quantity | − |
 | Endogenous key attribute | the attribute's | declared | lines of accounts in a valued state, per origin | choice by origin | + |
@@ -25,7 +25,10 @@ shape:
 
 Only endogenous transitions and line changes SHALL be items. A transition whose source is the machine's initial
 state SHALL have no population: its takers are arrivals. A transition with an entry-cohort basis SHALL take the
-entry cohorts of its source state as its population. With the unit `account`, the population of a term, attribute
+entry cohorts of its source state as its population. Any other transition's population SHALL be the accounts in its
+source state at period start and those entering it during the period along their period's path of transitions, each
+counted once; an entrant SHALL be judged by its attributes, lines and value at period start, with `periods_in_state`
+0. Every other item's population SHALL be judged at period start. With the unit `account`, the population of a term, attribute
 or stopped-line item SHALL be the accounts in a valued state that have a line. Every cause of the ledger that is no
 item SHALL be passed through.
 
@@ -37,6 +40,11 @@ item SHALL be passed through.
 - **WHEN** the fixture's `purchase` (lead → active) and `trial_start` (lead → trial) are derived
 - **THEN** both have no population, `purchase` has the shape choice then quantity and `trial_start` incidence only
 
+#### Scenario: Entrant into the source state
+- **WHEN** of four accounts active at the start of March one cancels, and an account in lead at period start purchases
+  and then cancels within March
+- **THEN** March's `cancel` cell has N 5 and T 2
+
 #### Scenario: Controlled transition
 - **WHEN** a machine declares a transition with the role controlled
 - **THEN** it is passed through and is no item
@@ -47,7 +55,8 @@ factors and the ledger's amount A. A taker SHALL be a unit of the cell's populat
 period; for arrivals, an account with one. The strata SHALL be the population units that satisfy the item's
 condition and those that do not; an item without a condition SHALL have the one stratum. A taker that fails the
 condition SHALL be counted in the not-eligible stratum, and nothing SHALL be refused for it. Cells SHALL exist for
-every period of the facts, for every stratum, and for every group with a population unit or a taking.
+every period of the facts, for every stratum, and for every group with a population unit or a taking. Every taking of
+an item SHALL fall in one of its cells: the split SHALL refuse no history that the machine allows.
 
 #### Scenario: Taker outside the window
 - **WHEN** `win_back` declares `eligible: "periods_in_state <= 12"`, three accounts churned within 12 periods and none returns, and one that churned 14 periods ago returns with a line worth 28
@@ -203,6 +212,12 @@ total change in every period, and each passed-through cause SHALL carry its exac
 #### Scenario: Split closes to the ledger
 - **WHEN** the fixture's facts are split without a grouping
 - **THEN** in every period the cells' amounts plus the passed-through amounts equal the ledger's total change, and `fx_changes` and `discount` carry the ledger's amounts
+
+#### Scenario: Path within the period
+- **WHEN** valued states `monthly` and `annual` are joined by `to_annual`, and an account in lead at period start with a
+  line worth 200 purchases `monthly` on Mar 5 and moves to `annual` on Mar 20, read at period grain
+- **THEN** March's `purchase` cell has the count 1 and amount 200, its `to_annual` cell has the account in its
+  population as an entrant and as its taker with amount 0, every cell closes, and nothing is refused
 
 ### Requirement: Factor types and roles
 Each factor SHALL carry its name, type and value and, where it has one, its option, origin, term or entry period.

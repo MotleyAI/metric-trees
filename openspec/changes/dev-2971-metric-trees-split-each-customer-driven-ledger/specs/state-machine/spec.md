@@ -53,3 +53,38 @@ reserved names.
 #### Scenario: Reserved derived names
 - **WHEN** a machine declares an attribute named `lines`
 - **THEN** loading fails saying the name is reserved
+
+## MODIFIED Requirements
+
+### Requirement: Transition paths
+The path of a state pair (source, target), source ≠ target, SHALL be the shortest sequence of declared transitions
+leading from the source to the target, each transition's target the next one's source. A declared transition SHALL be
+the path of its pair, of length 1. A pair SHALL have no path when the target cannot be reached from the source. When
+more than one sequence has the shortest length, the path SHALL be the one declared first: of the tied sequences, the
+one whose transitions' positions in the machine's declaration, read in path order, come first. A tie SHALL NOT be
+refused. The path SHALL depend on the machine alone.
+
+#### Scenario: Declared pair
+- **WHEN** the fixture's pair (`lead`, `active`) is resolved
+- **THEN** its path is `purchase`, though `trial_start` then `conversion` also leads there
+
+#### Scenario: Path through an intermediate state
+- **WHEN** the fixture's pair (`trial`, `churned`) is resolved
+- **THEN** its path is `conversion` then `cancel`
+
+#### Scenario: Shortest of several paths
+- **WHEN** the fixture's pair (`lead`, `churned`) is resolved
+- **THEN** its path is `purchase` then `cancel`, not `trial_start`, `conversion` then `cancel`
+
+#### Scenario: Tied paths
+- **WHEN** a machine declares `trial_start` (lead → trial) and `conversion` (trial → active) before `demo_start`
+  (lead → demo) and `demo_conversion` (demo → active), and no transition from `lead` to `active`
+- **THEN** the path of (`lead`, `active`) is `trial_start` then `conversion`
+
+#### Scenario: Tie broken by declaration order
+- **WHEN** the same machine declares the demo transitions before the trial ones
+- **THEN** the path of (`lead`, `active`) is `demo_start` then `demo_conversion`
+
+#### Scenario: No path
+- **WHEN** the fixture's pair (`churned`, `trial`) is resolved
+- **THEN** it has no path

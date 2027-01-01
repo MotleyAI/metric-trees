@@ -58,8 +58,10 @@ leaf, and DuckDB is a dev dependency used only by the example and the tests.
   line). Prices come from `machine.expression` evaluated at 0 and 1. Rates: `translate._Rates` made public and given
   the period-entry rule as one method, used by both `translate_ledger` and `write_facts`. Tables are written with
   the DuckDB Python client; datasets with `YAMLStorage.save_dataset`, as the scaffold does.
-- **Datasets.** Primary keys: `account_periods` (account, period); `line_periods` (account, line, period); `cohort_periods`
-  (account, state, entry_period, period); `takings` (account, line, period, item). Eligibility fields are named
+- **Datasets.** Primary keys: `account_periods` (account, period); `state_periods` (account, period, state);
+  `line_periods` (account, line, period); `cohort_periods` (account, state, entry_period, period); `takings` (account,
+  line, period, item). A transition with a state population queries `state_periods` as its population, filtered to
+  its source state; its takings carry that state, so they join to the row. Eligibility fields are named
   `eligible__<item>` with `.` in an item name written `__`, defined as `coalesce(<condition>, false)`. Syntax is
   checked by running one query per field when the facts are written.
 - **Queries.** One query list per item and shape, built in `factors.py`, with the population dataset as the query's
@@ -150,6 +152,18 @@ leaf, and DuckDB is a dev dependency used only by the example and the tests.
     makes the booked value the base. (codex)
 35. **Codex: units of line changes.** Folded: `added` and `migration` fixed to the account, `stopped` declarable,
     with validation. (codex)
+36. **Principle: the split refuses no history the machine allows.** Found in implementation: an account in lead at
+    period start that purchases `monthly` and moves to `annual` in one month had its +200 booked to `to_annual`,
+    whose population (accounts in `monthly` at period start) did not hold it. Refusing it was rejected. (user)
+37. **Within-period paths, one coherent rule.** Taken: (1) a stretch that starts in an unvalued state is booked to its
+    first transition, which creates its value, in event and period reads alike; every other stretch keeps its last
+    transition. Existing path scenarios are unchanged by it. (2) A transition's population is every account in its
+    source state during the period: at period start, or entered along the period's path, judged at period start
+    with `periods_in_state` 0 (`state_periods`). Cohorts already count age 0. Rejected: an "entered in the period"
+    cell of arrivals (a new concept in the tree), and booking only at period grain to the first transition (leaves
+    later stretches outside any population). (user)
+38. **Tied shortest paths resolve to the one declared first,** by the positions of their transitions in the machine,
+    in path order, instead of being refused; the booked transitions record the path taken. (user)
 
 ## Risks / Trade-offs
 
