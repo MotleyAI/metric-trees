@@ -3,10 +3,13 @@ from datetime import date
 import pytest
 from builders import mentions, saas_machine, simple_machine, tied_machine
 from pydantic import ValidationError
+from splits import declared
 
 from metric_trees import (
     Attribute,
+    Event,
     Grain,
+    Item,
     Level,
     LineChange,
     Lines,
@@ -18,6 +21,7 @@ from metric_trees import (
     StateMachine,
     Term,
     Transition,
+    items,
 )
 
 
@@ -305,3 +309,101 @@ def test_no_path():
     machine = saas_machine()
     with pytest.raises(ValueError, match=mentions("churned", "trial")):
         _ = machine.path(source="churned", target="trial")
+
+
+# Declarations for the split into factors
+
+
+def split_machine(**changes: dict[str, object]) -> StateMachine:
+    return declared(saas_machine(), **changes)
+
+
+def split_item(machine: StateMachine, name: str) -> Item:
+    return next(i for i in items(machine) if i.name == name)
+
+
+def test_split_defaults():
+    machine = saas_machine()
+    increase, decrease = split_item(machine, "seats.increase"), split_item(machine, "seats.decrease")
+    assert (increase.unit, increase.condition, decrease.unit, decrease.condition) == (
+        Level.LINE,
+        None,
+        Level.LINE,
+        None,
+    )
+
+
+def test_condition_on_a_direction():
+    machine = split_machine(seats={"decrease": {"eligible": "seats > 1"}})
+    condition = (split_item(machine, "seats.decrease").condition, split_item(machine, "seats.increase").condition)
+    assert condition == ("seats > 1", None)
+
+
+def test_declared_direction_on_the_term():
+    terms = split_machine(seats={"decrease": {"eligible": "seats > 1"}}).value_terms
+    seats = next(t for t in terms if t.name == "seats")
+    assert seats.decrease == Event(eligible="seats > 1")
+
+
+@pytest.mark.parametrize(
+    ("changes", "names"),
+    [
+        ({"cancel": {"eligible": "plan = 'x'"}}, ["cancel", "plan"]),
+        ({"cancel": {"eligible": "seats > 1"}}, ["cancel", "seats"]),
+        ({"seats": {"decrease": {"eligible": "seat_price > 5"}}}, ["seats", "seat_price"]),
+        ({"discount": {"increase": {}}}, ["discount"]),
+        ({"line_added": {"unit": "line"}}, ["line_added"]),
+        ({"migration": {"unit": "account"}}, ["migration"]),
+        ({"cancel": {"unit": "account"}}, ["cancel"]),
+        ({"region": {"unit": "line"}}, ["region"]),
+        ({"region": {"options": ["emea", "americas"]}}, ["region"]),
+        ({"tier": {"options": ["basic", "pro", "basic"]}}, ["tier", "basic"]),
+        ({"price_version": {"eligible": "lines > 1"}}, ["price_version"]),
+    ],
+    ids=[
+        "unknown-name",
+        "line-field-in-account-unit",
+        "lookup-term",
+        "lever",
+        "unit-of-added",
+        "unit-of-migration",
+        "unit-of-transition",
+        "line-unit-on-account-attribute",
+        "options-on-plain-attribute",
+        "repeated-option",
+        "condition-on-lever-attribute",
+    ],
+)
+def test_split_declaration_refused(changes: dict[str, dict[str, object]], names: list[str]):
+    with pytest.raises(ValidationError, match=mentions(*names)):
+        _ = split_machine(**changes)
+
+
+def test_condition_on_a_controlled_transition_refused():
+    controlled = {"role": Role.CONTROLLED}
+    transitions = [t.model_copy(update=controlled) if t.name == "cancel" else t for t in saas_machine().transitions]
+    machine = saas_machine(transitions=transitions)
+    with pytest.raises(ValidationError, match="cancel"):
+        _ = declared(machine, cancel={"eligible": "lines > 1"})
+
+
+def test_allowed_names_in_conditions():
+    machine = split_machine(
+        cancel={"eligible": "payment_period <> 'annual' OR periods_in_state % 12 = 0"},
+        win_back={"eligible": "periods_in_state <= 12 AND lines = 0"},
+        seats={"decrease": {"eligible": "seats > 1 AND tier <> 'basic' AND region = 'emea'"}},
+        line_stopped={"unit": "account", "eligible": "lines > 1"},
+    )
+    assert split_item(machine, "line_stopped").unit is Level.ACCOUNT
+
+
+def test_ordered_options():
+    tier = next(a for a in split_machine(tier={"options": ["basic", "pro"]}).attributes if a.name == "tier")
+    assert tier.options == ["basic", "pro"]
+
+
+@pytest.mark.parametrize("name", ["lines", "periods_in_state"])
+def test_reserved_derived_names(name: str):
+    attributes = [*saas_machine().attributes, Attribute(name=name, level=Level.ACCOUNT)]
+    with pytest.raises(ValidationError, match=mentions(name, "reserved")):
+        _ = saas_machine(attributes=attributes)

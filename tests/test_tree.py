@@ -193,3 +193,12 @@ def test_duplicate_influence_refused():
     impact = {"from": "list_price", "to": "churn"}
     with pytest.raises(ValidationError, match="Duplicate influence"):
         _ = tree(metric_impacts=[impact, impact])
+
+
+def test_decomposition_not_negated_by_default():
+    assert Decomposition(operator=Operator.PRODUCT, operands=["a", "b"]).negated is False
+
+
+def test_negated_product():
+    found = Decomposition.model_validate({"operator": "product", "operands": ["a", "b"], "negated": True})
+    assert (found.operator, found.negated) == (Operator.PRODUCT, True)

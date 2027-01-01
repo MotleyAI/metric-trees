@@ -1,4 +1,5 @@
 from datetime import date
+from math import prod
 from pathlib import Path
 
 import pytest
@@ -31,7 +32,12 @@ from builders import (
 from stores import SAAS_STORE
 
 from metric_trees import (
+    Actual,
+    Actuals,
+    Decomposition,
+    Facts,
     GeneratedTree,
+    Grain,
     Ledger,
     Metric,
     MovementRule,
@@ -42,6 +48,8 @@ from metric_trees import (
     drivers_tree,
     group_causes,
     movements_tree,
+    split,
+    write_facts,
 )
 from metric_trees.source import read_steps
 
@@ -408,3 +416,170 @@ def test_trees_of_a_grouped_translated_ledger_with_path_steps():
             assert value(movements, metric="net_change", period=period) == pytest.approx(
                 value(drivers, metric="net_change", period=period)
             )
+
+
+# Factors under the drivers tree
+
+
+@pytest.fixture(scope="module")
+def period_facts(tmp_path_factory: pytest.TempPathFactory) -> Facts:
+    """The fixture's translated period ledger as facts."""
+    target = tmp_path_factory.mktemp("facts")
+    return write_facts(ledger=saas_translated(period_steps=True), storage=SAAS_STORE, target=target)
+
+
+@pytest.fixture(scope="module")
+def factor_tree(period_facts: Facts) -> GeneratedTree:
+    return drivers_tree(ledger=saas_translated(period_steps=True), split=split(facts=period_facts))
+
+
+def decomposition(generated: GeneratedTree, name: str) -> Decomposition:
+    (found,) = by_name(generated)[name].decompositions
+    return found
+
+
+def actual(generated: GeneratedTree, *, metric: str, period: date, segment: str | None = None) -> float | None:
+    return generated.actuals.get(metric=metric, period=period, segment=segment)
+
+
+def product(values: list[float | None]) -> float | None:
+    if any(v is None for v in values):
+        return None
+    return prod(v for v in values if v is not None)
+
+
+def test_churn_node(factor_tree: GeneratedTree):
+    found = decomposition(factor_tree, "cancel")
+    factors = ["cancel/population", "cancel/incidence", "cancel/value", "cancel/selection"]
+    multiplied = product([actual(factor_tree, metric=f, period=MAY) for f in factors])
+    assert (found.operator, found.negated, found.operands) == (Operator.PRODUCT, True, factors)
+    assert multiplied == pytest.approx(-value(factor_tree, metric="cancel", period=MAY))
+
+
+def test_factor_nodes_carry_their_roles(factor_tree: GeneratedTree):
+    roles = [by_name(factor_tree)[f"cancel/{f}"].role for f in ("population", "incidence", "value", "selection")]
+    assert roles == [Role.UNSPECIFIED, Role.ENDOGENOUS, Role.UNSPECIFIED, Role.ENDOGENOUS]
+
+
+def test_term_node(factor_tree: GeneratedTree):
+    found = decomposition(factor_tree, "seats")
+    directions = [decomposition(factor_tree, d).operator for d in found.operands]
+    assert (found.operator, found.operands, directions) == (
+        Operator.SUM,
+        ["seats.increase", "seats.decrease"],
+        [Operator.PRODUCT, Operator.PRODUCT],
+    )
+
+
+def test_choice_node(factor_tree: GeneratedTree):
+    found = decomposition(factor_tree, "purchase")
+    count, lines, options = found.operands
+    assert (found.operator, count, lines, decomposition(factor_tree, options).operator) == (
+        Operator.PRODUCT,
+        "purchase/arrivals",
+        "purchase/lines",
+        Operator.SUM,
+    )
+    for option in decomposition(factor_tree, options).operands:
+        share, priced = decomposition(factor_tree, option).operands
+        base, seats = decomposition(factor_tree, priced).operands
+        assert (share.rsplit("/", 1)[-1], base.rsplit("/", 1)[-1]) == ("share", "base")
+        assert [o.rsplit("/", 1)[-1] for o in decomposition(factor_tree, seats).operands] == ["price", "quantity"]
+
+
+def test_passed_through_causes_are_leaves(factor_tree: GeneratedTree):
+    assert [by_name(factor_tree)[c].decompositions for c in ("discount", "fx_changes")] == [[], []]
+
+
+def test_undefined_factor(factor_tree: GeneratedTree):
+    selection = actual(factor_tree, metric="cancel/selection", period=MAR)
+    assert (selection, actual(factor_tree, metric="cancel", period=MAR)) == (None, 0)
+
+
+def test_tree_without_a_split():
+    generated = drivers_tree(ledger=saas_translated(period_steps=True))
+    assert all(not by_name(generated)[c.name].decompositions for c in saas_translated(period_steps=True).causes)
+
+
+def test_factors_multiply_to_their_item(factor_tree: GeneratedTree):
+    for metric in factor_tree.tree.metrics:
+        for d in metric.decompositions:
+            for period in factor_tree.actuals.periods:
+                parts = [actual(factor_tree, metric=o, period=period) for o in d.operands]
+                if d.operator is not Operator.PRODUCT or any(p is None for p in parts):
+                    continue
+                whole = actual(factor_tree, metric=metric.name, period=period)
+                assert (metric.name, period, product(parts)) == (
+                    metric.name,
+                    period,
+                    pytest.approx(-whole if d.negated else whole),
+                )
+
+
+def test_item_keeps_the_ledger_amount(factor_tree: GeneratedTree):
+    without = drivers_tree(ledger=saas_translated(period_steps=True))
+    items = ["cancel", "purchase", "seats", "tier"]
+    assert [actual(factor_tree, metric=i, period=p) for i in items for p in (JAN, MAY)] == [
+        pytest.approx(actual(without, metric=i, period=p)) for i in items for p in (JAN, MAY)
+    ]
+
+
+def test_split_of_another_ledger_refused(period_facts: Facts):
+    ledger, whole = saas_ledger(period_steps=True), split(facts=period_facts)
+    with pytest.raises(ValueError, match="ledger"):
+        _ = drivers_tree(ledger=ledger, split=whole)
+
+
+def test_split_of_a_grouped_ledger_refused(period_facts: Facts):
+    ledger = group_causes(ledger=saas_translated(period_steps=True), grouping=saas_grouping())
+    whole = split(facts=period_facts)
+    with pytest.raises(ValueError, match="group"):
+        _ = drivers_tree(ledger=ledger, split=whole)
+
+
+def test_cut_with_a_matching_split(period_facts: Facts):
+    generated = drivers_tree(
+        ledger=saas_translated(period_steps=True),
+        split=split(facts=period_facts, by=["region"]),
+        cut="region",
+        storage=SAAS_STORE,
+    )
+    factors = decomposition(generated, "cancel").operands
+    multiplied = product([actual(generated, metric=f, period=MAY, segment="emea") for f in factors])
+    assert multiplied == pytest.approx(-value(generated, metric="cancel", period=MAY, segment="emea"))
+
+
+def test_cut_with_another_split_refused(period_facts: Facts):
+    ledger, whole = saas_translated(period_steps=True), split(facts=period_facts)
+    with pytest.raises(ValueError, match="region"):
+        _ = drivers_tree(ledger=ledger, split=whole, cut="region", storage=SAAS_STORE)
+
+
+def test_cut_where_cells_do_not_add_up(period_facts: Facts):
+    generated = drivers_tree(
+        ledger=saas_translated(period_steps=True),
+        split=split(facts=period_facts, by=["product"]),
+        cut="product",
+        storage=SAAS_STORE,
+    )
+    seats = actual(generated, metric="seats.increase/population", period=MAR, segment="core")
+    added = actual(generated, metric="line_added/population", period=APR, segment="addon")
+    assert (seats is not None, added, "line_added/population" in by_name(generated)) == (True, None, True)
+
+
+def test_actual_may_be_undefined():
+    actuals = Actuals(grain=Grain.MONTH, periods=[MAR], values=[Actual(metric="x", period=MAR, value=None)])
+    assert (actuals.get(metric="x", period=MAR), actuals.get(metric="y", period=MAR)) == (None, 0.0)
+
+
+def test_factor_tree_sums_add_up(factor_tree: GeneratedTree):
+    gaps: list[tuple[str, date]] = []
+    for metric in factor_tree.tree.metrics:
+        for d in metric.decompositions:
+            for period in factor_tree.actuals.periods:
+                parts = [actual(factor_tree, metric=o, period=period) for o in d.operands]
+                whole = actual(factor_tree, metric=metric.name, period=period)
+                defined = [p for p in parts if p is not None]
+                if d.operator is Operator.SUM and len(defined) == len(parts) and whole != pytest.approx(sum(defined)):
+                    gaps.append((metric.name, period))
+    assert gaps == []

@@ -2,7 +2,8 @@ import ast
 import sys
 from pathlib import Path
 
-from builders import JUN, saas_grouping, saas_translated
+from builders import JUN, MAR, saas_grouping, saas_translated
+from splits import fixture_factor_tree
 
 import metric_trees.display
 from metric_trees import (
@@ -19,6 +20,7 @@ from metric_trees import (
     group_causes,
     render,
 )
+from metric_trees.display import MISSING
 
 GOLDEN = Path(__file__).parent / "golden"
 PP, MD = Scenario.PREVIOUS_PERIOD, Scenario.MODELLED
@@ -136,3 +138,15 @@ def test_grouped_drivers_tree():
     assert not {"discount", "custom_seat_price", "price_version", "cancel", "suspend", "win_back", "unsuspend"} & set(
         labels
     )
+
+
+def test_drivers_tree_with_factors(tmp_path: Path):
+    """golden/factors.txt is the implementation's rendered output, written once it runs."""
+    generated = fixture_factor_tree(tmp_path)
+    evaluated = evaluate(
+        tree=generated.tree, actuals=generated.actuals, period=MAR, providers=[PreviousPeriod(), PreviousYear()]
+    )
+    text = render(evaluated)
+    labels = [line.lstrip("│├└─ ") for line in text.splitlines()]
+    selection = next(line for line in labels if line.startswith("cancel/selection "))
+    assert (selection.split()[1], text) == (MISSING, golden("factors"))

@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date
 
 import pytest
@@ -106,6 +107,51 @@ def test_period_read_recorded():
     translated = saas_translated(period_steps=True)
     grouped_ledger = group_causes(ledger=translated, grouping=saas_grouping())
     assert (local.period_steps, translated.period_steps, grouped_ledger.period_steps) == (True, True, True)
+
+
+def booked_transitions(ledger: Ledger) -> list[tuple[str, date, str, date | None]]:
+    return sorted((b.entity_id, b.period, b.transition, b.entry_period) for b in ledger.transitions_booked)
+
+
+def booked_line_changes(ledger: Ledger) -> list[tuple[str, str, date, str]]:
+    return sorted((b.entity_id, b.line_id, b.period, b.change) for b in ledger.line_changes_booked)
+
+
+def test_value_less_transition_booked():
+    accounts = [saas_account(on=date(2026, 1, 5), state="lead"), saas_account(on=JAN_20, state="trial")]
+    ledger = small_saas_ledger(accounts=accounts, lines=[saas_line(on=date(2026, 1, 5), seats=3)])
+    assert (ledger.entries, booked_transitions(ledger)) == ([], [("a1", JAN, "trial_start", None)])
+
+
+def test_path_transitions_booked():
+    days = (date(2026, 1, 5), date(2026, 1, 10), JAN_20)
+    accounts = [saas_account(on=d, state=s) for d, s in zip(days, ("lead", "trial", "active"), strict=True)]
+    ledger = small_saas_ledger(accounts=accounts, lines=[saas_line(on=days[0], seats=3)], period_steps=True)
+    assert booked_transitions(ledger) == [("a1", JAN, "conversion", JAN), ("a1", JAN, "trial_start", None)]
+
+
+def test_migration_legs_booked():
+    lines = [saas_line(line="l1", on=JAN, seats=3), stop(line="l1", on=MAR), saas_line(line="l2", on=MAR, seats=6)]
+    ledger = small_saas_ledger(accounts=[saas_account(on=JAN, state="active")], lines=lines)
+    assert [b for b in booked_line_changes(ledger) if b[2] == MAR] == [
+        ("a1", "l1", MAR, "migration"),
+        ("a1", "l2", MAR, "migration"),
+    ]
+
+
+@pytest.mark.parametrize("period_steps", [False, True], ids=["event", "period"])
+def test_booked_changes_match_the_counts(period_steps: bool):
+    ledger = saas_ledger(period_steps=period_steps)
+    booked = Counter((b.period, b.transition) for b in ledger.transitions_booked)
+    booked += Counter((b.period, b.change) for b in ledger.line_changes_booked)
+    assert booked == Counter({(c.period, c.cause): c.count for c in ledger.counts.transitions})
+
+
+def test_booked_changes_kept_through_translation_and_grouping():
+    local = saas_ledger(period_steps=True)
+    kept = [saas_translated(period_steps=True), group_causes(ledger=local, grouping=saas_grouping())]
+    expected = (local.transitions_booked, local.line_changes_booked)
+    assert [(k.transitions_booked, k.line_changes_booked) for k in kept] == [expected, expected]
 
 
 def test_entry_fields():

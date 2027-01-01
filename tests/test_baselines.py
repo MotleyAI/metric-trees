@@ -2,12 +2,15 @@ from datetime import date
 from typing import ClassVar, override
 
 import pytest
-from builders import APR, JUN, MAY, grouped_saas_ledger
+from builders import APR, JUN, MAY, grouped_saas_ledger, saas_translated
+from splits import fixture_factor_tree
 
 from metric_trees import (
     Actual,
     Actuals,
     BaselineProvider,
+    EvaluatedTree,
+    GeneratedTree,
     Grain,
     Metric,
     MetricTree,
@@ -290,18 +293,83 @@ def test_baseline_on_a_parent_refused():
         _ = evaluate(tree=parent_baseline, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
 
 
-def test_product_decomposition_refused():
-    product = MetricTree.model_validate(
+def product_tree(*, baseline: Scenario | None = None) -> MetricTree:
+    return MetricTree.model_validate(
         {
             "metrics": [
-                {"name": "net_change", "decompositions": [{"operator": "product", "operands": ["a", "b"]}]},
+                {
+                    "name": "net_change",
+                    "baseline": baseline,
+                    "decompositions": [{"operator": "product", "operands": ["a", "b"]}],
+                },
                 {"name": "a"},
                 {"name": "b"},
             ]
         }
     )
-    with pytest.raises(ValueError, match="only sum decompositions"):
-        _ = evaluate(tree=product, actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+
+
+def test_product_decomposition():
+    evaluated = evaluate(tree=product_tree(), actuals=ACTUALS, period=MAY, providers=PROVIDERS)
+    root, a = evaluated.node(metric="net_change"), evaluated.node(metric="a")
+    assert ((root.actual, root.baseline, root.contribution), (a.actual, a.baseline, a.contribution)) == (
+        (73, 60, 13),
+        (15, 10, None),
+    )
+
+
+def test_baseline_on_a_product_node():
+    evaluated = evaluate(
+        tree=product_tree(baseline=Scenario.PREVIOUS_YEAR), actuals=ACTUALS, period=MAY, providers=PROVIDERS
+    )
+    assert evaluated.node(metric="net_change").scenario is Scenario.PREVIOUS_YEAR
+
+
+def test_reference_period_with_an_undefined_factor():
+    rows = [Actual(metric="a", period=APR, value=None), Actual(metric="a", period=MAY, value=2)]
+    actuals = Actuals(grain=Grain.MONTH, periods=[APR, MAY], values=rows)
+    node = evaluate(tree=product_tree(), actuals=actuals, period=MAY, providers=PROVIDERS).node(metric="a")
+    assert (node.baseline, node.flags) == (None, ["no data"])
+
+
+@pytest.fixture(scope="module")
+def factor_tree(tmp_path_factory: pytest.TempPathFactory) -> GeneratedTree:
+    return fixture_factor_tree(tmp_path_factory.mktemp("facts"))
+
+
+def evaluated_factors(generated: GeneratedTree, *, override: Scenario | None) -> EvaluatedTree:
+    return evaluate(tree=generated.tree, actuals=generated.actuals, period=JUN, providers=PROVIDERS, override=override)
+
+
+def test_product_node_as_a_leaf(factor_tree: GeneratedTree):
+    evaluated = evaluated_factors(factor_tree, override=Scenario.PREVIOUS_PERIOD)
+    cancel = evaluated.node(metric="cancel")
+    may = factor_tree.actuals.get(metric="cancel", period=MAY)
+    endogenous = evaluated.node(metric="endogenous")
+    (parent,) = next(m for m in factor_tree.tree.metrics if m.name == "endogenous").decompositions
+    operands = parent.operands
+    assert (cancel.baseline, cancel.contribution) == (pytest.approx(may), pytest.approx(0 - (may or 0)))
+    assert endogenous.baseline == pytest.approx(sum(evaluated.node(metric=o).baseline or 0 for o in operands))
+
+
+def test_factor_nodes(factor_tree: GeneratedTree):
+    node = evaluated_factors(factor_tree, override=Scenario.PREVIOUS_PERIOD).node(metric="cancel/incidence")
+    rates = [factor_tree.actuals.get(metric="cancel/incidence", period=p) for p in (JUN, MAY)]
+    assert (node.actual, node.baseline, node.contribution) == (*rates, None)
+
+
+def test_factor_without_a_provider(factor_tree: GeneratedTree):
+    node = evaluated_factors(factor_tree, override=None).node(metric="cancel/incidence")
+    plain = drivers_tree(ledger=saas_translated(period_steps=True))
+    root = evaluated_factors(factor_tree, override=None).node(metric="net_change")
+    plain_root = evaluated_factors(plain, override=None).node(metric="net_change")
+    assert ((node.baseline, node.flags), root.flags) == ((None, ["no provider: MD"]), plain_root.flags)
+
+
+def test_undefined_factor_node(factor_tree: GeneratedTree):
+    node = evaluated_factors(factor_tree, override=Scenario.PREVIOUS_PERIOD).node(metric="cancel/selection")
+    may = factor_tree.actuals.get(metric="cancel/selection", period=MAY)
+    assert (node.actual, node.contribution, node.baseline) == (None, None, pytest.approx(may))
 
 
 def test_provider_base_is_abstract():

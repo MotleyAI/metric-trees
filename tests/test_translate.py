@@ -40,6 +40,7 @@ from metric_trees import (
     Ledger,
     Movement,
     MovementRule,
+    Rates,
     Role,
     compute_ledger,
     drivers_tree,
@@ -567,3 +568,35 @@ def test_event_entry_never_uses_the_first_rate_fallback():
 def test_period_read_mark_kept():
     assert saas_translated(period_steps=True).period_steps
     assert not saas_translated().period_steps
+
+
+# The rate rule of a period's entries, shared with the period facts
+
+
+def usd_rates(*rates: Row) -> Rates:
+    store = small_saas_store(
+        accounts=[saas_account(account="u1", on=JAN, state="active", currency="USD")],
+        lines=[saas_line(account="u1", on=JAN)],
+        tables={"price": read_csv("price.csv"), "fx_rates": [*eur_rates(), *rates]},
+    )
+    return Rates.read(storage=store, machine=saas_machine(), as_of=None)
+
+
+def test_rates_period_entry_at_the_opening_rate():
+    rates = usd_rates(fx_row(valid_from=date(2025, 1, 1), rate=1.25), fx_row(valid_from=MAR, rate=1.0))
+    assert rates.period_entry(100, account="u1", period=MAR) == pytest.approx(80)
+
+
+def test_rates_period_entry_at_the_first_rate_inside_the_period():
+    rates = usd_rates(fx_row(valid_from=date(2026, 1, 10), rate=1.25))
+    assert rates.period_entry(20, account="u1", period=JAN) == pytest.approx(16)
+
+
+def test_period_entry_without_a_rate_refused():
+    rates = usd_rates(fx_row(valid_from=FEB, rate=1.25))
+    with pytest.raises(ValueError, match=mentions("u1", "USD", JAN)):
+        _ = rates.period_entry(20, account="u1", period=JAN)
+
+
+def test_zero_period_entry_needs_no_rate():
+    assert usd_rates(fx_row(valid_from=FEB, rate=1.25)).period_entry(0, account="u1", period=JAN) == 0
