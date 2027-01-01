@@ -28,7 +28,6 @@ from builders import (
     simple_ledger,
     simple_line,
     simple_machine,
-    simple_steps,
     small_saas_ledger,
     small_saas_steps,
     small_saas_store,
@@ -743,19 +742,37 @@ def test_no_path_refused():
         _ = compute_ledger(steps)
 
 
-def test_tied_paths_refused():
+def test_tied_paths():
     accounts = [acct(on=JAN, state="lead"), acct(on=FEB, state="active")]
-    machine = tied_machine()
-    steps = simple_steps(
+    ledger = path_ledger(accounts=accounts, lines=[priced_line(on=JAN, value=200)], machine=tied_machine())
+    assert path_entries(ledger, period=FEB) == [("conversion", 200, Movement.NEW)]
+    assert booked_transitions(ledger) == [("a1", FEB, "conversion", FEB), ("a1", FEB, "trial_start", None)]
+
+
+def lead_to_annual(*, period_steps: bool) -> Ledger:
+    """An account in lead from January with a line worth 200, in `annual` by March under `valued_run_machine`: on
+    Mar 5 to `monthly` and Mar 20 to `annual` read at period grain, else in one event step on Mar 1."""
+    accounts = [acct(on=JAN, state="lead")]
+    if period_steps:
+        accounts += [acct(on=date(2026, 3, 5), state="monthly"), acct(on=date(2026, 3, 20), state="annual")]
+    else:
+        accounts.append(acct(on=MAR, state="annual"))
+    machine = valued_run_machine()
+    return simple_ledger(
         accounts=accounts,
-        lines=[simple_line(on=JAN)],
+        lines=[priced_line(on=JAN, value=200)],
         transition_paths=True,
+        period_steps=period_steps,
         states=machine.states,
         transitions=machine.transitions,
     )
-    names = ("a1", "2026-02-01", "lead", "active", "demo_start", "demo_conversion", "trial_start", "conversion")
-    with pytest.raises(ValueError, match=mentions(*names)):
-        _ = compute_ledger(steps)
+
+
+@pytest.mark.parametrize("period_steps", [True, False], ids=["within-one-period", "one-event-step"])
+def test_entry_then_a_move(period_steps: bool):
+    ledger = lead_to_annual(period_steps=period_steps)
+    assert path_entries(ledger, period=MAR) == [("purchase", 200, Movement.NEW)]
+    assert [b[1:3] for b in booked_transitions(ledger)] == [(MAR, "purchase"), (MAR, "to_annual")]
 
 
 # Path step counts

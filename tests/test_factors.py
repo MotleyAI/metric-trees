@@ -10,12 +10,14 @@ from builders import (
     MAY,
     Row,
     acct,
+    funnel_transitions,
     lever_account,
     lever_line,
     lever_machine,
     lever_store,
     list_price,
     mentions,
+    path_rows,
     saas_account,
     saas_ledger,
     saas_line,
@@ -26,7 +28,7 @@ from builders import (
     stop,
     valued_run_machine,
 )
-from splits import build, cell, cells, declared, factor, saas_facts, saas_split, simple_split, value
+from splits import Built, build, cell, cells, declared, factor, saas_facts, saas_split, simple_split, table, value
 from stores import SAAS_STORE, read_csv
 
 import metric_trees
@@ -47,7 +49,7 @@ from metric_trees import (
     write_facts,
 )
 
-MAR_10, MAR_20 = date(2026, 3, 10), date(2026, 3, 20)
+MAR_5, MAR_10, MAR_20 = date(2026, 3, 5), date(2026, 3, 10), date(2026, 3, 20)
 
 
 @pytest.fixture(scope="module")
@@ -177,6 +179,71 @@ def test_empty_period():
     accounts, lines = churn_rows()
     found = cell(simple_split(accounts=accounts, lines=lines), item="cancel", period=FEB)
     assert (found.population, found.takers, found.amount) == (4, 0, 0)
+
+
+# Populations during the period
+
+
+def with_entrant() -> tuple[list[Row], list[Row]]:
+    """`churn_rows` plus `e`, in lead from January with a line worth 80, that purchases on Mar 5 and cancels Mar 20."""
+    accounts, lines = churn_rows()
+    accounts += [acct(account="e", on=on, state=s) for on, s in ((JAN, "lead"), (MAR_5, "active"), (MAR_20, "churned"))]
+    return accounts, [*lines, line_worth("e", value=80, on=JAN)]
+
+
+def test_entrant_into_the_source_state():
+    accounts, lines = with_entrant()
+    found = cell(simple_split(accounts=accounts, lines=lines), item="cancel", period=MAR)
+    factors = (value(found, "value"), value(found, "selection"))
+    assert (found.population, found.takers, *factors, found.amount) == (
+        5,
+        2,
+        pytest.approx(120),
+        pytest.approx(5 / 12),
+        pytest.approx(-100),
+    )
+
+
+def test_entrant_judged_at_period_start():
+    machine = declared(simple_machine(), cancel={"eligible": "periods_in_state >= 1"})
+    accounts, lines = with_entrant()
+    result = simple_split(accounts=accounts, lines=lines, transitions=machine.transitions)
+    eligible, other = (cell(result, item="cancel", period=MAR, eligible=e) for e in (True, False))
+    assert [(c.population, c.takers, c.amount) for c in (eligible, other)] == [
+        (4, 1, pytest.approx(-100)),
+        (1, 1, 0),
+    ]
+
+
+def funnel_path_built() -> Built:
+    """`path_rows` under the funnel machine, naming no currency, at period grain."""
+    accounts, lines = path_rows()
+    machine = saas_machine(currency=None, transitions=funnel_transitions(saas_machine()))
+    return saas_facts(accounts=accounts, lines=lines, machine=machine)
+
+
+def test_entrants_along_paths():
+    result = split(facts=funnel_path_built().facts)
+    found = [cell(result, item="cancel", period=p) for p in (JAN, FEB, MAR)]
+    assert [(c.population, c.takers) for c in found] == [(3, 1)] * 3
+
+
+def test_every_taking_falls_in_a_cell():
+    built = funnel_path_built()
+    result = split(facts=built.facts)
+    transitions = {i.name for i in items(built.ledger.machine) if i.source is not None}
+    taken: dict[tuple[str, date], set[str]] = defaultdict(set)
+    for r in table(built.facts, "takings"):
+        period = r["period"]
+        assert isinstance(period, date)
+        if r["item"] in transitions:
+            taken[(str(r["item"]), period)].add(str(r["account"]))
+    counted: dict[tuple[str, date], int] = defaultdict(int)
+    for c in result.cells:
+        if c.item in transitions:
+            counted[(c.item, c.period)] += c.takers
+    assert {k: len(v) for k, v in taken.items()} == {k: n for k, n in counted.items() if n}
+    assert [(c.item, c.period) for c in result.cells if c.sign * c.expression != pytest.approx(c.amount)] == []
 
 
 # Incidence
@@ -488,6 +555,17 @@ def test_split_closes_to_the_ledger(fixture_split: Split):
     for p in fixture_split.passed_through:
         split_totals[p.period] += p.amount
     assert {p: pytest.approx(t) for p, t in totals.items()} == dict(split_totals)
+
+
+def test_path_within_the_period():
+    machine = valued_run_machine()
+    accounts = [acct(on=on, state=s) for on, s in ((JAN, "lead"), (MAR_5, "monthly"), (MAR_20, "annual"))]
+    lines = [simple_line(on=JAN, base=0, seats=20)]
+    result = simple_split(accounts=accounts, lines=lines, states=machine.states, transitions=machine.transitions)
+    purchase, to_annual = (cell(result, item=i, period=MAR) for i in ("purchase", "to_annual"))
+    assert (value(purchase, "arrivals"), purchase.amount) == (1, pytest.approx(200))
+    assert (to_annual.population, to_annual.takers, value(to_annual, "gap"), to_annual.amount) == (1, 1, 0, 0)
+    assert [(c.item, c.period) for c in result.cells if c.sign * c.expression != pytest.approx(c.amount)] == []
 
 
 @pytest.mark.parametrize("cause", ["fx_changes", "discount"])

@@ -298,11 +298,24 @@ def test_path_ignores_the_order_transitions_are_declared_in():
         assert path(reversed_machine, source, target) == path(machine, source, target)
 
 
-def test_tied_paths():
-    names = ("lead", "active", "demo_start", "demo_conversion", "trial_start", "conversion")
-    machine = tied_machine()
-    with pytest.raises(ValueError, match=mentions(*names)):
-        _ = machine.path(source="lead", target="active")
+def declared_first(machine: StateMachine, *names: str) -> StateMachine:
+    """The machine with these transitions declared first, in this order, and the others after them."""
+    first = [next(t for t in machine.transitions if t.name == n) for n in names]
+    rest = [t for t in machine.transitions if t.name not in names]
+    return StateMachine.model_validate(machine.model_dump() | {"transitions": [*first, *rest]})
+
+
+@pytest.mark.parametrize(
+    ("order", "expected"),
+    [
+        ((), ["trial_start", "conversion"]),
+        (("demo_start", "demo_conversion", "trial_start", "conversion"), ["demo_start", "demo_conversion"]),
+        (("trial_start", "demo_start", "demo_conversion", "conversion"), ["trial_start", "conversion"]),
+    ],
+    ids=["trial-first", "demo-first", "first-transition-decides"],
+)
+def test_tied_paths(order: tuple[str, ...], expected: list[str]):
+    assert path(declared_first(tied_machine(), *order), "lead", "active") == expected
 
 
 def test_no_path():

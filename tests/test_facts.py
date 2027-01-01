@@ -33,6 +33,7 @@ from stores import SAAS_STORE, read_csv
 from metric_trees import (
     Facts,
     Role,
+    StateMachine,
     Term,
     Transition,
     group_causes,
@@ -43,7 +44,8 @@ from metric_trees import (
 from metric_trees.source import Runner
 from metric_trees.source.run import open_store, read_dataset
 
-MAR_10, MAR_20 = date(2026, 3, 10), date(2026, 3, 20)
+MAR_5, MAR_10, MAR_20 = date(2026, 3, 5), date(2026, 3, 10), date(2026, 3, 20)
+PURCHASE_AND_CANCEL = ((JAN, "lead"), (MAR_5, "active"), (MAR_20, "churned"))
 
 
 def active(
@@ -162,6 +164,38 @@ def test_cohort_re_entry():
     assert entries == [JAN, APR]
 
 
+def purchase_and_cancel(*, machine: StateMachine | None = None) -> Built:
+    """An account in lead from January, with a line worth 60, that purchases on Mar 5 and cancels on Mar 20."""
+    attributes = {"currency": "EUR", "region": "emea", "payment_period": "monthly"}
+    accounts = [acct(on=on, state=s, attributes=attributes) for on, s in PURCHASE_AND_CANCEL]
+    return saas_facts(accounts=accounts, lines=[saas_line(on=JAN, seats=4)], machine=machine, through=APR)
+
+
+def test_states_of_a_period():
+    facts = purchase_and_cancel().facts
+    found = sorted(table(facts, "state_periods", where=f"period = DATE '{MAR}'"), key=lambda r: str(r["state"]))
+    start = row(facts, "account_periods", period=MAR)
+    assert [(r["state"], r["entered"], r["value"], r["lines"], r["region"]) for r in found] == [
+        ("active", True, 0, start["lines"], "emea"),
+        ("churned", True, 0, start["lines"], "emea"),
+        ("lead", False, 0, start["lines"], "emea"),
+    ]
+    assert [r["periods_in_state"] for r in found if r["entered"]] == [0, 0]
+
+
+def test_one_state_row_per_period_without_a_change():
+    facts = saas_facts(accounts=[active()], lines=two_lines(), through=MAR).facts
+    found = [(r["period"], r["state"], r["entered"]) for r in table(facts, "state_periods", where="account = 'a1'")]
+    assert sorted((p, s, e) for p, s, e in found if p != JAN) == [(FEB, "active", False), (MAR, "active", False)]
+
+
+def test_every_period_start_state_has_a_row(tmp_path: Path):
+    facts = write_facts(ledger=saas_translated(period_steps=True), storage=SAAS_STORE, target=tmp_path)
+    started = {(r["account"], r["period"], r["state"]) for r in table(facts, "state_periods", where="NOT entered")}
+    opening = {(r["account"], r["period"], r["state"]) for r in table(facts, "account_periods")}
+    assert started == opening
+
+
 # Takings
 
 
@@ -183,6 +217,14 @@ def test_value_less_transition_taking():
     accounts = [saas_account(on=date(2026, 1, 5), state="lead"), saas_account(on=date(2026, 1, 20), state="trial")]
     facts = saas_facts(accounts=accounts, lines=two_lines(on=date(2026, 1, 5))).facts
     assert [(r["item"], r["line"], r["amount"]) for r in takings(facts, period=JAN)] == [("trial_start", None, 0)]
+
+
+def test_transition_takings_carry_their_source_state():
+    found = takings(purchase_and_cancel().facts, period=MAR)
+    assert sorted((str(r["item"]), r["state"], r["entry_period"]) for r in found) == [
+        ("cancel", "active", None),
+        ("purchase", "lead", None),
+    ]
 
 
 def test_seat_increase_taking():
@@ -260,12 +302,13 @@ def test_takings_close_to_the_ledger(tmp_path: Path):
 
 
 def eligibility(built: Built, *, item: str, period: date) -> dict[str, object]:
+    """The item's eligibility field on each account's period-start `state_periods` row."""
     rows = read_dataset(
         storage=built.facts.target / "store",
-        dataset="account_periods",
-        fields=["account", "period", f"eligible__{item}"],
+        dataset="state_periods",
+        fields=["account", "period", "entered", f"eligible__{item}"],
     )
-    return {str(r["account"]): r[f"eligible__{item}"] for r in rows if r["period"] == period}
+    return {str(r["account"]): r[f"eligible__{item}"] for r in rows if (r["period"], r["entered"]) == (period, False)}
 
 
 def payers(*conditions: tuple[str, str]) -> Built:
@@ -310,6 +353,53 @@ def test_entry_line_without_a_period_start_row():
         }
     )
     assert [r["line_periods.line"] for r in rows] == [None]
+
+
+def runner(facts: Facts) -> Runner:
+    return Runner(store=open_store(facts.target / "store"), as_of=None)
+
+
+def test_taking_joins_its_source_state_row():
+    rows = runner(purchase_and_cancel().facts).run(
+        {
+            "population": "takings",
+            "dimensions": [
+                "takings.item",
+                "takings.period",
+                "takings.state_periods.state",
+                "takings.state_periods.entered",
+            ],
+        }
+    )
+    found = sorted(
+        (r["item"], r["state_periods.state"], r["state_periods.entered"]) for r in rows if r["period"] == MAR
+    )
+    assert found == [("cancel", "active", True), ("purchase", "lead", False)]
+
+
+def test_state_row_joins_its_period_start_row():
+    rows = runner(purchase_and_cancel().facts).run(
+        {
+            "population": "state_periods",
+            "dimensions": ["state_periods.state", "state_periods.period", "state_periods.account_periods.state"],
+        }
+    )
+    assert sorted((r["state"], r["account_periods.state"]) for r in rows if r["period"] == MAR) == [
+        ("active", "lead"),
+        ("churned", "lead"),
+        ("lead", "lead"),
+    ]
+
+
+def test_entrant_eligibility_judged_at_age_0():
+    machine = declared(saas_machine(currency=None), cancel={"eligible": "periods_in_state % 12 = 0"})
+    built = purchase_and_cancel(machine=machine)
+    rows = read_dataset(
+        storage=built.facts.target / "store",
+        dataset="state_periods",
+        fields=["period", "state", "eligible__cancel"],
+    )
+    assert [r["eligible__cancel"] for r in rows if (r["period"], r["state"]) == (MAR, "active")] == [True]
 
 
 # Currency of the facts

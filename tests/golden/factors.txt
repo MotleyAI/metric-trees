@@ -51,9 +51,9 @@ net_change                                                  110.00         —  
 │  │              ├─ purchase/core|basic/seats/price             —         —             —  PL        no provider: PL
 │  │              └─ purchase/core|basic/seats/quantity          —         —             —  MD        no provider: MD
 │  ├─ cancel                                                  0.00         —             —  MD        no provider: MD
-│  │  ├─ cancel/population                                    5.00      4.00             —  PP
+│  │  ├─ cancel/population                                    6.00      5.00             —  PP
 │  │  ├─ cancel/incidence                                     0.00         —             —  MD        no provider: MD
-│  │  ├─ cancel/value                                        96.60     89.50             —  PP
+│  │  ├─ cancel/value                                        80.50     71.60             —  PP
 │  │  └─ cancel/selection                                        —         —             —  MD        no provider: MD
 │  ├─ win_back                                                0.00         —             —  MD        no provider: MD
 │  │  ├─ win_back/population                                  0.00      0.00             —  PP
@@ -68,9 +68,9 @@ net_change                                                  110.00         —  
 │  │              ├─ win_back/core|basic/seats/price             —         —             —  PL        no provider: PL
 │  │              └─ win_back/core|basic/seats/quantity          —         —             —  MD        no provider: MD
 │  ├─ suspend                                                 0.00         —             —  MD        no provider: MD
-│  │  ├─ suspend/population                                   5.00      4.00             —  PP
+│  │  ├─ suspend/population                                   6.00      5.00             —  PP
 │  │  ├─ suspend/incidence                                    0.00         —             —  MD        no provider: MD
-│  │  ├─ suspend/value                                       96.60     89.50             —  PP
+│  │  ├─ suspend/value                                       80.50     71.60             —  PP
 │  │  └─ suspend/selection                                       —         —             —  MD        no provider: MD
 │  ├─ unsuspend                                               0.00         —             —  MD        no provider: MD
 │  │  ├─ unsuspend/population                                 0.00      0.00             —  PP
