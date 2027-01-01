@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from metric_trees import Movement, PeriodEntry, Role, RollForward, State, StateMachine, Term, Transition
+from metric_trees import Grain, Movement, PeriodEntry, Role, RollForward, State, StateMachine, Term, Transition
 
 
 def saas_machine(**overrides: object) -> StateMachine:
@@ -135,3 +135,16 @@ def test_roll_forward_foreign_entry_refused(overrides: dict[str, object]):
     period = date(2026, 1, 1)
     with pytest.raises(ValidationError, match="is outside"):
         _ = RollForward(entity_id="a1", period=period, opening=100.0, closing=130.0, entries=entries)
+
+
+@pytest.mark.parametrize(
+    ("grain", "day", "end"),
+    [
+        (Grain.MONTH, date(2026, 2, 10), date(2026, 2, 28)),
+        (Grain.MONTH, date(2026, 12, 31), date(2026, 12, 31)),
+        (Grain.QUARTER, date(2026, 4, 1), date(2026, 6, 30)),
+        (Grain.YEAR, date(2026, 3, 5), date(2026, 12, 31)),
+    ],
+)
+def test_period_end(grain: Grain, day: date, end: date):
+    assert grain.end(day) == end

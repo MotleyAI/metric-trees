@@ -337,8 +337,8 @@ def test_grouped_drivers_actuals():
     actuals = generated.actuals
     assert actuals.get(metric="regained", period=JUN) == 173
     assert actuals.get(metric="lost", period=MAY) == -108
-    assert actuals.get(metric="pricing", period=APR) == 14
-    assert actuals.get(metric="controlled", period=APR) == 14
+    assert actuals.get(metric="pricing", period=APR) == 11.5
+    assert actuals.get(metric="controlled", period=APR) == 11.5
     assert actuals.get(metric="pricing", period=JUN) == 0
     assert_children_sum(generated)
 
@@ -393,8 +393,8 @@ def test_cut_on_a_grouped_ledger_with_a_dropped_entry():
     generated = drivers_tree(ledger=grouped(ledger, group("plan", "seats", "tier")), cut="tier", storage=store)
     assert_segments_sum(generated)
     assert_children_sum(generated)
-    assert value(generated, metric="plan", period=FEB, segment="basic") == pytest.approx(95.41666666666666)
-    assert value(generated, metric="plan", period=FEB) == pytest.approx(95.41666666666666)
+    assert value(generated, metric="plan", period=FEB, segment="basic") == pytest.approx(110)
+    assert value(generated, metric="plan", period=FEB) == pytest.approx(110)
 
 
 def test_trees_of_a_grouped_translated_ledger_with_path_steps():

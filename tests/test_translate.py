@@ -20,6 +20,7 @@ from builders import (
     fx_row,
     group,
     grouped,
+    mentions,
     path_translated,
     roll_forward,
     saas_account,
@@ -51,6 +52,7 @@ from metric_trees.source.queries import Query
 FX = "fx_changes"
 OLD = date(2025, 1, 1)
 MAR_10, MAR_31, APR_30, MAY_31 = date(2026, 3, 10), date(2026, 3, 31), date(2026, 4, 30), date(2026, 5, 31)
+MAR_20 = date(2026, 3, 20)
 
 
 def usd_account(*, on: date = JAN, state: str = "active", account: str = "a1") -> Row:
@@ -498,3 +500,70 @@ def test_ledger_with_path_steps_translated(rule: MovementRule):
         assert labelled[(r.entity_id, r.period)] == pytest.approx(r.closing - r.opening)
     assert by_cause(ledger, entity_id="p1", cause="conversion") == {"conversion": pytest.approx(24)}
     assert by_cause(ledger, entity_id="p4") == by_cause(result.local, entity_id="p4")
+
+
+# Period-read ledgers at the opening rate
+
+
+def test_period_entry_at_the_opening_rate():
+    lines = [pro_line(on=JAN), pro_line(on=MAR_20, seats=6)]
+    rates = usd((OLD, 1.25), (MAR_10, 1.0))
+    period = small_saas_translated(accounts=[usd_account()], lines=lines, rates=rates, period_steps=True)
+    assert by_cause(period.translated, date=MAR_31) == {"seats": pytest.approx(24), FX: pytest.approx(26)}
+    roll = roll_forward(period.translated, account="a1", period=MAR)
+    assert (roll.opening, roll.closing) == (pytest.approx(80), pytest.approx(130))
+    event = small_saas_translated(accounts=[usd_account()], lines=lines, rates=rates)
+    assert by_cause(event.translated, period=MAR) == {"seats": pytest.approx(30), FX: pytest.approx(20)}
+
+
+def test_rate_move_reaches_no_customer_item():
+    local, translated = saas_ledger(period_steps=True), saas_translated(period_steps=True)
+    fixture_rates = [
+        (date.fromisoformat(r["valid_from"]), r["currency"], float(r["rate"])) for r in read_csv("fx_rates.csv")
+    ]
+    rates = {code: [(d, rate) for d, c, rate in fixture_rates if c == code] for _, code, _ in fixture_rates}
+    currency = {r["account"]: r["currency"] for r in read_csv("accounts.csv")}
+    expected = {
+        (e.entity_id, e.line_id, e.date, e.cause): e.amount
+        / rate_on(rates=rates[currency[e.entity_id]], day=e.period - timedelta(days=1))
+        for e in local.entries
+    }
+    actual = {(e.entity_id, e.line_id, e.date, e.cause): e.amount for e in translated.entries if e.cause != FX}
+    assert actual == pytest.approx(expected)
+
+
+def test_first_rate_starts_inside_the_period():
+    jan_10, jan_20 = date(2026, 1, 10), date(2026, 1, 20)
+    rates = [*eur_rates(), fx_row(valid_from=jan_10, rate=1.25)]
+    read = small_saas_translated(
+        accounts=[usd_account(on=jan_20)], lines=[pro_line(on=jan_20)], rates=rates, period_steps=True
+    )
+    assert by_cause(read.translated, period=JAN) == {"purchase": pytest.approx(80)}
+
+
+def test_period_before_the_first_rate():
+    rates = [*eur_rates(), fx_row(valid_from=FEB, rate=1.25)]
+    accounts, lines = [usd_account()], [pro_line(on=JAN)]
+    with pytest.raises(ValueError, match=mentions("a1", "USD", "2025-12-31")):
+        _ = small_saas_translated(accounts=accounts, lines=lines, rates=rates, period_steps=True)
+
+
+def test_zero_valued_line_of_a_period_ledger():
+    accounts = [usd_account(on=date(2026, 1, 5), state="trial"), usd_account(on=date(2026, 2, 10))]
+    read = small_saas_translated(
+        accounts=accounts, lines=[pro_line(on=date(2026, 1, 5))], rates=usd((FEB, 1.25)), period_steps=True
+    )
+    assert by_cause(read.translated) == {"conversion": pytest.approx(80)}
+
+
+def test_event_entry_never_uses_the_first_rate_fallback():
+    rates = [*eur_rates(), fx_row(valid_from=date(2026, 1, 20), rate=1.25)]
+    day = date(2026, 1, 10)
+    accounts, lines = [usd_account(on=day)], [pro_line(on=day)]
+    with pytest.raises(ValueError, match=mentions("a1", "USD", "2026-01-10")):
+        _ = small_saas_translated(accounts=accounts, lines=lines, rates=rates)
+
+
+def test_period_read_mark_kept():
+    assert saas_translated(period_steps=True).period_steps
+    assert not saas_translated().period_steps
