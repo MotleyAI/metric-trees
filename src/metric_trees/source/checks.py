@@ -4,6 +4,8 @@ from collections.abc import Iterable
 from pathlib import Path
 
 from slayer.async_utils import run_sync
+from slayer.client.slayer_client import SlayerClient
+from slayer.core.enums import DataType
 from slayer.core.models import SlayerDataset
 from slayer.engine.query_engine import SlayerQueryEngine
 from slayer.live_schema.range_key_check import RangeKeyFinding
@@ -18,15 +20,27 @@ from metric_trees.source.contract import (
     VALID_FROM,
     VALID_TO,
     Contract,
+    FieldType,
     contracts,
 )
-from metric_trees.source.queries import Queries
+from metric_trees.source.queries import Queries, Query
 from metric_trees.source.run import Runner, fields_of, nulls, open_store, ties
+
+_NUMERIC = {DataType.INTEGER, DataType.DECIMAL, DataType.FLOAT}
+# Contract type → (how a refusal names it, the datatypes a store may serve it as).
+_SERVED: dict[FieldType, tuple[str, set[DataType]]] = {
+    FieldType.STRING: ("a string", {DataType.STRING}),
+    FieldType.INTEGER: ("an integer", {DataType.INTEGER}),
+    FieldType.FLOAT: ("a number", _NUMERIC),
+    FieldType.BOOLEAN: ("a boolean", {DataType.BOOLEAN}),
+    FieldType.DATE: ("a date", {DataType.DATE}),
+}
 
 
 def check_store(*, storage: str | Path, machine: StateMachine) -> list[str]:
-    """What the store's contract datasets lack, read from their definitions only."""
+    """What the store's contract datasets lack or serve with another type, without reading any rows."""
     store = open_store(storage)
+    client = SlayerClient(storage=store)
     problems: list[str] = []
     for contract in contracts(machine):
         dataset = run_sync(store.get_dataset(contract.name))
@@ -34,6 +48,36 @@ def check_store(*, storage: str | Path, machine: StateMachine) -> list[str]:
             problems.append(f"Dataset {contract.name!r} is missing")
         else:
             problems += _conformance(contract=contract, dataset=dataset)
+            source = dataset.data_source
+            if run_sync(store.get_datasource(source)) is None:
+                problems.append(
+                    f"Dataset {contract.name!r} names the datasource {source!r}, which the store does not hold"
+                )
+            else:
+                problems += _types(contract=contract, dataset=dataset, client=client)
+    return problems
+
+
+def _types(*, contract: Contract, dataset: SlayerDataset, client: SlayerClient) -> list[str]:
+    """The contract fields the dataset serves with another type than the contract's, from a dry run."""
+    name = dataset.name
+    expected = contract.fields | ({VALID_TO: FieldType.DATE} if contract.dated else {})
+    fields = [f for f in expected if f in _fields(dataset)]
+    if not fields:
+        return []
+    query: Query = {
+        "population": name,
+        "dimensions": [f"{name}.{f}" for f in fields],
+        "distinct_dimension_values": False,
+    }
+    served = client.query_sync(query, dry_run=True).column_types or {}
+    problems: list[str] = []
+    for field in fields:
+        what, allowed = _SERVED[expected[field]]
+        found = served.get(f"{name}.{field}")
+        if found not in allowed:
+            shown = "an unknown type" if found is None else str(found)
+            problems.append(f"Dataset {name!r} serves field {field!r} as {shown}, not as {what}")
     return problems
 
 

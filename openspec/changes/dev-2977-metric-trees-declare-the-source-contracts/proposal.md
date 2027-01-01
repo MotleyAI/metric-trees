@@ -22,7 +22,7 @@ them. A store serving a date field as a timestamp is read today, with results th
 - Conformance refuses a contract field served with another type than the contract's. **BREAKING** for a store that
   serves a date field as a timestamp, or any other contract field with the wrong type: it was read, and is now
   refused.
-- The scaffold saves datasets through SLayer's client, so a query-backed dataset is stored with its fields and types.
+- The scaffold saves query-backed datasets through SLayer's client, so each is stored with its fields and types.
 - `motley-slayer` is taken from the `main` branch of its repository. The DEV-2944 workaround in the data check, and
   the strict xfail pinned against it, are removed (fixed on `main`).
 

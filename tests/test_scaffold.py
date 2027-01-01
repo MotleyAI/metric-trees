@@ -393,7 +393,8 @@ def test_refused_transforms(place: Place, case: str):
 def field_types(store: Path, name: str) -> dict[str, str]:
     """Field → declared datatype of a stored dataset, every field typed."""
     stored = dataset(store, name)
-    assert stored is not None and stored.fields, name
+    assert stored is not None, name
+    assert stored.fields, name
     assert all(f.datatype is not None for f in stored.fields), name
     return {f.name: str(f.datatype) for f in stored.fields}
 

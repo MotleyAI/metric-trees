@@ -44,26 +44,26 @@
 
 ## 3. Relationships in the reader
 
-- [ ] 3.1 Carry `instant` on step rows (the step date; the period's last day, computed in `period_keys`) and add the
+- [x] 3.1 Carry `instant` on step rows (the step date; the period's last day, computed in `period_keys`) and add the
   in-effect relationship builder (decision 4), named differently from its target stage; use it in the `entity` stage;
   verify the existing reader tests pass
-- [ ] 3.2 Add the levels stages `step_levels` and `period_levels` over plain populations (decision 5), with
+- [x] 3.2 Add the levels stages `step_levels` and `period_levels` over plain populations (decision 5), with
   `prev_stopped` computed in `period_levels`; verify the existing reader and period tests pass
-- [ ] 3.3 Add the lookup relationship builder (decision 6: key pairs, the `instant` band for a dated table, a
+- [x] 3.3 Add the lookup relationship builder (decision 6: key pairs, the `instant` band for a dated table, a
   constant condition for a keyless undated one; `many_to_one`, `trusted`) and read every lookup column and the found
   marker through it with explicit aliases, applying the period filter in that stage; verify the structure tests, the
   matrix and the goldens pass
-- [ ] 3.4 Rebuild the explicit joins' conditions from the shared band function and `_all`, restate `_band_at_start`
+- [x] 3.4 Rebuild the explicit joins' conditions from the shared band function and `_all`, restate `_band_at_start`
   on plain dates against `instant`, carry `instant` into the key-mix stages, remove `_band_at_end` and the
   `date_trunc` form of `_in_effect`, and comment each remaining joined population with why it is not a relationship
   (decision 8); verify the combination tests at both grains and the no-`date_trunc` structure test pass
 
 ## 4. Field types
 
-- [ ] 4.1 Add the type check to `check_store`: one dry-run query per contract dataset over its contract fields,
+- [x] 4.1 Add the type check to `check_store`: one dry-run query per contract dataset over its contract fields,
   comparing the served `column_types` to the contract's (decisions 11 and 12), naming dataset, field, expected and
   served type; verify the conformance tests pass and that `check_store` still reads no rows
-- [ ] 4.2 Save the scaffold's datasets through `SlayerClient.create_dataset`; verify the scaffold tests pass,
+- [x] 4.2 Save the scaffold's query-backed datasets through `SlayerClient.create_dataset`; verify the scaffold tests pass,
   including "Fixture store is scaffold output" with `examples/saas/store` unchanged (if the checked-in store must
   change, show the user the diff before committing it)
 
@@ -72,7 +72,7 @@
 - [ ] 5.1 Profile `read_steps` at both grains, `check_store` and `scaffold_datasets` on the fixture before this
   change (at the merge base) and after, and the suite's wall time; report the numbers to the user, and ask before
   accepting a slowdown of any of them
-- [ ] 5.2 Run the local test scope, `uv run ruff check src tests examples`, `uv run ruff format --check src tests
+- [x] 5.2 Run the local test scope, `uv run ruff check src tests examples`, `uv run ruff format --check src tests
   examples` and the type check; verify all are clean
-- [ ] 5.3 Run `tests/test_example.py` and verify the example's golden output and every file under `tests/golden/`
+- [x] 5.3 Run `tests/test_example.py` and verify the example's golden output and every file under `tests/golden/`
   are unchanged (`git status` shows none of them modified)

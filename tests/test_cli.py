@@ -31,7 +31,7 @@ def scaffold(store: Path) -> int:
 
 
 def test_scaffold_then_check(tmp_path: Path):
-    store = empty_store(tmp_path / "store")
+    store = empty_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
     assert scaffold(store) == 0
     assert main(["check", "--machine", str(MACHINE), "--store", str(store)]) == 0
 
@@ -42,7 +42,7 @@ def test_check_with_the_data_check(capsys: pytest.CaptureFixture[str]):
 
 
 def test_non_conforming_store(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
-    store = empty_store(tmp_path / "store")
+    store = empty_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
     assert scaffold(store) == 0
     delete_dataset(store, "price")
     assert main(["check", "--machine", str(MACHINE), "--store", str(store)]) != 0
@@ -51,7 +51,7 @@ def test_non_conforming_store(tmp_path: Path, capsys: pytest.CaptureFixture[str]
 
 def test_console_script(tmp_path: Path):
     script = Path(sys.executable).parent / "metric-trees"
-    store = empty_store(tmp_path / "store")
+    store = empty_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
     _ = subprocess.run(
         [str(script), "scaffold", "--machine", str(MACHINE), "--mapping", str(MAPPING), "--store", str(store)],
         check=True,

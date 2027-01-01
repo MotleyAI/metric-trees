@@ -4,6 +4,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, model_validator
 from slayer.async_utils import run_sync
+from slayer.client.slayer_client import SlayerClient
 from slayer.core.models import SlayerDataset
 from slayer.storage.yaml_storage import YAMLStorage
 
@@ -65,8 +66,12 @@ def scaffold_datasets(*, machine: StateMachine, mapping: SourceMapping, storage:
             )
         definitions.append(_definition(contract=contract, mapping=found, datasource=mapping.datasource))
     store = YAMLStorage(base_dir=str(storage), embeddings=False)
+    client = SlayerClient(storage=store)
     for definition in definitions:
-        run_sync(store.save_dataset(SlayerDataset.model_validate(definition)))
+        if "source_queries" in definition:
+            _ = run_sync(client.create_dataset(definition))
+        else:
+            run_sync(store.save_dataset(SlayerDataset.model_validate(definition)))
     return [*outputs, *(c.name for c in needed)]
 
 

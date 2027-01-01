@@ -5,6 +5,7 @@ Every read MUST first check the store against the machine and refuse, naming the
 - a contract dataset or a required field is absent;
 - a dated table's dataset declares no as-of key over its keys and start;
 - a dataset exposes `recorded_at` without filtering on `as_of`;
+- a contract dataset names a datasource the store does not hold;
 - a contract field is served with another type than the contract's: `date`, `valid_from`, `valid_to` and
   `recorded_at` a date without a time of day, `seq` an integer, `stopped` a boolean, a term, a lookup column,
   `booked_value` and `rate` a number of any numeric type, every other field a string. The refusal SHALL name the
@@ -34,6 +35,10 @@ The check SHALL also be runnable on its own, without reading any rows.
 #### Scenario: Missing rates dataset
 - **WHEN** the machine names a currency and the store has no `fx_rates` dataset, or it lacks `rate`
 - **THEN** the check fails naming `fx_rates` and what is missing
+
+#### Scenario: Missing datasource
+- **WHEN** a contract dataset names a datasource the store does not hold
+- **THEN** the check fails naming the dataset and the datasource
 
 #### Scenario: Date served with a time of day
 - **WHEN** a dated lookup table's dataset serves `valid_from` as a timestamp

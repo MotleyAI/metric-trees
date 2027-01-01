@@ -197,6 +197,16 @@ def test_conformance_check_reads_no_rows(tmp_path: Path):
     assert check_store(storage=store, machine=saas_machine()) == []
 
 
+def test_missing_datasource(tmp_path: Path):
+    store, machine = scaffolded_store(tmp_path / "store", database=None), saas_machine()
+    problems = check_store(storage=store, machine=machine)
+    assert len(problems) == len(contracts(machine)), problems
+    for contract, problem in zip(contracts(machine), problems, strict=True):
+        assert re.search(naming(contract.name, "datasource", "'saas'"), problem), problem
+    with pytest.raises(ValueError, match="datasource 'saas'"):
+        _ = read_steps(storage=store, machine=machine)
+
+
 def test_conformance_check_on_the_fixture_store():
     assert check_store(storage=SAAS_STORE, machine=saas_machine()) == []
 
@@ -241,7 +251,8 @@ def test_field_served_with_another_type(case: tuple[str, str, DataType]):
     retype_fields(store, field, dataset=dataset, datatype=served)
     named = naming(dataset, rf"\b{field}\b", *WRONG_TYPES[case])
     problems = check_store(storage=store, machine=machine)
-    assert len(problems) == 1 and re.search(named, problems[0]), problems
+    assert len(problems) == 1, problems
+    assert re.search(named, problems[0]), problems
     with pytest.raises(ValueError, match=named):
         _ = read_steps(storage=store, machine=machine)
 
@@ -300,7 +311,8 @@ def test_wrong_type_behind_a_query_backed_dataset(tmp_path: Path):
         undeclare_fields(store, contract.name, rewrite=rewrite)
     named = naming("line_changes", r"\bseq\b", "integer", "string")
     problems = check_store(storage=store, machine=machine)
-    assert len(problems) == 1 and re.search(named, problems[0]), problems
+    assert len(problems) == 1, problems
+    assert re.search(named, problems[0]), problems
     with pytest.raises(ValueError, match=named):
         _ = read_steps(storage=store, machine=machine)
 

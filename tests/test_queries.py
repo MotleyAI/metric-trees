@@ -118,7 +118,8 @@ def test_levels_stages_walk_the_in_effect_relationships(queries: Queries):
             edge = edges[target]
             assert (edge.from_columns, edge.to_columns, edge.join_type) == (keys, keys, join_type)
             assert (edge.cardinality, edge.trusted) == (RelationshipCardinality.MANY_TO_ONE, True)
-            assert edge.name is not None and edge.name != target
+            assert edge.name is not None
+            assert edge.name != target
             assert edge.condition is not None
         held = ["state", "stopped", *queries.terms, *queries.account_attributes, *queries.line_attributes]
         assert set(held) <= set(aliases(levels))
@@ -135,7 +136,8 @@ def test_in_effect_relationship_is_one_definition_per_grain(queries: Queries):
         assert definition(entity[target]) == definition(levels[target])
         assert "seq" in str(definition(levels[target])["condition"])
         condition = str(definition(period[target])["condition"])
-        assert "instant" in condition and "seq" not in condition
+        assert "instant" in condition
+        assert "seq" not in condition
 
 
 @every_shape
@@ -167,7 +169,8 @@ def test_fields_read_through_a_relationship_are_aliased(queries: Queries):
             for d in dimensions:
                 field = d if isinstance(d, str) else str(d["field"]) if isinstance(d, dict) else ""
                 if any(f"{name}." in field for name in names):
-                    assert isinstance(d, dict) and d.get("alias"), field
+                    assert isinstance(d, dict), field
+                    assert d.get("alias"), field
 
 
 @every_shape

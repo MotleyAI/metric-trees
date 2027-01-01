@@ -116,7 +116,8 @@ def undeclare_fields(store: Path, name: str, *, rewrite: Mapping[str, str] | Non
     """Store a query-backed dataset without declared fields, each `rewrite` key in its definition's JSON replaced."""
     storage = YAMLStorage(base_dir=str(store))
     old = run_sync(storage.get_dataset(name))
-    assert old is not None and old.source_queries, name
+    assert old is not None, name
+    assert old.source_queries, name
     text = old.model_dump_json(exclude={"fields"})
     for before, after in (rewrite or {}).items():
         assert before in text, before
@@ -124,7 +125,8 @@ def undeclare_fields(store: Path, name: str, *, rewrite: Mapping[str, str] | Non
     data = cast(dict[str, object], json.loads(text))
     run_sync(storage.save_dataset(SlayerDataset.model_validate(data)))
     stored = run_sync(storage.get_dataset(name))
-    assert stored is not None and stored.fields == [], name
+    assert stored is not None, name
+    assert stored.fields == [], name
 
 
 def delete_dataset(store: Path, name: str) -> None:

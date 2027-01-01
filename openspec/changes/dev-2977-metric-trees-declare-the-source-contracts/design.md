@@ -111,10 +111,13 @@ spike of the scaffold saving through the client.
 12. **Types are read from a dry run** `(default)`. One dry-run query per contract dataset over its contract fields,
     comparing `column_types`. It covers a definition with and without declared fields in one path, reads no rows and
     needs no database. Alternative discussed with the user: stored types where present, a dry run otherwise; two
-    paths for the same answer.
+    paths for the same answer. The dry run takes its dialect from the datasource's entry in the store, so a dataset
+    whose datasource the store lacks is reported as a problem and its types are not checked `(user)`.
 
-13. **The scaffold saves through `SlayerClient.create_dataset`** `(user)`, so a query-backed dataset is stored with
-    its generated fields and types.
+13. **The scaffold saves a query-backed dataset through `SlayerClient.create_dataset`** `(user)`, so it is stored
+    with its generated fields and types. A relation-backed dataset declares its typed fields itself and keeps the
+    storage-layer save: on SLayer `main` the client save trial-executes a SQL source and refuses it when the database
+    is absent.
 
 14. **`motley-slayer` from git `main`** `(user)`, via `tool.uv.sources`; `uv.lock` records the commit.
 
