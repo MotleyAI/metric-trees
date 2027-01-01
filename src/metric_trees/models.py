@@ -54,6 +54,10 @@ class Grain(StrEnum):
         month = (day.month - 1) // self.months * self.months + 1
         return dt.date(day.year, month, 1)
 
+    def end(self, day: dt.date) -> dt.date:
+        """Last day of the period containing `day`."""
+        return self.shift(self.start(day), 1) - dt.timedelta(days=1)
+
     def shift(self, period: dt.date, steps: int) -> dt.date:
         """The period `steps` periods after `period` (before, if negative)."""
         index = period.year * 12 + period.month - 1 + steps * self.months

@@ -543,8 +543,9 @@ def test_first_rate_starts_inside_the_period():
 
 def test_period_before_the_first_rate():
     rates = [*eur_rates(), fx_row(valid_from=FEB, rate=1.25)]
+    accounts, lines = [usd_account()], [pro_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("a1", "USD", "2025-12-31")):
-        _ = small_saas_translated(accounts=[usd_account()], lines=[pro_line(on=JAN)], rates=rates, period_steps=True)
+        _ = small_saas_translated(accounts=accounts, lines=lines, rates=rates, period_steps=True)
 
 
 def test_zero_valued_line_of_a_period_ledger():
@@ -558,8 +559,9 @@ def test_zero_valued_line_of_a_period_ledger():
 def test_event_entry_never_uses_the_first_rate_fallback():
     rates = [*eur_rates(), fx_row(valid_from=date(2026, 1, 20), rate=1.25)]
     day = date(2026, 1, 10)
+    accounts, lines = [usd_account(on=day)], [pro_line(on=day)]
     with pytest.raises(ValueError, match=mentions("a1", "USD", "2026-01-10")):
-        _ = small_saas_translated(accounts=[usd_account(on=day)], lines=[pro_line(on=day)], rates=rates)
+        _ = small_saas_translated(accounts=accounts, lines=lines, rates=rates)
 
 
 def test_period_read_mark_kept():

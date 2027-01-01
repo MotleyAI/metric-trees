@@ -121,7 +121,8 @@ def test_read_at_period_grain(capsys: pytest.CaptureFixture[str]):
     periods = capsys.readouterr().out.splitlines()
 
     def counts(line: str) -> tuple[int, int]:
-        accounts, steps = re.findall(r"(\d+) (?:accounts|steps)", line)
+        found: list[str] = re.findall(r"(\d+) (?:accounts|steps)", line)
+        accounts, steps = found
         return int(accounts), int(steps)
 
     assert counts(periods[0])[0] == counts(events[0])[0]

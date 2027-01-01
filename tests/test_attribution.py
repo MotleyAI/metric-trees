@@ -129,19 +129,17 @@ def test_one_mix_of_one_stage_exists():
 
 
 def test_repeated_mix_refused():
-    rows = [lever_mix(on=FEB, tier="pro", price=15), lever_mix(on=FEB, tier="pro", price=16)]
+    rows = [
+        lever_mix(on=FEB, tier="pro", price=15),
+        lever_mix(on=FEB, tier="pro", price=16),
+        lever_mix(on=FEB, price=10),
+    ]
+    steps = [lever_step(on=JAN, price=10), lever_step(on=FEB, tier="pro", price_version="v2", price=20)]
     with pytest.raises(ValueError, match=mentions("a1", "l1", "2026-02-01", "list_price", "pro", "v1")):
-        _ = lever_split(
-            lever_step(on=JAN, price=10),
-            lever_step(on=FEB, tier="pro", price_version="v2", price=20),
-            combinations=[*rows, lever_mix(on=FEB, price=10)],
-        )
+        _ = lever_split(*steps, combinations=rows)
 
 
 def test_row_for_unchanged_keys_refused():
+    steps, rows = [lever_step(on=JAN, price=10), lever_step(on=FEB, seats=8, price=10)], [lever_mix(on=FEB, price=10)]
     with pytest.raises(ValueError, match=mentions("l1", "a1", "2026-02-01", "list_price")):
-        _ = lever_split(
-            lever_step(on=JAN, price=10),
-            lever_step(on=FEB, seats=8, price=10),
-            combinations=[lever_mix(on=FEB, price=10)],
-        )
+        _ = lever_split(*steps, combinations=rows)

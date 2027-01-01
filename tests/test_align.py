@@ -123,6 +123,17 @@ def test_different_sources():
         _ = align_ledgers(event=event, period=period)
 
 
+def test_account_in_one_ledger_only():
+    event, _ = lever(*MERGED)
+    _, period = lever(
+        *MERGED,
+        lever_line(account="a2", on=JAN, seats=1),
+        accounts=[lever_account(on=JAN), lever_account(account="a2", on=JAN)],
+    )
+    with pytest.raises(ValueError, match=mentions("a2", "2026-01-01", "only one")):
+        _ = align_ledgers(event=event, period=period)
+
+
 def test_two_event_ledgers():
     event, _ = lever(*MERGED)
     with pytest.raises(ValueError, match=mentions("event", "period")):
@@ -136,26 +147,31 @@ def test_two_period_ledgers():
 
 
 def test_one_translated():
+    event, period = saas_ledger(), saas_translated(period_steps=True)
     with pytest.raises(ValueError, match="translated"):
-        _ = align_ledgers(event=saas_ledger(), period=saas_translated(period_steps=True))
+        _ = align_ledgers(event=event, period=period)
 
 
 def test_one_grouped():
+    event = saas_ledger()
     period = group_causes(ledger=saas_ledger(period_steps=True), grouping=saas_grouping())
     with pytest.raises(ValueError, match="group"):
-        _ = align_ledgers(event=saas_ledger(), period=period)
+        _ = align_ledgers(event=event, period=period)
 
 
 def test_different_as_of_dates():
+    event, period = saas_ledger(as_of=APR), saas_ledger(period_steps=True)
     with pytest.raises(ValueError, match=r"(?i)as.of"):
-        _ = align_ledgers(event=saas_ledger(as_of=APR), period=saas_ledger(period_steps=True))
+        _ = align_ledgers(event=event, period=period)
 
 
 def test_different_machines():
+    event, period = saas_ledger(), saas_ledger(period_steps=True, grain=Grain.QUARTER)
     with pytest.raises(ValueError, match=r"(?i)machine"):
-        _ = align_ledgers(event=saas_ledger(), period=saas_ledger(period_steps=True, grain=Grain.QUARTER))
+        _ = align_ledgers(event=event, period=period)
 
 
 def test_different_periods():
+    event, period = saas_ledger(through=date(2026, 9, 15)), saas_ledger(period_steps=True)
     with pytest.raises(ValueError, match=r"(?i)periods"):
-        _ = align_ledgers(event=saas_ledger(through=date(2026, 9, 15)), period=saas_ledger(period_steps=True))
+        _ = align_ledgers(event=event, period=period)

@@ -143,19 +143,21 @@ def test_migration_on_different_days():
 
 
 def test_mid_period_line_step_refused():
+    steps = [lever_step(on=JAN_31), lever_step(on=MAR_20, seats=6)]
     with pytest.raises(ValueError, match=mentions("l1", "a1", "2026-03-20")):
-        _ = period_log(steps=[lever_step(on=JAN_31), lever_step(on=MAR_20, seats=6)])
+        _ = period_log(steps=steps)
 
 
 def test_mid_period_account_change_refused():
-    accounts = [OPENED, change(on=MAR_20, state="churned", states=["churned"])]
+    accounts, steps = [OPENED, change(on=MAR_20, state="churned", states=["churned"])], [lever_step(on=JAN_31)]
     with pytest.raises(ValueError, match=mentions("a1", "2026-03-20")):
-        _ = period_log(steps=[lever_step(on=JAN_31)], accounts=accounts)
+        _ = period_log(steps=steps, accounts=accounts)
 
 
 def test_period_step_with_a_seq_refused():
+    steps = [lever_step(on=JAN_31), lever_step(on=MAR_31, seats=6).model_copy(update={"seq": 1})]
     with pytest.raises(ValueError, match=mentions("l1", "a1", "2026-03-31")):
-        _ = period_log(steps=[lever_step(on=JAN_31), lever_step(on=MAR_31, seats=6).model_copy(update={"seq": 1})])
+        _ = period_log(steps=steps)
 
 
 # Period step state path
@@ -264,20 +266,22 @@ def test_no_path_between_carried_states_refused():
         fixture_change(on=JAN_31, state="active", states=["active"]),
         fixture_change(on=FEB_28, state="trial", states=["churned", "trial"]),
     ]
+    steps = [fixture_step(on=JAN_31, seats=3)]
     with pytest.raises(ValueError, match=mentions("a1", "2026-02-28", "churned", "trial")):
-        _ = fixture_ledger(accounts=accounts, steps=[fixture_step(on=JAN_31, seats=3)])
+        _ = fixture_ledger(accounts=accounts, steps=steps)
 
 
 def test_states_on_an_event_log_refused():
-    accounts = [change(on=JAN, state="active", states=["active"])]
+    machine, accounts = lever_machine(), [change(on=JAN, state="active", states=["active"])]
+    steps = [lever_step(on=JAN)]
     with pytest.raises(ValueError, match=mentions("a1", "2026-01-01")):
-        _ = StepLog(machine=lever_machine(), accounts=accounts, steps=[lever_step(on=JAN)])
+        _ = StepLog(machine=machine, accounts=accounts, steps=steps)
 
 
 def test_states_not_ending_in_the_state_refused():
-    accounts = [change(on=JAN_31, state="active", states=["trial"])]
+    accounts, steps = [change(on=JAN_31, state="active", states=["trial"])], [lever_step(on=JAN_31)]
     with pytest.raises(ValueError, match=mentions("a1", "2026-01-31")):
-        _ = period_log(accounts=accounts, steps=[lever_step(on=JAN_31)])
+        _ = period_log(accounts=accounts, steps=steps)
 
 
 def test_period_log_round_trips():
@@ -287,3 +291,24 @@ def test_period_log_round_trips():
     )
     assert StepLog.model_validate_json(log.model_dump_json()) == log
     assert sorted(c.starting for c in log.combinations) == [False, True]
+
+
+def test_starting_row_on_an_event_log_refused():
+    machine, accounts = lever_machine(), [change(on=JAN, state="active")]
+    steps = [lever_step(on=JAN), lever_step(on=FEB, tier="pro", price=20)]
+    rows = [lever_mix(on=FEB, price=10, starting=True), lever_mix(on=FEB, tier="pro", price=20)]
+    with pytest.raises(ValueError, match=mentions("l1", "a1", "2026-02-01", "list_price", "starting")):
+        _ = StepLog(machine=machine, accounts=accounts, steps=steps, combinations=rows)
+
+
+def test_row_not_a_mix_of_the_step_refused():
+    steps = [lever_step(on=JAN_31), lever_step(on=MAR_31, seats=6)]
+    rows = [lever_mix(on=MAR_31, tier="enterprise", price=10)]
+    with pytest.raises(ValueError, match=mentions("l1", "a1", "2026-03-31", "list_price", "enterprise")):
+        _ = period_log(steps=steps, combinations=rows)
+
+
+def test_unknown_carried_state_refused():
+    accounts, steps = [change(on=JAN_31, state="active", states=["paused", "active"])], [lever_step(on=JAN_31)]
+    with pytest.raises(ValueError, match=mentions("a1", "2026-01-31", "paused")):
+        _ = period_log(accounts=accounts, steps=steps)

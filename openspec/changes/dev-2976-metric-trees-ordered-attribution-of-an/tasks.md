@@ -20,41 +20,41 @@
 
 ## 2. Ordered attribution
 
-- [ ] 2.1 Stage the inputs in `_Valuer.split` and run Shapley per stage; verify the "Ordered attribution" tests pass
-- [ ] 2.2 Resolve an absent mix to the ending row in `_Valuer._lookups`, and drop the missing-row refusal from
+- [x] 2.1 Stage the inputs in `_Valuer.split` and run Shapley per stage; verify the "Ordered attribution" tests pass
+- [x] 2.2 Resolve an absent mix to the ending row in `_Valuer._lookups`, and drop the missing-row refusal from
   `StepLog._check_combinations` while keeping the repeated-row and unexpected-row refusals; verify the "Missing key
   mixes" tests pass
-- [ ] 2.3 Ignore a `through` earlier than the last step in `StepLog` and `compute_ledger`; verify the "Through before
+- [x] 2.3 Ignore a `through` earlier than the last step in `StepLog` and `compute_ledger`; verify the "Through before
   the last step" test passes
 
 ## 3. Period read
 
-- [ ] 3.1 Probe how SLayer 2.7 expresses, inside a query stage, the period start of a date at month, quarter and
+- [x] 3.1 Probe how SLayer 2.7 expresses, inside a query stage, the period start of a date at month, quarter and
   year grain, the period's last day and the day before the period, on DuckDB; if it needs dialect-specific SQL, STOP
   and ask the user before writing any; verify with a throwaway query on the fixture store
-- [ ] 3.2 Add `StepLog.period_steps`, `AccountChange.states` and `Combination.starting` with their checks; verify
+- [x] 3.2 Add `StepLog.period_steps`, `AccountChange.states` and `Combination.starting` with their checks; verify
   the `StepLog` refusal tests pass
-- [ ] 3.3 Collapse account changes per period in the reader and add the period-mode spine and combination query
+- [x] 3.3 Collapse account changes per period in the reader and add the period-mode spine and combination query
   lists to `Queries`; add `period_steps` to `read_steps` and `--period-steps` to the CLI; verify the "Period read"
   tests pass
-- [ ] 3.4 Build the period step's path (expand, concatenate, erase loops) and book it by the existing path rule or as
+- [x] 3.4 Build the period step's path (expand, concatenate, erase loops) and book it by the existing path rule or as
   an in-state step; make dated tables last-stage inputs of a period step with starting and ending rows; set
   `Ledger.period_steps`; verify the "Period steps" and "Period step state path" tests pass
 
 ## 4. Translation and alignment
 
-- [ ] 4.1 Translate the entries of a period ledger at the opening rate with the in-period first-rate fallback;
+- [x] 4.1 Translate the entries of a period ledger at the opening rate with the in-period first-rate fallback;
   verify the "Translated entries" tests pass
-- [ ] 4.2 Add `align_ledgers` and its result models to `compare.py` and export them from `metric_trees`; verify the
+- [x] 4.2 Add `align_ledgers` and its result models to `compare.py` and export them from `metric_trees`; verify the
   "Ledger alignment" tests pass
 
 ## 5. Docs and gates
 
-- [ ] 5.1 `docs/design.md` §4: rewrite "Several changes at once" for the ordered rule and the first-price fallback;
+- [x] 5.1 `docs/design.md` §4: rewrite "Several changes at once" for the ordered rule and the first-price fallback;
   add the period read, its netting, the migration note, the opening-rate translation, the alignment check and the
   new meaning of `through`; update the Shapley answer under "Open design questions"; verify no customer names,
   figures or schemas
-- [ ] 5.2 README: `period_steps` / `--period-steps`, `align_ledgers`, and `through` as "at least to here"; verify the
+- [x] 5.2 README: `period_steps` / `--period-steps`, `align_ledgers`, and `through` as "at least to here"; verify the
   commands shown run
-- [ ] 5.3 Run the local test scope, `uv run ruff check src tests examples`, `uv run ruff format --check src tests
+- [x] 5.3 Run the local test scope, `uv run ruff check src tests examples`, `uv run ruff format --check src tests
   examples` and the type check; verify all pass

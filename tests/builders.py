@@ -850,7 +850,7 @@ def three_line_ledger() -> Ledger:
 
 
 OLD = date(2025, 1, 1)
-JAN_31, FEB_28, MAR_31 = date(2026, 1, 31), date(2026, 2, 28), date(2026, 3, 31)
+MAR_31 = date(2026, 3, 31)
 MAR_3, MAR_5, MAR_20, MAR_25 = date(2026, 3, 3), date(2026, 3, 5), date(2026, 3, 20), date(2026, 3, 25)
 LEVER_KEYS = ("product", "tier", "price_version")
 
@@ -1001,4 +1001,5 @@ def lever_mix(
 def change(
     *, on: date, state: str, states: Iterable[str] = (), account: str = "a1", **attributes: str
 ) -> AccountChange:
-    return AccountChange(account=account, date=on, state=state, states=[*states], attributes=attributes)
+    held: dict[str, str | None] = {**attributes}
+    return AccountChange(account=account, date=on, state=state, states=[*states], attributes=held)

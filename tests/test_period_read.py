@@ -205,10 +205,9 @@ def test_ties_at_period_grain():
         surcharge_row(valid_from=MAR, factor=1.1, recorded_at=APR),
         surcharge_row(valid_from=MAR, factor=1.2, recorded_at=APR),
     ]
+    accounts, lines = [saas_account(on=JAN, state="active")], [saas_line(on=JAN)]
     with pytest.raises(ValueError, match=mentions("surcharge", "2026-03-01")):
-        _ = surcharge_steps(
-            accounts=[saas_account(on=JAN, state="active")], lines=[saas_line(on=JAN)], surcharge=surcharge
-        )
+        _ = surcharge_steps(accounts=accounts, lines=lines, surcharge=surcharge)
 
 
 # Ledgers of period reads
