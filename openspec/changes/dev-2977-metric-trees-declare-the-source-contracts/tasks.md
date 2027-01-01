@@ -69,7 +69,7 @@
 
 ## 5. Profiling and gates
 
-- [ ] 5.1 Profile `read_steps` at both grains, `check_store` and `scaffold_datasets` on the fixture before this
+- [x] 5.1 Profile `read_steps` at both grains, `check_store` and `scaffold_datasets` on the fixture before this
   change (at the merge base) and after, and the suite's wall time; report the numbers to the user, and ask before
   accepting a slowdown of any of them
 - [x] 5.2 Run the local test scope, `uv run ruff check src tests examples`, `uv run ruff format --check src tests
