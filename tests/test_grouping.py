@@ -390,7 +390,7 @@ def test_period_entries_in_grouped_cause_order():
     april = [
         (p.entity_id, p.cause, p.amount) for p in ledger.period_entries if p.period == APR and p.cause == "pricing"
     ]
-    assert april == [("a1", "pricing", 34), ("a3", "pricing", -20)]
+    assert april == [("a1", "pricing", 34), ("a3", "pricing", -22.5)]
     order = {c.name: i for i, c in enumerate(ledger.causes)}
     keys = [(p.entity_id, p.period, p.line_id, order[p.cause]) for p in ledger.period_entries]
     assert keys == sorted(set(keys))

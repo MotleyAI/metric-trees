@@ -692,7 +692,7 @@ def test_snapshot_to_log(blank: Place):
     assert line_steps(steps, line="main") == [(JAN, 0, False), (FEB, 0, False)]
     ledger = compute_ledger(steps)
     assert by_cause(ledger, date=JAN) == {"purchase": 200}
-    assert by_cause(ledger, date=FEB, seq=0) == pytest.approx({"seats": 18, "rate": -42})
+    assert by_cause(ledger, date=FEB, seq=0) == pytest.approx({"seats": 20, "rate": -44})
 
 
 def test_snapshot_line_leaves_and_returns(place: Place):

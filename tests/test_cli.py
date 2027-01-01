@@ -5,7 +5,18 @@ import sys
 from pathlib import Path
 
 import pytest
-from builders import TRANSFORM_KINDS, days_entry, mentions, transformed_mapping, trial_to_churned_snapshots
+from builders import (
+    JAN_5,
+    JAN_20,
+    TRANSFORM_KINDS,
+    days_entry,
+    mentions,
+    saas_account,
+    saas_line,
+    small_saas_store,
+    transformed_mapping,
+    trial_to_churned_snapshots,
+)
 from stores import SAAS, Place, delete_dataset, empty_store
 
 from metric_trees.source.cli import main
@@ -100,3 +111,31 @@ def test_read_with_transition_paths(place: Place):
     result = subprocess.run([str(script), *command], capture_output=True, text=True, check=False)
     assert result.returncode != 0
     assert re.search(mentions("a1", "2026-02-28", "trial", "churned"), result.stdout + result.stderr)
+
+
+def test_read_at_period_grain(capsys: pytest.CaptureFixture[str]):
+    command = ["read", "--machine", str(MACHINE), "--store", str(SAAS / "store")]
+    assert main(command) == 0
+    events = capsys.readouterr().out.splitlines()
+    assert main([*command, "--period-steps"]) == 0
+    periods = capsys.readouterr().out.splitlines()
+
+    def counts(line: str) -> tuple[int, int]:
+        found: list[str] = re.findall(r"(\d+) (?:accounts|steps)", line)
+        accounts, steps = found
+        return int(accounts), int(steps)
+
+    assert counts(periods[0])[0] == counts(events[0])[0]
+    assert counts(periods[0])[1] < counts(events[0])[1]
+    assert periods[1] == events[1]
+
+
+def test_read_period_steps_without_transition_paths():
+    accounts = [saas_account(on=JAN_5, state="trial"), saas_account(on=JAN_20, state="active")]
+    store = small_saas_store(accounts=accounts, lines=[saas_line(on=JAN_5)])
+    assert main(["read", "--machine", str(MACHINE), "--store", str(store), "--period-steps"]) == 0
+
+
+def test_read_period_steps_accepts_a_snapshot_pair(place: Place):
+    trial_to_churned_snapshots(place)
+    assert main(["read", "--machine", str(MACHINE), "--store", str(place.store), "--period-steps"]) == 0

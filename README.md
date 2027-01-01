@@ -59,8 +59,9 @@ ledger = translate_ledger(ledger=local, storage=store)
 ```
 
 Each entry is divided by the rate on its date, and the rest of the change in each line's translated value is booked
-per period to `fx_changes`, an exogenous cause dated the period's last day. An account in the reporting currency
-needs a rate of 1. Translate before grouping.
+per period to `fx_changes`, an exogenous cause dated the period's last day. The entries of a ledger read at period
+grain are divided by the period's opening rate instead. An account in the reporting currency needs a rate of 1.
+Translate before grouping.
 
 ### Grouping causes
 
@@ -87,15 +88,31 @@ Map the source's tables to the contract datasets with the `skills/map-source` sk
 metric-trees scaffold --machine machine.json --mapping mapping.json --store store
 metric-trees check --machine machine.json --store store --data
 metric-trees read --machine machine.json --store store --through 2026-12-31
+metric-trees read --machine machine.json --store store --period-steps
 ```
 
-`read_steps(storage=..., machine=..., as_of=None, through=None, transition_paths=False)` returns the `StepLog` that
-`compute_ledger` takes; `through` runs the periods to the one holding that date. `transition_paths`
+`read_steps(storage=..., machine=..., as_of=None, through=None, transition_paths=False, period_steps=False)` returns
+the `StepLog` that `compute_ledger` takes; `through` runs the periods at least to the one holding that date, and an
+earlier date changes nothing. `transition_paths`
 (`--transition-paths`) is for sources such as period snapshots that can skip states: a state change no transition
-declares is booked along the shortest path of declared transitions, where the plain read refuses it. The contract dataset names are fixed, so a second machine
+declares is booked along the shortest path of declared transitions, where the plain read refuses it.
+`period_steps` (`--period-steps`) reads one step per account, line and period, dated the period's last day with the
+levels in effect at its end; changes within a period net, and the states passed through inside it are kept. The
+contract dataset names are fixed, so a second machine
 over the same database gets a store of its own. Rows that are in no database are loaded into one first (for CSV
 files, DuckDB's `read_csv`), as the example does. The fixture's store reads its DuckDB file from
 `${METRIC_TREES_SAAS_DB}`, which SLayer 2.7 resolves on every read of the store, `check` included.
+
+`align_ledgers(event=..., period=...)` compares the ledgers of an event read and a period read of one store: it
+refuses them when an account's opening, closing or total change differs in any period, and returns the per-cause
+differences per period that netting and merged changes make:
+
+```python
+event = compute_ledger(read_steps(storage=store, machine=machine))
+period = compute_ledger(read_steps(storage=store, machine=machine, period_steps=True))
+for d in align_ledgers(event=event, period=period).differences:
+    print(d.period, d.cause, d.amount)
+```
 
 `read_dataset(storage=..., dataset=..., as_of=None, fields=None)` returns the rows of any dataset in the store, keyed
 by field name, with no machine involved; `open_store` and `Runner` run other queries the same way.

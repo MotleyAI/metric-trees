@@ -25,6 +25,7 @@ class _Arguments(BaseModel):
     as_of: dt.date | None = None
     through: dt.date | None = None
     transition_paths: bool = False
+    period_steps: bool = False
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -49,6 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         as_of=args.as_of,
         through=args.through,
         transition_paths=args.transition_paths,
+        period_steps=args.period_steps,
     )
     ledger = compute_ledger(steps)
     print(f"{len(steps.account_changes)} accounts, {len(steps.steps)} steps, {len(ledger.entries)} entries")
@@ -65,11 +67,16 @@ def _parser() -> argparse.ArgumentParser:
     _ = check.add_argument("--data", action="store_true", help="also report tied rows and SLayer's dataset validation")
     read = _shared(commands.add_parser("read", help="read the store's steps and summarise their ledger"))
     _ = read.add_argument("--as-of", help="read the rows recorded on or before this date (YYYY-MM-DD)")
-    _ = read.add_argument("--through", help="run the periods to the one holding this date (YYYY-MM-DD)")
+    _ = read.add_argument("--through", help="run the periods at least to the one holding this date (YYYY-MM-DD)")
     _ = read.add_argument(
         "--transition-paths",
         action="store_true",
         help="book an undeclared state change along its shortest path of declared transitions",
+    )
+    _ = read.add_argument(
+        "--period-steps",
+        action="store_true",
+        help="read one step per account, line and period, holding the levels at the period's end",
     )
     return parser
 

@@ -3,8 +3,8 @@
 import datetime as dt
 from bisect import bisect_right
 from collections import Counter, defaultdict
-from collections.abc import Callable, Mapping
-from itertools import combinations
+from collections.abc import Callable, Collection, Iterator, Mapping
+from itertools import combinations, pairwise
 from math import factorial
 from typing import final
 
@@ -19,6 +19,7 @@ from metric_trees.models import (
     Movement,
     PeriodEntry,
     RateBasis,
+    Role,
     RollForward,
     StateMachine,
     Transition,
@@ -86,6 +87,7 @@ class Ledger(BaseModel):
     causes: list[Cause]  # in display order; readers take causes from here, not from the machine
     grouping: CauseGrouping | None = None  # the grouping applied, if any
     translated: bool = False  # in the reporting currency rather than each account's own
+    period_steps: bool = False  # computed from a period read
     periods: list[dt.date]
     entries: list[LedgerEntry]
     period_entries: list[PeriodEntry]
@@ -103,6 +105,7 @@ class _History:
         self._account_keys = [r.key for r in accounts]
         self.lines = dict(lines)
         self._line_keys = {name: [s.key for s in steps] for name, steps in lines.items()}
+        self._changes = {r.key: r for r in accounts}
 
     @property
     def start(self) -> dt.date:
@@ -110,6 +113,10 @@ class _History:
 
     def keys(self) -> set[Key]:
         return set(self._account_keys) | {k for keys in self._line_keys.values() for k in keys}
+
+    def change_at(self, key: Key) -> AccountChange | None:
+        """The account's change at exactly `key`."""
+        return self._changes.get(key)
 
     def state_at(self, key: Key) -> str | None:
         i = bisect_right(self._account_keys, key)
@@ -139,6 +146,10 @@ class _Valuer:
         self.lookups = [(t.name, t.lookup) for t in machine.value_terms if t.lookup is not None]
         self.keys = [a.name for a in machine.key_attributes]
         self.tables = machine.tables
+        endogenous = Role.ENDOGENOUS
+        self.stage = {a.name: CHOICE if a.role is endogenous else OTHER for a in machine.key_attributes}
+        self.stage |= {t.name: QUANTITY if t.role is endogenous else OTHER for t in machine.input_terms}
+        self.stage |= {t.name: OTHER for t in machine.dated_tables}
 
     def formula(
         self, *, terms: Mapping[str, float | None], lookups: Mapping[str, Mapping[str, float]], where: str
@@ -159,50 +170,93 @@ class _Valuer:
         return self.formula(terms=line.terms, lookups=line.lookups, where=where)
 
     def split(self, *, state: str, before: LineStep, after: LineStep, where: str) -> list[tuple[str, float]]:
-        """(cause, amount) for a line present before and after an in-state step."""
-        changed = {t.name: _changed_keys(table=t, before=before, after=after) for t in self.tables}
-        inputs = self._inputs(before=before, after=after, changed=changed)
+        """(cause, amount) for a line present before and after an in-state step, by Ordered attribution."""
+        rows = _Rows(steps=self.steps, before=before, after=after)
+        inputs = self._inputs(before=before, after=after, rows=rows)
         booked = before.booked_value is not None or after.booked_value is not None
         if not inputs and not booked:
             return []
 
         def formula(chosen: frozenset[str]) -> float:
             terms = {t: (after if t in chosen else before).terms[t] for t in self.terms}
-            lookups = self._lookups(before=before, after=after, changed=changed, chosen=chosen)
+            lookups = {t.name: rows.row(table=t, chosen=chosen) for t in self.tables}
             return self.formula(terms=terms, lookups=lookups, where=where)
 
-        shares = _shapley(players=inputs, value=formula)
+        shares: list[tuple[str, float]] = []
+        done: frozenset[str] = frozenset()
+        for stage in STAGES:
+            players = [i for i in inputs if self.stage[i] == stage]
+            if players:
+                shares += _shapley(players=players, value=lambda c, earlier=done: formula(earlier | c))
+                done |= set(players)
         formula_change = formula(frozenset(inputs)) - formula(frozenset())
         change = self.value(state=state, line=after, where=where) - self.value(state=state, line=before, where=where)
         return [*shares, (RESIDUAL, change - formula_change)]
 
-    def _inputs(self, *, before: LineStep, after: LineStep, changed: Mapping[str, list[str]]) -> list[str]:
-        """Changed terms, changed key attributes, and dated tables whose row changed under unchanged keys."""
+    def _inputs(self, *, before: LineStep, after: LineStep, rows: "_Rows") -> list[str]:
+        """Changed terms, changed key attributes, and dated tables whose rows a last-stage coalition reads changed."""
         inputs = [t for t in self.terms if before.terms[t] != after.terms[t]]
         inputs += [a for a in self.keys if before.attributes.get(a) != after.attributes.get(a)]
-        return inputs + [
-            t.name
-            for t in self.tables
-            if t.dated and not changed[t.name] and before.lookups[t.name] != after.lookups[t.name]
-        ]
-
-    def _lookups(
-        self, *, before: LineStep, after: LineStep, changed: Mapping[str, list[str]], chosen: frozenset[str]
-    ) -> dict[str, dict[str, float]]:
-        """Each table's columns for a coalition: a combination row where its keys changed, else before or after."""
-        out: dict[str, dict[str, float]] = {}
-        for table in self.tables:
-            if changed[table.name]:
-                values = tuple(str((after if k in chosen else before).attributes.get(k)) for k in table.keys)
-                rows = self.steps.combination_rows[(after.account, after.line, after.key, table.name)]
-                out[table.name] = rows[values]
-            else:
-                out[table.name] = (after if table.name in chosen else before).lookups[table.name]
-        return out
+        return inputs + [t.name for t in self.tables if t.dated and rows.table_changed(t, stage=self.stage)]
 
 
-def _changed_keys(*, table: LookupTable, before: LineStep, after: LineStep) -> list[str]:
-    return [k for k in table.keys if before.attributes.get(k) != after.attributes.get(k)]
+CHOICE, QUANTITY, OTHER = 1, 2, 3  # the stages of Ordered attribution
+STAGES = (CHOICE, QUANTITY, OTHER)
+
+
+@final
+class _Rows:
+    """Each table's columns for a coalition of one line's in-state step."""
+
+    def __init__(self, *, steps: StepLog, before: LineStep, after: LineStep):
+        self.steps = steps
+        self.before = before
+        self.after = after
+        self.period = steps.period_steps
+
+    def changed(self, table: LookupTable) -> list[str]:
+        return [k for k in table.keys if self.before.attributes.get(k) != self.after.attributes.get(k)]
+
+    def _values(self, *, table: LookupTable, chosen: Collection[str]) -> tuple[str, ...]:
+        return tuple(str((self.after if k in chosen else self.before).attributes.get(k)) for k in table.keys)
+
+    def _mix(self, *, table: LookupTable, values: tuple[str, ...], starting: bool | None) -> dict[str, float]:
+        """The row at a key mix, as a period step's starting or ending row, or either (None): the line's own row at a
+        pure mix, else the read's, else the line's ending row."""
+        if starting is not False and values == self._values(table=table, chosen=()):
+            return self.before.lookups[table.name]
+        if starting is not True and values == self._values(table=table, chosen=table.keys):
+            return self.after.lookups[table.name]
+        slot = (self.after.account, self.after.line, self.after.key, table.name)
+        found = self.steps.combination_rows.get((slot, bool(starting)), {}).get(values)
+        return self.after.lookups[table.name] if found is None else found
+
+    def row(self, *, table: LookupTable, chosen: frozenset[str]) -> dict[str, float]:
+        values = self._values(table=table, chosen=chosen)
+        if self.period and table.dated:
+            return self._mix(table=table, values=values, starting=table.name not in chosen)
+        if self.changed(table):
+            return self._mix(table=table, values=values, starting=None)
+        return (self.after if table.name in chosen else self.before).lookups[table.name]
+
+    def table_changed(self, table: LookupTable, *, stage: Mapping[str, int]) -> bool:
+        """A dated table's rows differ for some last-stage coalition; in an event step, only under unchanged keys."""
+        changed = self.changed(table)
+        if not self.period:
+            return not changed and self.before.lookups[table.name] != self.after.lookups[table.name]
+        free = [k for k in changed if stage[k] == OTHER]
+        fixed = [k for k in table.keys if k not in free]
+        for chosen in _subsets(free):
+            values = self._values(table=table, chosen=[*fixed, *chosen])
+            starting = self._mix(table=table, values=values, starting=True)
+            if starting != self._mix(table=table, values=values, starting=False):
+                return True
+        return False
+
+
+def _subsets(items: list[str]) -> Iterator[tuple[str, ...]]:
+    for size in range(len(items) + 1):
+        yield from combinations(items, size)
 
 
 def compute_ledger(steps: StepLog) -> Ledger:
@@ -218,7 +272,7 @@ def compute_ledger(steps: StepLog) -> Ledger:
         account_steps = _AccountSteps(account=account, history=history, valuer=valuer, causes=causes, tallies=tallies)
         entries += account_steps.run(sorted(history.keys()))
         valued_from[account] = account_steps.valued_from
-    last_date = steps.last_date if steps.through is None else steps.through
+    last_date = max((d for d in (steps.last_date, steps.through) if d is not None), default=None)
     periods = _periods(machine=machine, histories=histories, last_date=last_date)
     period_entries = aggregate_entries(entries=entries, causes=machine.causes)
     roll_forwards, account_periods, stocks = _close(
@@ -232,6 +286,7 @@ def compute_ledger(steps: StepLog) -> Ledger:
     return Ledger(
         machine=machine,
         as_of=steps.as_of,
+        period_steps=steps.period_steps,
         causes=machine.causes,
         periods=periods,
         entries=entries,
@@ -276,9 +331,10 @@ class _AccountSteps:
         before: _Snapshot = (self.machine.initial, {})
         for key in keys:
             after: _Snapshot = (self.history.state_at(key) or self.machine.initial, self.history.lines_at(key))
-            state_b, state_a = before[0], after[0]
-            if state_b != state_a:
-                self._transition(key=key, before=before, after=after, states=(state_b, state_a))
+            state_a = after[0]
+            path = self._path(day=key[0], states=self._states(key=key, opening=before[0], closing=state_a))
+            if path:
+                self._transition(key=key, before=before, after=after, path=path)
             elif state_a in self.valuer.valued:
                 self._in_state(key=key, before=before, after=after)
             if state_a in self.valuer.valued:
@@ -287,11 +343,17 @@ class _AccountSteps:
         self._line_changes()
         return self.entries
 
-    def _transition(self, *, key: Key, before: _Snapshot, after: _Snapshot, states: tuple[str, str]) -> None:
-        """Book along the pair's path, cut at its unvalued states; a stretch's change goes to its last transition."""
+    def _states(self, *, key: Key, opening: str, closing: str) -> list[str]:
+        """The states the account passed through in the step: its period's states in a period read."""
+        change = self.history.change_at(key)
+        if self.valuer.steps.period_steps and change is not None:
+            return [opening, *change.states]
+        return [opening, closing]
+
+    def _transition(self, *, key: Key, before: _Snapshot, after: _Snapshot, path: list[Transition]) -> None:
+        """Book along the path, cut at its unvalued states; a stretch's change goes to its last transition."""
         day = key[0]
-        source, target = states
-        path = self._path(day=day, source=source, target=target)
+        source, target = before[0], after[0]
         period = self.machine.grain.start(day)
         for transition in path:
             self._count(transition=transition, period=period)
@@ -307,18 +369,26 @@ class _AccountSteps:
                 amount = (end[line] if i == len(stretches) - 1 else 0.0) - (start[line] if i == 0 else 0.0)
                 _ = self._book(key=key, line=line, cause=last.name, amount=amount, movement=last.movement)
 
-    def _path(self, *, day: dt.date, source: str, target: str) -> list[Transition]:
-        """The declared transition of the pair, or its path when the read accepts transition paths."""
+    def _path(self, *, day: dt.date, states: list[str]) -> list[Transition]:
+        """Each differing pair's declared transition, or its path when the read accepts transition paths, with the
+        chain's loops removed."""
         where = f"Account {self.account!r} on {day}"
-        if not self.valuer.steps.transition_paths:
+        steps = self.valuer.steps
+        chain: list[Transition] = []
+        for source, target in pairwise(states):
+            if source == target:
+                continue
             transition = self.machine.transition(source=source, target=target)
-            if transition is None:
+            if transition is not None:
+                chain.append(transition)
+                continue
+            if not (steps.transition_paths or steps.period_steps):
                 raise ValueError(f"{where}: no declared transition from {source!r} to {target!r}")
-            return [transition]
-        try:
-            return self.machine.path(source=source, target=target)
-        except ValueError as e:
-            raise ValueError(f"{where}: {e}") from e
+            try:
+                chain += self.machine.path(source=source, target=target)
+            except ValueError as e:
+                raise ValueError(f"{where}: {e}") from e
+        return _without_loops(start=states[0], chain=chain)
 
     def _count(self, *, transition: Transition, period: dt.date) -> None:
         """The transition and its entry-cohort tallies, as if it were its own step."""
@@ -395,6 +465,19 @@ class _AccountSteps:
                     update={"cause": lines.migration.name, "movement": movement}
                 )
             self.tallies.transitions[(period, lines.migration.name)] += len(group)
+
+
+def _without_loops(*, start: str, chain: list[Transition]) -> list[Transition]:
+    """The chain with, on each return to a state, everything since that state's first visit dropped."""
+    visited, path = [start], list[Transition]()
+    for transition in chain:
+        if transition.target in visited:
+            at = visited.index(transition.target)
+            del visited[at + 1 :], path[at:]
+        else:
+            visited.append(transition.target)
+            path.append(transition)
+    return path
 
 
 def _stretches(*, path: list[Transition], valued: set[str]) -> list[list[Transition]]:

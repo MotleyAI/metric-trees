@@ -64,7 +64,7 @@ def test_win_back_after_cancel_is_reactivation():
 
 def test_gross_per_term():
     assert labelled(rule=MovementRule.TERM, account="a3", period=APR) == pytest.approx(
-        {Movement.EXPANSION: 17.5, Movement.CONTRACTION: -20}
+        {Movement.EXPANSION: 20, Movement.CONTRACTION: -22.5}
     )
     assert labelled(rule=MovementRule.ACCOUNT_NET, account="a3", period=APR) == pytest.approx(
         {Movement.CONTRACTION: -2.5}

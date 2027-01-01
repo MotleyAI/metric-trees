@@ -1,7 +1,7 @@
 """Reading resolved steps from a SLayer store in embedded local mode."""
 
 import datetime as dt
-from itertools import pairwise
+from itertools import groupby, pairwise
 from pathlib import Path
 from typing import final
 
@@ -32,10 +32,11 @@ def read_steps(
     as_of: dt.date | None = None,
     through: dt.date | None = None,
     transition_paths: bool = False,
+    period_steps: bool = False,
 ) -> StepLog:
-    """The steps of the store's change log as of `as_of` (everything when None), with periods running to the one
-    holding `through` (the last step's when None), and undeclared state pairs booked along their path of transitions
-    when `transition_paths`; refuses a non-conforming store."""
+    """The steps of the store's change log as of `as_of` (everything when None), with periods running at least to the
+    one holding `through`, undeclared state pairs booked along their path of transitions when `transition_paths`, and
+    one step per account, line and period when `period_steps`; refuses a non-conforming store."""
     problems = check_store(storage=storage, machine=machine)
     if problems:
         raise ValueError("The store does not conform: " + "; ".join(problems))
@@ -43,7 +44,7 @@ def read_steps(
     problems = nulls(runner=source.runner, queries=source.queries) + ties(runner=source.runner, queries=source.queries)
     if problems:
         raise ValueError("; ".join(problems))
-    return source.read(through=through, transition_paths=transition_paths)
+    return source.read(through=through, transition_paths=transition_paths, period_steps=period_steps)
 
 
 @final
@@ -60,24 +61,44 @@ class Source:
     def run(self, query: Query | list[Query]) -> list[Row]:
         return self.runner.run(query)
 
-    def read(self, *, through: dt.date | None, transition_paths: bool = False) -> StepLog:
+    def read(self, *, through: dt.date | None, transition_paths: bool = False, period_steps: bool = False) -> StepLog:
         accounts = [self._account(row) for row in self.run(self.queries.account_changes())]
-        steps = [self._step(row) for row in self.run(self.queries.spine())]
-        combinations = [
-            c
-            for table in self.machine.tables
-            if _keys_change(table=table, steps=steps)
-            for c in self._combinations(table)
-        ]
+        if period_steps:
+            accounts = self._period_accounts(accounts)
+            steps = [self._step(row, period=True) for row in self.run(self.queries.period_spine())]
+        else:
+            steps = [self._step(row) for row in self.run(self.queries.spine())]
+        combinations: list[Combination] = []
+        for table in self.machine.tables:
+            if period_steps and table.dated and _present_pairs(steps):
+                for starting in (False, True):
+                    query = self.queries.period_combinations(table, starting=starting)
+                    combinations += self._combinations(table, query=query, starting=starting)
+            elif _keys_change(table=table, steps=steps):
+                query = self.queries.period_combinations(table, starting=False) if period_steps else None
+                combinations += self._combinations(table, query=query)
         return StepLog(
             machine=self.machine,
             as_of=self.as_of,
             through=through,
             transition_paths=transition_paths,
+            period_steps=period_steps,
             accounts=accounts,
             steps=steps,
             combinations=combinations,
         )
+
+    def _period_accounts(self, changes: list[AccountChange]) -> list[AccountChange]:
+        """One change per account and period holding any of its rows: the last row's, dated at period end, with the
+        states of every row of the period."""
+        grain = self.machine.grain
+        out: list[AccountChange] = []
+        for (_, _), group in groupby(changes, key=lambda r: (r.account, grain.start(r.date))):
+            rows = list(group)
+            last = rows[-1]
+            end = grain.end(last.date)
+            out.append(last.model_copy(update={"date": end, "seq": 0, "states": [r.state for r in rows]}))
+        return out
 
     def _account(self, row: Row) -> AccountChange:
         return AccountChange(
@@ -88,11 +109,16 @@ class Source:
             attributes={a: to_optional_text(row[a]) for a in self.queries.account_attributes},
         )
 
-    def _step(self, row: Row) -> LineStep:
+    def _date(self, row: Row, *, period: bool) -> dt.date:
+        """The row's date; a period query's period start becomes the period's last day."""
+        day = to_date(row["date"])
+        return self.machine.grain.end(day) if period else day
+
+    def _step(self, row: Row, *, period: bool = False) -> LineStep:
         step = LineStep(
             account=to_text(row["account"]),
             line=to_text(row["line"]),
-            date=to_date(row["date"]),
+            date=self._date(row, period=period),
             seq=to_int(row["seq"]),
             state=to_optional_text(row["state"]),
             stopped=bool(row["stopped"]),
@@ -114,26 +140,34 @@ class Source:
             }
         )
 
-    def _combinations(self, table: LookupTable) -> list[Combination]:
+    def _combinations(
+        self, table: LookupTable, *, query: list[Query] | None = None, starting: bool = False
+    ) -> list[Combination]:
+        """The table's key-mix rows, from the event query or a given period query."""
+        period = query is not None
         return [
             Combination(
                 account=to_text(row["account"]),
                 line=to_text(row["line"]),
-                date=to_date(row["date"]),
+                date=self._date(row, period=period),
                 seq=to_int(row["seq"]),
                 table=table.name,
                 keys={k: to_text(row[f"{KEY_PREFIX}{k}"]) for k in table.keys},
                 columns={c: to_number(row[f"{COLUMN_PREFIX}{c}"]) for c in table.columns},
+                starting=starting,
             )
-            for row in self.run(self.queries.combinations(table))
+            for row in self.run(self.queries.combinations(table) if query is None else query)
         ]
 
 
-def _keys_change(*, table: LookupTable, steps: list[LineStep]) -> bool:
-    return any(
-        before.line == after.line
-        and before.account == after.account
-        and not (before.stopped or after.stopped)
-        and expected_combinations(table=table, before=before, after=after)
+def _present_pairs(steps: list[LineStep]) -> list[tuple[LineStep, LineStep]]:
+    """Consecutive steps of one line present at both."""
+    return [
+        (before, after)
         for before, after in pairwise(steps)
-    )
+        if (before.account, before.line) == (after.account, after.line) and not (before.stopped or after.stopped)
+    ]
+
+
+def _keys_change(*, table: LookupTable, steps: list[LineStep]) -> bool:
+    return any(expected_combinations(table=table, before=b, after=a) for b, a in _present_pairs(steps))
