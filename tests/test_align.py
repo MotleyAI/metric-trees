@@ -123,6 +123,13 @@ def test_different_sources():
         _ = align_ledgers(event=event, period=period)
 
 
+def test_refusal_shows_figures_that_differ():
+    event, _ = lever(lever_line(on=JAN, seats=10), prices=[list_price(price=100000.05)])
+    _, period = lever(lever_line(on=JAN, seats=10), prices=[list_price(price=100000)])
+    with pytest.raises(ValueError, match=mentions("1000000.5", "1000000.0")):
+        _ = align_ledgers(event=event, period=period)
+
+
 def test_account_in_one_ledger_only():
     event, _ = lever(*MERGED)
     _, period = lever(

@@ -141,15 +141,15 @@ class Queries:
             ],
             "distinct_dimension_values": False,
         }
-        on = AND.join(f"(t.{k} = g.{k} OR t.{k} = g.prev_{k})" for k in keys)
+        on = [f"(t.{k} = g.{k} OR t.{k} = g.prev_{k})" for k in keys]
         grain = self.machine.grain
         if table.dated and not period:
-            on += AND + _band(day=MIX_DATE, row="t")
+            on.append(_band(day=MIX_DATE, row="t"))
         elif table.dated:
             band = _band_at_start if starting else _band_at_end
-            on += AND + band(period=MIX_DATE, row="t", grain=grain)
+            on.append(band(period=MIX_DATE, row="t", grain=grain))
         filters: list[Json] = ["NOT g.stopped", "NOT g.prev_stopped"]
-        if not (period and table.dated):
+        if keys and not (period and table.dated):
             filters.append(" OR ".join(f"g.{k} <> g.prev_{k}" for k in keys))
         dimensions: list[Json] = [
             "g.account",
@@ -162,7 +162,7 @@ class Queries:
         population: Query = {
             "dataset": "lagged",
             "alias": "g",
-            "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": on}],
+            "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": _all(on)}],
         }
         if not starting:
             final: Query = {

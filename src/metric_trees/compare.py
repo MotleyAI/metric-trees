@@ -176,7 +176,7 @@ def _check_rolls(*, event: list[RollForward], period: list[RollForward], toleran
         ]:
             if abs(x - y) > tolerance:
                 raise ValueError(
-                    f"Account {key[0]!r} in {key[1]}: the event ledger's {what} is {x:g}, the period ledger's {y:g}"
+                    f"Account {key[0]!r} in {key[1]}: the event ledger's {what} is {x!r}, the period ledger's {y!r}"
                 )
 
 
