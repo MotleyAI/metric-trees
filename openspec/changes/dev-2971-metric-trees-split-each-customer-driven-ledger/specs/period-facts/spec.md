@@ -142,9 +142,10 @@ the prices 0.
 - **THEN** for every period and item, the takings' amounts sum to the ledger's period entries of that item
 
 ### Requirement: Datasets over the facts
-The store SHALL hold one dataset per table, with `takings` related to `line_periods` by line and period and to
-`account_periods` by account and period, `line_periods` related to `account_periods` by account and period, and
-`takings` related to `cohort_periods` by account, state, entry period and period. A taking whose line
+The store SHALL hold one dataset per table, with `takings` related to `line_periods` by account, line and period and
+to `account_periods` by account and period, `line_periods` related to `account_periods` by account and period,
+`cohort_periods` related to `account_periods` by account and period, and `takings` related to `cohort_periods` by
+account, state, entry period and period. A taking whose line
 was not present at period start SHALL have no `line_periods` row. For every item with a population, the dataset of
 its population SHALL carry a boolean field telling whether the row satisfies the item's condition, true for every
 row when none is declared; a null in the condition SHALL count as not satisfied. A condition that the store cannot

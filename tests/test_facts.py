@@ -134,7 +134,8 @@ def test_unvalued_account():
 
 
 def test_first_period():
-    facts = saas_facts(accounts=[active(on=date(2026, 1, 10))], lines=two_lines(on=date(2026, 1, 10))).facts
+    accounts, lines = [active(on=date(2026, 1, 10))], two_lines(on=date(2026, 1, 10))
+    facts = saas_facts(accounts=accounts, lines=lines, through=FEB).facts
     january = row(facts, "account_periods", period=JAN)
     assert (january["state"], january["region"], january["lines"], january["value"]) == ("lead", "emea", 0, 0)
     assert (january["periods_in_state"], row(facts, "account_periods", period=FEB)["state"]) == (None, "active")
@@ -372,7 +373,9 @@ def quantity_machine(value: str, *terms: str) -> dict[str, object]:
 
 
 def quantity_line(**terms: float) -> Row:
-    return {"account": "a1", "line": "main", "date": JAN, "seq": 0, "stopped": False} | terms
+    line: Row = {"account": "a1", "line": "main", "date": JAN, "seq": 0, "stopped": False}
+    line.update(terms)
+    return line
 
 
 def quantity_facts(value: str, **terms: float) -> Built:

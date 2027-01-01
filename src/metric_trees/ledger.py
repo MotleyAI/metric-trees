@@ -62,6 +62,24 @@ class CohortTransitionCount(BaseModel):
     count: int
 
 
+class BookedTransition(BaseModel):
+    """A transition the ledger booked, moving value or not."""
+
+    entity_id: str
+    period: dt.date
+    transition: str
+    entry_period: dt.date | None = None  # an entry-cohort transition's: the period its account entered the source
+
+
+class BookedLineChange(BaseModel):
+    """A line change the ledger booked, moving value or not; a migration leg under the migration's name."""
+
+    entity_id: str
+    line_id: str
+    period: dt.date
+    change: str
+
+
 class Counts(BaseModel):
     transitions: list[TransitionCount] = []
     stocks: list[StateStock] = []
@@ -94,6 +112,8 @@ class Ledger(BaseModel):
     roll_forwards: list[RollForward]
     account_periods: list[AccountPeriod]
     counts: Counts
+    transitions_booked: list[BookedTransition] = []
+    line_changes_booked: list[BookedLineChange] = []
 
 
 @final
@@ -141,9 +161,7 @@ class _Valuer:
         self.steps = steps
         machine = steps.machine
         self.valued = machine.valued_states
-        self.expression = machine.expression
         self.terms = [t.name for t in machine.input_terms]
-        self.lookups = [(t.name, t.lookup) for t in machine.value_terms if t.lookup is not None]
         self.keys = [a.name for a in machine.key_attributes]
         self.tables = machine.tables
         endogenous = Role.ENDOGENOUS
@@ -154,20 +172,10 @@ class _Valuer:
     def formula(
         self, *, terms: Mapping[str, float | None], lookups: Mapping[str, Mapping[str, float]], where: str
     ) -> float:
-        values = dict(terms)
-        try:
-            for name, lookup in self.lookups:
-                values[name] = lookups[lookup.table][lookup.column]
-            return self.expression.evaluate(values=values)
-        except ValueError as e:
-            raise ValueError(f"{where}: {e}") from e
+        return formula_value(machine=self.steps.machine, terms=terms, lookups=lookups, where=where)
 
     def value(self, *, state: str | None, line: LineStep | None, where: str) -> float:
-        if line is None or state not in self.valued:
-            return 0.0
-        if line.booked_value is not None:
-            return line.booked_value
-        return self.formula(terms=line.terms, lookups=line.lookups, where=where)
+        return line_value(machine=self.steps.machine, state=state, line=line, where=where)
 
     def split(self, *, state: str, before: LineStep, after: LineStep, where: str) -> list[tuple[str, float]]:
         """(cause, amount) for a line present before and after an in-state step, by Ordered attribution."""
@@ -198,6 +206,29 @@ class _Valuer:
         inputs = [t for t in self.terms if before.terms[t] != after.terms[t]]
         inputs += [a for a in self.keys if before.attributes.get(a) != after.attributes.get(a)]
         return inputs + [t.name for t in self.tables if t.dated and rows.table_changed(t, stage=self.stage)]
+
+
+def formula_value(
+    *, machine: StateMachine, terms: Mapping[str, float | None], lookups: Mapping[str, Mapping[str, float]], where: str
+) -> float:
+    """The value expression at these terms and lookup rows."""
+    values = dict(terms)
+    try:
+        for term in machine.value_terms:
+            if term.lookup is not None:
+                values[term.name] = lookups[term.lookup.table][term.lookup.column]
+        return machine.expression.evaluate(values=values)
+    except ValueError as e:
+        raise ValueError(f"{where}: {e}") from e
+
+
+def line_value(*, machine: StateMachine, state: str | None, line: LineStep | None, where: str) -> float:
+    """A line's value: its booked value, else the formula; 0 when absent or its account is in an unvalued state."""
+    if line is None or state not in machine.valued_states:
+        return 0.0
+    if line.booked_value is not None:
+        return line.booked_value
+    return formula_value(machine=machine, terms=line.terms, lookups=line.lookups, where=where)
 
 
 CHOICE, QUANTITY, OTHER = 1, 2, 3  # the stages of Ordered attribution
@@ -294,16 +325,17 @@ def compute_ledger(steps: StepLog) -> Ledger:
         roll_forwards=roll_forwards,
         account_periods=account_periods,
         counts=_counts(machine=machine, causes=causes, tallies=tallies, stocks=stocks),
+        transitions_booked=tallies.transitions,
+        line_changes_booked=tallies.line_changes,
     )
 
 
 class _Tallies:
-    """Counts gathered while stepping through accounts."""
+    """Transitions and line changes booked while stepping through accounts."""
 
     def __init__(self) -> None:
-        self.transitions: Counter[tuple[dt.date, str]] = Counter()
-        self.cohorts: Counter[tuple[str, dt.date]] = Counter()
-        self.cohort_transitions: Counter[tuple[str, dt.date, dt.date]] = Counter()
+        self.transitions: list[BookedTransition] = []
+        self.line_changes: list[BookedLineChange] = []
 
 
 _Snapshot = tuple[str, dict[str, LineStep]]  # the account's state and present lines after a step
@@ -323,7 +355,7 @@ class _AccountSteps:
         self.causes = causes
         self.tallies = tallies
         self.entries: list[LedgerEntry] = []
-        self.legs: dict[dt.date, list[tuple[int, str]]] = defaultdict(list)  # date → (entry index or -1, change)
+        self.legs: dict[dt.date, list[tuple[int, str, str]]] = defaultdict(list)  # date → (entry or -1, change, line)
         self.entered: dict[str, dt.date] = {}  # state → period the account last entered it
         self.valued_from: dt.date | None = None  # first date in a valued state, passed through or recorded
 
@@ -391,15 +423,14 @@ class _AccountSteps:
         return _without_loops(start=states[0], chain=chain)
 
     def _count(self, *, transition: Transition, period: dt.date) -> None:
-        """The transition and its entry-cohort tallies, as if it were its own step."""
-        self.tallies.transitions[(period, transition.name)] += 1
+        """Book the transition with its entry period, as if it were its own step."""
+        entry = None
         if transition.rate_basis is RateBasis.ENTRY_COHORT:
             entry = self.entered.get(transition.source, self.machine.grain.start(self.history.start))
-            self.tallies.cohort_transitions[(transition.name, entry, period)] += 1
-        target = transition.target
-        if any(t.source == target and t.rate_basis is RateBasis.ENTRY_COHORT for t in self.machine.transitions):
-            self.entered[target] = period
-            self.tallies.cohorts[(target, period)] += 1
+        booked = BookedTransition(entity_id=self.account, period=period, transition=transition.name, entry_period=entry)
+        self.tallies.transitions.append(booked)
+        if transition.target in cohort_states(self.machine):
+            self.entered[transition.target] = period
 
     def _value(self, *, state: str, snapshot: _Snapshot, line: str, day: dt.date) -> float:
         where = f"Account {self.account!r} line {line!r} on {day}"
@@ -426,7 +457,7 @@ class _AccountSteps:
             else:
                 change = self.machine.lines.stopped.name
                 amount = -self.valuer.value(state=state, line=line_b, where=where)
-            self.legs[day].append((self._book(key=key, line=line, cause=change, amount=amount), change))
+            self.legs[day].append((self._book(key=key, line=line, cause=change, amount=amount), change, line))
 
     def _book(self, *, key: Key, line: str, cause: str, amount: float, movement: Movement | None = None) -> int:
         """Append a non-zero entry, labelled by sign without a movement; its index, or -1 when nothing was booked."""
@@ -448,23 +479,26 @@ class _AccountSteps:
         return len(self.entries) - 1
 
     def _line_changes(self) -> None:
-        """Count line changes, relabelling a same-date stop and start as a migration when the machine declares one."""
+        """Book line changes, relabelling a same-date stop and start as a migration when the machine declares one."""
         lines = self.machine.lines
         if lines is None:
             return
         for day, group in self.legs.items():
             period = self.machine.grain.start(day)
-            if lines.migration is None or {change for _, change in group} != {lines.added.name, lines.stopped.name}:
-                for _, change in group:
-                    self.tallies.transitions[(period, change)] += 1
-                continue
-            booked = [i for i, _ in group if i >= 0]
-            movement = _sign(sum(self.entries[i].amount for i in booked))
-            for i in booked:
-                self.entries[i] = self.entries[i].model_copy(
-                    update={"cause": lines.migration.name, "movement": movement}
+            changes = {change for _, change, _ in group}
+            migration = lines.migration is not None and changes == {lines.added.name, lines.stopped.name}
+            if lines.migration is not None and migration:
+                booked = [i for i, _, _ in group if i >= 0]
+                movement = _sign(sum(self.entries[i].amount for i in booked))
+                for i in booked:
+                    self.entries[i] = self.entries[i].model_copy(
+                        update={"cause": lines.migration.name, "movement": movement}
+                    )
+            for _, change, line in group:
+                name = lines.migration.name if lines.migration is not None and migration else change
+                self.tallies.line_changes.append(
+                    BookedLineChange(entity_id=self.account, line_id=line, period=period, change=name)
                 )
-            self.tallies.transitions[(period, lines.migration.name)] += len(group)
 
 
 def _without_loops(*, start: str, chain: list[Transition]) -> list[Transition]:
@@ -605,6 +639,11 @@ def _close(
     return rolls, states, stocks
 
 
+def cohort_states(machine: StateMachine) -> set[str]:
+    """The source states of the machine's entry-cohort transitions."""
+    return {t.source for t in machine.transitions if t.rate_basis is RateBasis.ENTRY_COHORT}
+
+
 def _counts(
     *,
     machine: StateMachine,
@@ -612,11 +651,19 @@ def _counts(
     tallies: _Tallies,
     stocks: Counter[tuple[dt.date, str]],
 ) -> Counts:
+    """The counts of the booked transitions and line changes, and the stocks."""
     states = {s.name: i for i, s in enumerate(machine.states)}
+    happened = Counter((b.period, b.transition) for b in tallies.transitions)
+    happened += Counter((b.period, b.change) for b in tallies.line_changes)
+    targets = {t.name: t.target for t in machine.transitions}
+    sources = cohort_states(machine)
+    booked = tallies.transitions
+    entries = Counter((targets[b.transition], b.period) for b in booked if targets[b.transition] in sources)
+    cohort = Counter((b.transition, b.entry_period, b.period) for b in booked if b.entry_period is not None)
     return Counts(
         transitions=[
             TransitionCount(period=p, cause=c, count=n)
-            for (p, c), n in sorted(tallies.transitions.items(), key=lambda i: (i[0][0], causes[i[0][1]]))
+            for (p, c), n in sorted(happened.items(), key=lambda i: (i[0][0], causes[i[0][1]]))
         ],
         stocks=[
             StateStock(period=p, state=s, count=n)
@@ -624,13 +671,11 @@ def _counts(
         ],
         cohorts=[
             CohortSize(state=s, entry_period=p, size=n)
-            for (s, p), n in sorted(tallies.cohorts.items(), key=lambda i: (states[i[0][0]], i[0][1]))
+            for (s, p), n in sorted(entries.items(), key=lambda i: (states[i[0][0]], i[0][1]))
         ],
         cohort_transitions=[
             CohortTransitionCount(transition=t, entry_period=e, period=p, count=n)
-            for (t, e, p), n in sorted(
-                tallies.cohort_transitions.items(), key=lambda i: (causes[i[0][0]], i[0][1], i[0][2])
-            )
+            for (t, e, p), n in sorted(cohort.items(), key=lambda i: (causes[i[0][0]], i[0][1], i[0][2]))
         ],
     )
 

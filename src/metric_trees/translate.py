@@ -18,6 +18,7 @@ from metric_trees.models import (
     PeriodEntry,
     Role,
     RollForward,
+    StateMachine,
 )
 from metric_trees.movements import ZERO, sign
 from metric_trees.source.checks import dataset_fields
@@ -40,9 +41,7 @@ def translate_ledger(*, ledger: Ledger, storage: str | Path) -> Ledger:
         raise ValueError(f"The ledger is grouped by {ledger.grouping.name!r}: translate it before grouping")
     if ledger.translated:
         raise ValueError("The ledger is already translated")
-    store = open_store(storage)
-    query = currency_rates(currency=currency, recorded_at=RECORDED_AT in dataset_fields(store, FX_RATES))
-    rates = _Rates(rows=Runner(store=store, as_of=ledger.as_of).run(query))
+    rates = Rates.read(storage=storage, machine=ledger.machine, as_of=ledger.as_of)
     grain = ledger.machine.grain
     by_account: dict[str, list[LedgerEntry]] = defaultdict(list)
     for e in ledger.entries:
@@ -80,10 +79,11 @@ def translate_ledger(*, ledger: Ledger, storage: str | Path) -> Ledger:
 
 
 @final
-class _Rates:
+class Rates:
     """Each account's currency code and the rates of every code, from the rows of the rates query."""
 
-    def __init__(self, *, rows: list[Row]):
+    def __init__(self, *, rows: list[Row], grain: Grain):
+        self.grain = grain
         self._codes: dict[str, set[str | None]] = defaultdict(set)
         found: dict[str, tuple[str, list[tuple[dt.date, float, object]]]] = {}  # code → (account, its rows)
         for row in rows:
@@ -106,6 +106,24 @@ class _Rates:
                 )
             held.sort(key=lambda r: r[0])
             self._by_code[code] = ([d for d, _, _ in held], [rate for _, rate, _ in held])
+
+    @classmethod
+    def read(cls, *, storage: str | Path, machine: StateMachine, as_of: dt.date | None) -> "Rates":
+        """The rates of the machine's currencies in the store, as of `as_of`."""
+        currency = machine.currency
+        if currency is None:
+            raise ValueError("The machine names no currency attribute, so it has no rates")
+        store = open_store(storage)
+        query = currency_rates(currency=currency, recorded_at=RECORDED_AT in dataset_fields(store, FX_RATES))
+        return cls(rows=Runner(store=store, as_of=as_of).run(query), grain=machine.grain)
+
+    def period_entry(self, amount: float, *, account: str, period: dt.date) -> float:
+        """An amount of a period read's entries: at the period's opening rate, else the first rate inside it."""
+        end = self.grain.shift(period, 1) - DAY
+        try:
+            return self.value(amount, account=account, day=period - DAY, until=end)
+        except ValueError as e:
+            raise ValueError(f"{e} (for the period {period})") from e
 
     def code(self, account: str) -> str:
         codes = self._codes.get(account, {None})
@@ -138,18 +156,15 @@ class _Rates:
         return amount / rate
 
 
-def _entry_value(entry: LedgerEntry, *, ledger: Ledger, rates: _Rates) -> float:
-    """An event read's entry at the rate on its date; a period read's at its period's opening rate, else at the first
-    rate starting inside the period."""
-    account = entry.entity_id
+def _entry_value(entry: LedgerEntry, *, ledger: Ledger, rates: Rates) -> float:
+    """An event read's entry at the rate on its date; a period read's by the period-entry rule."""
     if not ledger.period_steps:
-        return rates.value(entry.amount, account=account, day=entry.date)
-    end = ledger.machine.grain.shift(entry.period, 1) - DAY
-    return rates.value(entry.amount, account=account, day=entry.period - DAY, until=end)
+        return rates.value(entry.amount, account=entry.entity_id, day=entry.date)
+    return rates.period_entry(entry.amount, account=entry.entity_id, period=entry.period)
 
 
 def _revaluations(
-    *, local: list[LedgerEntry], translated: list[LedgerEntry], periods: list[dt.date], grain: Grain, rates: _Rates
+    *, local: list[LedgerEntry], translated: list[LedgerEntry], periods: list[dt.date], grain: Grain, rates: Rates
 ) -> list[LedgerEntry]:
     """Per line and period: translated closing − translated opening − translated entries, booked to `fx_changes`."""
     local_sums: dict[tuple[str, dt.date], float] = defaultdict(float)

@@ -1,0 +1,156 @@
+"""The items of the factor split, derived from the machine: one per customer event type."""
+
+import datetime as dt
+from enum import StrEnum
+
+from pydantic import BaseModel
+
+from metric_trees.models import Cause, CauseKind, Level, RateBasis, Role, StateMachine
+
+
+class Shape(StrEnum):
+    """How an item's amount is rebuilt from its factors."""
+
+    CHOICE_THEN_QUANTITY = "choice_then_quantity"  # N × r × ℓ̄ × Σ_k s_k × (b̄_k + Σ_t p̄_tk × q̄_tk)
+    KNOWN_VALUE = "known_value"  # −N × r × [ℓ̄ ×] v̄ × ρ
+    GAP = "gap"  # N × r × ḡ
+    INCIDENCE_ONLY = "incidence_only"  # no value moves
+    QUANTITY = "quantity"  # ±N × r × [ℓ̄ ×] q̄ × p̄ × ρ
+    CHOICE_BY_ORIGIN = "choice_by_origin"  # Σ_j N_j × r_j × Σ_k s_jk × ḡ_jk
+
+
+class Population(StrEnum):
+    """Who could take an item at period start."""
+
+    STATE = "state"  # accounts in the transition's source state
+    COHORTS = "cohorts"  # the source state's entry cohorts
+    LINES = "lines"  # lines of accounts in a valued state
+    ACCOUNTS = "accounts"  # accounts in a valued state, with a line for a line-held item
+
+
+class Item(BaseModel):
+    """One customer event type of the split."""
+
+    name: str
+    cause: str  # the ledger cause its amounts are booked to
+    kind: CauseKind
+    unit: Level
+    sign: int
+    shape: Shape
+    population: Population | None  # None: arrivals, with no population
+    source: str | None = None  # a transition's source state
+    condition: str | None = None  # the declared eligibility condition
+
+    @property
+    def field(self) -> str:
+        """The name of its eligibility field on its population's dataset."""
+        return "eligible__" + self.name.replace(".", "__")
+
+
+class PassedThrough(BaseModel):
+    """A cause that is no item, with its exact amount in one period."""
+
+    cause: str
+    role: Role
+    period: dt.date
+    amount: float
+
+
+_TRANSITION_SHAPES = {
+    (False, True): (Shape.CHOICE_THEN_QUANTITY, 1),
+    (True, False): (Shape.KNOWN_VALUE, -1),
+    (True, True): (Shape.GAP, 1),
+    (False, False): (Shape.INCIDENCE_ONLY, 1),
+}
+
+
+def items(machine: StateMachine) -> list[Item]:
+    """The machine's items in cause order: endogenous transitions, line changes, terms (by direction) and key
+    attributes."""
+    valued = machine.valued_states
+    endogenous = Role.ENDOGENOUS
+    out: list[Item] = []
+    for t in machine.transitions:
+        if t.role is not endogenous:
+            continue
+        shape, sign = _TRANSITION_SHAPES[(t.source in valued, t.target in valued)]
+        population = None
+        if t.source != machine.initial:
+            population = Population.COHORTS if t.rate_basis is RateBasis.ENTRY_COHORT else Population.STATE
+        out.append(
+            Item(
+                name=t.name,
+                cause=t.name,
+                kind=CauseKind.TRANSITION,
+                unit=Level.ACCOUNT,
+                sign=sign,
+                shape=shape,
+                population=population,
+                source=t.source,
+                condition=t.eligible,
+            )
+        )
+    lines = machine.lines
+    if lines is not None:
+        stopped_unit = lines.stopped.unit or Level.LINE
+        changes = [
+            (lines.added, Level.ACCOUNT, 1, Shape.CHOICE_THEN_QUANTITY),
+            (lines.stopped, stopped_unit, -1, Shape.KNOWN_VALUE),
+            (lines.migration, Level.ACCOUNT, 1, Shape.GAP),
+        ]
+        for change, unit, sign, shape in changes:
+            if change is None or change.role is not endogenous:
+                continue
+            population = Population.LINES if unit is Level.LINE else Population.ACCOUNTS
+            out.append(
+                Item(
+                    name=change.name,
+                    cause=change.name,
+                    kind=CauseKind.LINE_CHANGE,
+                    unit=unit,
+                    sign=sign,
+                    shape=shape,
+                    population=population,
+                    condition=change.eligible,
+                )
+            )
+    for term in machine.input_terms:
+        if term.role is not endogenous:
+            continue
+        for direction, sign, event in (("increase", 1, term.increase), ("decrease", -1, term.decrease)):
+            unit = (event.unit if event else None) or Level.LINE
+            out.append(
+                Item(
+                    name=f"{term.name}.{direction}",
+                    cause=term.name,
+                    kind=CauseKind.TERM,
+                    unit=unit,
+                    sign=sign,
+                    shape=Shape.QUANTITY,
+                    population=Population.LINES if unit is Level.LINE else Population.ACCOUNTS,
+                    condition=event.eligible if event else None,
+                )
+            )
+    for attribute in machine.key_attributes:
+        if attribute.role is not endogenous:
+            continue
+        unit = attribute.unit or (Level.ACCOUNT if attribute.level is Level.ACCOUNT else Level.LINE)
+        out.append(
+            Item(
+                name=attribute.name,
+                cause=attribute.name,
+                kind=CauseKind.ATTRIBUTE,
+                unit=unit,
+                sign=1,
+                shape=Shape.CHOICE_BY_ORIGIN,
+                population=Population.LINES if unit is Level.LINE else Population.ACCOUNTS,
+                condition=attribute.eligible,
+            )
+        )
+    return out
+
+
+def passed_causes(*, causes: list[Cause], machine: StateMachine) -> list[Cause]:
+    """The causes that are no item, in the ledger's order."""
+    split = {i.cause for i in items(machine)}
+    return [c for c in causes if c.name not in split]

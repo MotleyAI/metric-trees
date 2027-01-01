@@ -570,13 +570,13 @@ name = "metric-trees"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "duckdb" },
     { name = "motley-slayer" },
     { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "duckdb" },
     { name = "lefthook" },
     { name = "motley-slayer" },
     { name = "pytest" },
@@ -586,13 +586,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "duckdb", specifier = ">=2.0.1" },
     { name = "motley-slayer", specifier = ">=2.7,<3" },
     { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "duckdb", specifier = ">=2.0.1" },
     { name = "lefthook", specifier = ">=2.3.3" },
     { name = "motley-slayer", specifier = ">=2.7,<3" },
     { name = "pytest", specifier = ">=9.2.0" },

@@ -11,6 +11,8 @@ items of a term, SHALL then be decomposed into the split's factors:
 - a choice then quantity SHALL be the sum over options of s_k × (b̄_k + the sum over terms of p̄_tk × q̄_tk);
 - a choice by origin SHALL be the sum over origins of N_j × r_j × the sum over destinations of s_jk × ḡ_jk.
 
+An item of the incidence-only shape SHALL stay a leaf: no product of its factors rebuilds its amount of 0.
+
 Every factor and every intermediate SHALL be a node named by its item and its path, a factor node carrying the
 factor's role. The actual of a factor node SHALL be the factor's value, with no actual where it is undefined; the
 actual of a product or sum node SHALL be that product or sum of its operands, and the item's SHALL remain the

@@ -350,11 +350,12 @@ def test_booked_entry_value():
 def test_two_quantity_terms():
     terms = [Term(name=t, role=Role.ENDOGENOUS) for t in ("seats", "storage")]
     terms += [Term(name=t, role=Role.CONTROLLED) for t in ("base", "seat_price", "storage_price")]
-    updates: dict[str, object] = {"value_terms": terms, "value": "base + seats * seat_price + storage * storage_price"}
-    line = {"account": "a1", "line": "main", "date": MAR_10, "seq": 0, "stopped": False}
-    line |= {"base": 10, "seats": 2, "seat_price": 5, "storage": 4, "storage_price": 1}
+    value_expression = "base + seats * seat_price + storage * storage_price"
+    line: Row = {"account": "a1", "line": "main", "date": JAN, "seq": 0, "stopped": False}
+    line.update({"base": 10, "seats": 2, "seat_price": 5, "storage": 4, "storage_price": 1})
     accounts = [acct(on=JAN, state="lead"), acct(on=MAR_10, state="active")]
-    found = cell(simple_split(accounts=accounts, lines=[line], **updates), item="purchase", period=MAR)
+    result = simple_split(accounts=accounts, lines=[line], value_terms=terms, value=value_expression)
+    found = cell(result, item="purchase", period=MAR)
     seats = (value(found, "quantity", term="seats"), value(found, "price", term="seats"))
     storage = (value(found, "quantity", term="storage"), value(found, "price", term="storage"))
     assert (value(found, "base"), seats, storage, found.amount) == (10, (2, 5), (4, 1), pytest.approx(24))
@@ -573,6 +574,7 @@ def test_by_region():
         (3, 1, -100),
         (1, 0),
     )
+    assert emea.population is not None and americas.population is not None
     assert (emea.population + americas.population, emea.amount + americas.amount) == (whole.population, whole.amount)
     assert result.adds_up("cancel")
 

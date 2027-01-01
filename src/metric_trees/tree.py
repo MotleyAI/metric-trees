@@ -53,6 +53,7 @@ class Decomposition(BaseModel):
 
     operator: Operator
     operands: list[str]
+    negated: bool = False  # the metric is minus the operator applied to its operands
 
     @model_validator(mode="after")
     def _check(self) -> "Decomposition":

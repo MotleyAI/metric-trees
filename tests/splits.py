@@ -80,7 +80,9 @@ def saas_facts(
 
 
 def simple_split(*, accounts: Iterable[Row], lines: Iterable[Row], by: Sequence[str] = (), **updates: object) -> Split:
-    return split(facts=simple_facts(accounts=accounts, lines=lines, **updates).facts, by=by)
+    machine = simple_machine(**updates)
+    store = rows_store(machine=machine, accounts=accounts, lines=lines)
+    return split(facts=build(machine=machine, store=store).facts, by=by)
 
 
 def saas_split(

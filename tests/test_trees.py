@@ -509,6 +509,7 @@ def test_factors_multiply_to_their_item(factor_tree: GeneratedTree):
                 if d.operator is not Operator.PRODUCT or any(p is None for p in parts):
                     continue
                 whole = actual(factor_tree, metric=metric.name, period=period)
+                assert whole is not None
                 assert (metric.name, period, product(parts)) == (
                     metric.name,
                     period,

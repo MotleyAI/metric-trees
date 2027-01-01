@@ -14,9 +14,14 @@ from metric_trees.compare import (
 from metric_trees.display import render
 from metric_trees.evaluate import EvaluatedTree, NodeValue, evaluate
 from metric_trees.expression import Expression
+from metric_trees.factors import Cell, Factor, FactorType, Split, split
+from metric_trees.facts import Facts, write_facts
 from metric_trees.grouping import group_causes
+from metric_trees.items import Item, PassedThrough, Population, Shape, items
 from metric_trees.ledger import (
     AccountPeriod,
+    BookedLineChange,
+    BookedTransition,
     CohortSize,
     CohortTransitionCount,
     Counts,
@@ -31,6 +36,7 @@ from metric_trees.models import (
     CauseGroup,
     CauseGrouping,
     CauseKind,
+    Event,
     Grain,
     LedgerEntry,
     Level,
@@ -50,7 +56,7 @@ from metric_trees.models import (
 )
 from metric_trees.movements import MovementRule, movement_entries
 from metric_trees.steps import AccountChange, Combination, LineStep, StepLog
-from metric_trees.translate import translate_ledger
+from metric_trees.translate import Rates, translate_ledger
 from metric_trees.tree import (
     DEFAULT_BASELINE,
     Confidence,
@@ -75,12 +81,15 @@ __all__ = [
     "Alignment",
     "Attribute",
     "BaselineProvider",
+    "BookedLineChange",
+    "BookedTransition",
     "Cause",
-    "CauseGroup",
     "CauseDifference",
+    "CauseGroup",
     "CauseGrouping",
     "CauseKind",
     "CauseMapping",
+    "Cell",
     "CohortSize",
     "CohortTransitionCount",
     "Combination",
@@ -92,11 +101,16 @@ __all__ = [
     "Decomposition",
     "Direction",
     "EvaluatedTree",
+    "Event",
     "Expression",
+    "Factor",
+    "FactorType",
+    "Facts",
     "GeneratedTree",
     "Grain",
     "Group",
     "Influence",
+    "Item",
     "Ledger",
     "LedgerEntry",
     "Level",
@@ -113,13 +127,18 @@ __all__ = [
     "NodeValue",
     "Operator",
     "Partition",
+    "PassedThrough",
     "PeriodEntry",
+    "Population",
     "PreviousPeriod",
     "PreviousYear",
     "RateBasis",
+    "Rates",
     "Role",
     "RollForward",
     "Scenario",
+    "Shape",
+    "Split",
     "State",
     "StateMachine",
     "StateStock",
@@ -134,8 +153,11 @@ __all__ = [
     "drivers_tree",
     "evaluate",
     "group_causes",
+    "items",
     "movement_entries",
     "movements_tree",
     "render",
+    "split",
     "translate_ledger",
+    "write_facts",
 ]

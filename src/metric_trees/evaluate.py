@@ -1,4 +1,5 @@
-"""Evaluating a metric tree for one period: leaf baselines from providers, rolled up through sums."""
+"""Evaluating a metric tree for one period: leaf baselines from providers, rolled up through sums; a node decomposed
+otherwise is a leaf of the roll-up, and the nodes below it are evaluated on their own."""
 
 import datetime as dt
 from collections.abc import Iterable, Mapping
@@ -53,22 +54,40 @@ def evaluate(
     _check_acyclic(tree)
     evaluator = _Evaluator(tree=tree, actuals=actuals, period=period, providers=providers, override=override)
     segments = sorted({a.segment for a in actuals.values if a.segment is not None})
+    below = _below_non_sums(tree)
     nodes: list[NodeValue] = []
     for m in tree.metrics:
-        nodes.append(evaluator.roll(name=m.name, segment=None).value)
-        if m.partitions:
-            nodes += [evaluator.roll(name=m.name, segment=s).value for s in segments]
+        keys = [None, *segments] if m.partitions else [None]
+        for segment in keys:
+            if m.name in below:
+                nodes.append(evaluator.below(name=m.name, segment=segment))
+            else:
+                nodes.append(evaluator.roll(name=m.name, segment=segment).value)
     return EvaluatedTree(tree=tree, period=period, nodes=nodes)
 
 
 def _check_evaluable(metric: Metric) -> None:
-    for d in metric.decompositions:
-        if d.operator is not Operator.SUM:
-            raise ValueError(f"Metric {metric.name!r}: only sum decompositions are supported, not {d.operator.value}")
     if len(metric.decompositions) > 1:
         raise ValueError(f"Metric {metric.name!r}: only one decomposition per metric can be evaluated")
-    if metric.decompositions and metric.baseline is not None:
+    if _summed(metric) and metric.baseline is not None:
         raise ValueError(f"Metric {metric.name!r} has children, so it cannot set a baseline; set it on its leaves")
+
+
+def _summed(metric: Metric) -> bool:
+    return bool(metric.decompositions) and metric.decompositions[0].operator is Operator.SUM
+
+
+def _below_non_sums(tree: MetricTree) -> set[str]:
+    """Every node below a node decomposed by anything but a sum."""
+    children = {m.name: [o for d in m.decompositions for o in d.operands] for m in tree.metrics}
+    below: set[str] = set()
+    stack = [o for m in tree.metrics if m.decompositions and not _summed(m) for o in children[m.name]]
+    while stack:
+        name = stack.pop()
+        if name not in below:
+            below.add(name)
+            stack += children[name]
+    return below
 
 
 def _check_acyclic(tree: MetricTree) -> None:
@@ -112,8 +131,12 @@ class _Evaluator:
         key = (name, segment)
         if key not in self.rolled:
             metric = self.metrics[name]
-            self.rolled[key] = self._parent(metric, segment) if metric.decompositions else self._leaf(metric, segment)
+            self.rolled[key] = self._parent(metric, segment) if _summed(metric) else self._leaf(metric, segment)
         return self.rolled[key]
+
+    def below(self, *, name: str, segment: str | None) -> NodeValue:
+        """A node below a non-sum node: its actual and its own provider's baseline, with no contribution."""
+        return self._leaf(self.metrics[name], segment).value.model_copy(update={"contribution": None})
 
     def _scenario(self, metric: Metric) -> Scenario:
         if isinstance(self.override, Scenario):

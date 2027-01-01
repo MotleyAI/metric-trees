@@ -2,7 +2,7 @@ from datetime import date
 from typing import ClassVar, override
 
 import pytest
-from builders import APR, JUN, MAY, grouped_saas_ledger, saas_translated
+from builders import APR, JUN, MAY, grouped_saas_ledger
 from splits import fixture_factor_tree
 
 from metric_trees import (
@@ -14,6 +14,7 @@ from metric_trees import (
     Grain,
     Metric,
     MetricTree,
+    Operator,
     Partition,
     PreviousPeriod,
     PreviousYear,
@@ -358,12 +359,28 @@ def test_factor_nodes(factor_tree: GeneratedTree):
     assert (node.actual, node.baseline, node.contribution) == (*rates, None)
 
 
+def roll_up_leaves(tree: MetricTree) -> list[str]:
+    """The leaves reached from `net_change` through sum decompositions."""
+    metrics = {m.name: m for m in tree.metrics}
+    leaves: list[str] = []
+    stack = ["net_change"]
+    while stack:
+        metric = metrics[stack.pop()]
+        if metric.decompositions and metric.decompositions[0].operator is Operator.SUM:
+            stack += metric.decompositions[0].operands
+        else:
+            leaves.append(metric.name)
+    return leaves
+
+
 def test_factor_without_a_provider(factor_tree: GeneratedTree):
-    node = evaluated_factors(factor_tree, override=None).node(metric="cancel/incidence")
-    plain = drivers_tree(ledger=saas_translated(period_steps=True))
-    root = evaluated_factors(factor_tree, override=None).node(metric="net_change")
-    plain_root = evaluated_factors(plain, override=None).node(metric="net_change")
-    assert ((node.baseline, node.flags), root.flags) == ((None, ["no provider: MD"]), plain_root.flags)
+    evaluated = evaluated_factors(factor_tree, override=None)
+    node, root = evaluated.node(metric="cancel/incidence"), evaluated.node(metric="net_change")
+    missing = [n for n in roll_up_leaves(factor_tree.tree) if evaluated.node(metric=n).baseline is None]
+    assert ((node.baseline, node.flags), root.flags) == (
+        (None, ["no provider: MD"]),
+        [f"{len(missing)} leaves without baseline"],
+    )
 
 
 def test_undefined_factor_node(factor_tree: GeneratedTree):

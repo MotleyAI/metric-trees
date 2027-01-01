@@ -39,8 +39,9 @@ leaf, and DuckDB is a dev dependency used only by the example and the tests.
 ### Mechanics
 
 - **Modules.** `facts.py`: `Facts`, `write_facts(*, ledger, storage, target) -> Facts`, `Facts.load(target)`.
-  `factors.py`: `Item`, `items(machine)`, `FactorType`, `Factor`, `Cell`, `PassedThrough`, `Split`,
-  `split(*, facts, by=()) -> Split`. Both exported from `metric_trees`. The target holds `facts.duckdb`,
+  `items.py`: `Item`, `Shape`, `Population`, `PassedThrough`, `items(machine)`. `factors.py`: `FactorType`, `Factor`,
+  `Cell`, `Split`, `split(*, facts, by=()) -> Split`. `factor_tree.py`: the factor nodes that `drivers_tree` adds.
+  All exported from `metric_trees`. The target holds `facts.duckdb`,
   `facts.json` (the `Facts` model) and `store/`.
 - **Models.** `Transition.eligible`, `LineChange.eligible` and `.unit`, `Attribute.eligible`, `.unit` and
   `.options`, `Term.increase` and `.decrease` (a small `Event` model with `eligible` and `unit`). The condition is a
@@ -57,7 +58,7 @@ leaf, and DuckDB is a dev dependency used only by the example and the tests.
   line). Prices come from `machine.expression` evaluated at 0 and 1. Rates: `translate._Rates` made public and given
   the period-entry rule as one method, used by both `translate_ledger` and `write_facts`. Tables are written with
   the DuckDB Python client; datasets with `YAMLStorage.save_dataset`, as the scaffold does.
-- **Datasets.** Primary keys: `account_periods` (account, period); `line_periods` (line, period); `cohort_periods`
+- **Datasets.** Primary keys: `account_periods` (account, period); `line_periods` (account, line, period); `cohort_periods`
   (account, state, entry_period, period); `takings` (account, line, period, item). Eligibility fields are named
   `eligible__<item>` with `.` in an item name written `__`, defined as `coalesce(<condition>, false)`. Syntax is
   checked by running one query per field when the facts are written.
