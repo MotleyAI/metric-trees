@@ -50,7 +50,9 @@
 - [ ] 8.2 Book a path stretch that starts in an unvalued state to its first transition, in event and period reads; verified by tests for "Entry then a move within one period" and "Entry then a move in one event step", with every existing path-step test still passing.
 - [ ] 8.3 Write `state_periods` (period-start state plus every state entered along the period's path), its dataset with the relationships to `account_periods` and `takings`, the source state on every transition taking, and the eligibility fields of state-population transitions on it; verified by tests for "States of a period" and the modified "Datasets over the facts" in `tests/test_facts.py`.
 - [ ] 8.4 Take a state-population transition's population from `state_periods` in `split`, and keep the check that an ungrouped split's cells hold every taking as an invariant; verified by tests for "Entrant into the source state" and "Path within the period" in `tests/test_factors.py`, and by the fixture's closure tests still passing.
+  - Waits on SLayer DEV-2983 and DEV-2984. Rooted at `state_periods`, SLayer spreads line-held takings over a line attribute instead of partitioning them (`test_associated_counts_partitioned_amounts` fails), and reads a `state_periods` filter or stratum from one arbitrary row for an account with several state rows in a period. The code is written for the fixed SLayer: once both merge, run `uv lock --upgrade-package motley-slayer`, then re-run the tests. No workaround in metric-trees (user decision).
 - [ ] 8.5 Update `docs/factors.md` (populations during the period, the netting bullet, the `state_periods` table) and regenerate the example's golden from its output; verified by the example's golden test.
+  - Regenerate the golden and the worked example only after the SLayer re-pin of 8.4: before it, entrant cells can depend on row order.
 
 ## 9. Gates
 
