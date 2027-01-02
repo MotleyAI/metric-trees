@@ -80,6 +80,10 @@ class Facts(BaseModel):
 
     @property
     def store(self) -> Path:
+        """The facts' SLayer store, refused once the target holds other facts."""
+        model = self.target / MODEL
+        if not model.is_file() or Facts.load(self.target) != self:
+            raise ValueError(f"The facts at {self.target} were replaced since: load them again")
         return self.target / STORE
 
     @property
@@ -134,8 +138,8 @@ def write_facts(*, ledger: Ledger, storage: str | Path, target: str | Path) -> F
         passed_through=_passed_through(ledger),
         fields=[str(f["name"]) for f in grouping],
     )
-    _check_grouping_reads(facts)
-    _check_conditions(facts)
+    _check_grouping_reads(facts=facts, store=root / STORE)  # the model is saved only once the checks pass
+    _check_conditions(facts=facts, store=root / STORE)
     _ = (root / MODEL).write_text(facts.model_dump_json(indent=2))
     return facts
 
@@ -708,9 +712,9 @@ def run_quietly(runner: Runner, query: Query | list[Query]) -> list[Row]:
         return runner.run(query)
 
 
-def _check_conditions(facts: Facts) -> None:
+def _check_conditions(*, facts: Facts, store: Path) -> None:
     """Run every declared condition's unit stage once, refusing one the store cannot run."""
-    runner = Runner(store=open_store(facts.store), as_of=None)
+    runner = Runner(store=open_store(store), as_of=None)
     for item in facts.items:
         if item.population is None or item.condition is None:
             continue
@@ -758,9 +762,9 @@ def _check_grouping_fields(
         )
 
 
-def _check_grouping_reads(facts: Facts) -> None:
+def _check_grouping_reads(*, facts: Facts, store: Path) -> None:
     """Read every grouping field once, refusing one the store cannot run."""
-    runner = Runner(store=open_store(facts.store), as_of=None)
+    runner = Runner(store=open_store(store), as_of=None)
     for name in facts.fields:
         try:
             _ = runner.run({"population": ACCOUNT_PERIODS, "dimensions": [f"{ACCOUNT_PERIODS}.{name}"]})

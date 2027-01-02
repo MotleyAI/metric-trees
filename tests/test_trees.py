@@ -731,6 +731,31 @@ def test_cut_with_facts_of_another_ledger_refused():
         _ = movements_tree(ledger=built.ledger, cut="size", facts=other.facts)
 
 
+def replaced() -> Built:
+    """`sized()` whose facts target was then overwritten with the facts of another ledger."""
+    built, other = sized(), sized(cancels="little")
+    _ = write_facts(ledger=other.ledger, storage=other.store, target=built.facts.target)
+    return built
+
+
+def test_cut_with_replaced_facts_refused():
+    built = replaced()
+    with pytest.raises(ValueError, match="replaced"):
+        _ = movements_tree(ledger=built.ledger, cut="size", facts=built.facts)
+
+
+def test_split_of_replaced_facts_refused():
+    built = replaced()
+    with pytest.raises(ValueError, match="replaced"):
+        _ = split(facts=built.facts)
+
+
+def test_split_of_reloaded_facts_after_replacement():
+    built = replaced()
+    whole = split(facts=Facts.load(built.facts.target), by=["size"])
+    assert whole.facts.ledger != built.facts.ledger
+
+
 def test_cut_with_facts_other_than_the_splits_refused(tmp_path: Path):
     built = sized()
     again = write_facts(ledger=built.ledger, storage=built.store, target=tmp_path)

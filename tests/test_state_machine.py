@@ -19,6 +19,7 @@ from metric_trees import (
     Movement,
     RateBasis,
     Role,
+    State,
     StateMachine,
     Term,
     Transition,
@@ -549,3 +550,31 @@ def test_anchor_reaching_the_source_by_a_chain():
     """`trial` reaches `churned` through `active`, two transitions away."""
     machine = with_transition(simple_machine(), "win_back", rate_basis="entry_cohort", anchor="trial")
     assert (transition(machine, "win_back").anchor, cohort_states(machine)) == ("trial", {"trial"})
+
+
+def test_anchor_reaching_the_source_through_many_branching_layers():
+    """Forty layers of two states each, every state leading to both of the next: 2^40 paths from `trial` to `last`."""
+    layers = [[f"a{i}", f"b{i}"] for i in range(40)]
+    steps = [("trial", s) for s in layers[0]]
+    steps += [(s, t) for before, after in zip(layers, layers[1:], strict=False) for s in before for t in after]
+    steps += [(s, "last") for s in layers[-1]]
+    machine = simple_machine(
+        states=[
+            *simple_machine().states,
+            *(State(name=s) for layer in layers for s in layer),
+            State(name="last"),
+        ],
+        transitions=[
+            *simple_machine().transitions,
+            *(Transition(name=f"{s}_to_{t}", source=s, target=t) for s, t in steps),
+            Transition(
+                name="late",
+                source="last",
+                target="active",
+                movement=Movement.NEW,
+                rate_basis=RateBasis.ENTRY_COHORT,
+                anchor="trial",
+            ),
+        ],
+    )
+    assert transition(machine, "late").anchor == "trial"

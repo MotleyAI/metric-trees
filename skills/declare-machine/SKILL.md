@@ -73,9 +73,11 @@ Ask these for every endogenous transition, line change, key attribute and term.
     "eligible": "count(line_periods.*) FILTER (WHERE line_periods.product = 'legacy' AND line_periods.value > 0) > 0"}
    ```
 
-   Ask for such a rule wherever the unit is the account: without it the population is every account with a line,
+   Ask for such a rule wherever the unit is the account: without it the population is the item's default (every
+   account in a valued state, or for a term, an attribute or the stopped line change, every such account with a line),
    and the incidence is diluted by accounts that never could. An account that enters a transition's source state during
-   the period is in its population too, judged at period start with `periods_in_state` 0: ask whether such an
+   the period is in its population too, judged at period start with `periods_in_state` 0 (for an entry-cohort basis,
+   its cohort age, which is the age since its anchor entry when the transition names an anchor): ask whether such an
    account can take the event in the same period (can a new customer cancel in its first month?), and write the
    condition so it says so. A term's two directions are separate events, declared as
    `increase` and `decrease`. Default: no condition, everyone in the source state is eligible.

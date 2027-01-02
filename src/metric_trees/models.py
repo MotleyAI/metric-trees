@@ -302,10 +302,10 @@ class StateMachine(BaseModel):
                 raise ValueError(f"{what}: an anchor is declared only with the rate basis entry_cohort")
             if t.anchor not in known:
                 raise ValueError(f"{what}: the anchor {t.anchor!r} is no state of the machine")
-            if t.anchor != t.source:
-                found = _shortest_path(transitions=self.transitions, source=t.anchor, target=t.source)
-                if isinstance(found, str):
-                    raise ValueError(f"{what}: from the anchor {t.anchor!r}, {found}")
+            if t.source not in _reachable(transitions=self.transitions, source=t.anchor):
+                raise ValueError(
+                    f"{what}: no path of declared transitions from the anchor {t.anchor!r} to {t.source!r}"
+                )
 
     def _check_split(self) -> None:
         """The split declarations: on endogenous elements only, with units and conditions each element allows."""
@@ -524,6 +524,18 @@ def _one_transition_per_pair(transitions: list[Transition]) -> None:
             raise ValueError(
                 f"Transitions {first.name!r} and {t.name!r} both go from {t.source!r} to {t.target!r}; declare one"
             )
+
+
+def _reachable(*, transitions: list[Transition], source: str) -> set[str]:
+    """The states reached from `source` along declared transitions, `source` included."""
+    leaving: dict[str, list[str]] = defaultdict(list)
+    for t in transitions:
+        leaving[t.source].append(t.target)
+    seen, frontier = {source}, {source}
+    while frontier:
+        frontier = {s for state in frontier for s in leaving[state]} - seen
+        seen |= frontier
+    return seen
 
 
 def _shortest_path(*, transitions: list[Transition], source: str, target: str) -> list[Transition] | str:
