@@ -54,3 +54,197 @@ net_change          137.00         —             —  —         12 leaves wi
 │  └─ tier            0.00         —             —  MD        no provider: MD
 └─ unspecified        0.00      0.00         +0.00  PP
    └─ residual        0.00      0.00         +0.00  PP
+
+Period read against the event read: causes that differ
+  2026-02  seats          +15.00
+  2026-02  tier           -15.00
+  2026-03  conversion     +20.00
+  2026-03  seats          -26.00
+  2026-03  fx_changes     +6.00
+  2026-05  suspend        +80.00
+  2026-05  unsuspend      -80.00
+
+Split into factors, 2026-03: cells with takers
+  conversion  N 3, T 1, amount +70.00
+      population population              2  2026-01-01
+      incidence  incidence               0  2026-01-01
+      population population              1  2026-02-01
+      incidence  incidence               1  2026-02-01
+      lines      quantity                1  
+      share      choice                  1  core|basic
+      base       price                  20  core|basic
+      quantity   quantity                5  core|basic, seats
+      price      price                  10  core|basic, seats
+  migration  N 5, T 1, amount -10.00
+      population population              5  
+      incidence  incidence             0.2  
+      gap        amount                -10  
+  seats.increase  N 6, T 1, amount +24.00
+      population population              6  
+      incidence  incidence          0.1667  
+      quantity   quantity                2  seats
+      price      price               10.83  seats
+      selection  selection           1.108  seats
+
+Drivers with factors, 2026-03, against the previous period
+metric                                                                       actual  baseline  contribution  scenario  flags
+net_change                                                                   110.00    125.00        -15.00  PP
+├─ exogenous                                                                  26.00      0.00        +26.00  PP
+│  └─ fx_changes                                                              26.00      0.00        +26.00  PP
+├─ controlled                                                                  0.00      0.00         +0.00  PP
+│  ├─ discount                                                                 0.00      0.00         +0.00  PP
+│  ├─ custom_seat_price                                                        0.00      0.00         +0.00  PP
+│  └─ price_version                                                            0.00      0.00         +0.00  PP
+├─ endogenous                                                                 84.00    118.00        -34.00  PP
+│  ├─ trial_start                                                              0.00      0.00         +0.00  PP
+│  ├─ conversion                                                              70.00     28.00        +42.00  PP
+│  │  ├─ conversion/takers                                                     1.00      1.00             —  PP
+│  │  │  ├─ conversion/2026-01-01                                              0.00      1.00             —  PP
+│  │  │  │  ├─ conversion/2026-01-01/population                                2.00      2.00             —  PP
+│  │  │  │  └─ conversion/2026-01-01/incidence                                 0.00      0.50             —  PP
+│  │  │  └─ conversion/2026-02-01                                              1.00      0.00             —  PP
+│  │  │     ├─ conversion/2026-02-01/population                                1.00      1.00             —  PP
+│  │  │     └─ conversion/2026-02-01/incidence                                 1.00      0.00             —  PP
+│  │  ├─ conversion/lines                                                      1.00      1.00             —  PP
+│  │  └─ conversion/options                                                   70.00     28.00             —  PP
+│  │     ├─ conversion/options/core|pro                                           —         —             —  PP        no data
+│  │     │  ├─ conversion/options/core|pro/share                                  —         —             —  PP        no data
+│  │     │  └─ conversion/options/core|pro/priced                                 —         —             —  PP        no data
+│  │     │     ├─ conversion/options/core|pro/base                                —         —             —  PP        no data
+│  │     │     └─ conversion/options/core|pro/seats                               —         —             —  PP        no data
+│  │     │        ├─ conversion/options/core|pro/seats/price                      —         —             —  PP        no data
+│  │     │        └─ conversion/options/core|pro/seats/quantity                   —         —             —  PP        no data
+│  │     └─ conversion/options/core|basic                                     70.00     28.00             —  PP
+│  │        ├─ conversion/options/core|basic/share                             1.00      1.00             —  PP
+│  │        └─ conversion/options/core|basic/priced                           70.00     28.00             —  PP
+│  │           ├─ conversion/options/core|basic/base                          20.00     20.00             —  PP
+│  │           └─ conversion/options/core|basic/seats                         50.00      8.00             —  PP
+│  │              ├─ conversion/options/core|basic/seats/price                10.00      8.00             —  PP
+│  │              └─ conversion/options/core|basic/seats/quantity              5.00      1.00             —  PP
+│  ├─ purchase                                                                 0.00      0.00         +0.00  PP
+│  │  ├─ purchase/arrivals                                                     0.00      0.00             —  PP
+│  │  ├─ purchase/lines                                                           —         —             —  PP        no data
+│  │  └─ purchase/options                                                      0.00      0.00             —  PP
+│  │     ├─ purchase/options/addon|basic                                          —         —             —  PP        no data
+│  │     │  ├─ purchase/options/addon|basic/share                                 —         —             —  PP        no data
+│  │     │  └─ purchase/options/addon|basic/priced                                —         —             —  PP        no data
+│  │     │     ├─ purchase/options/addon|basic/base                               —         —             —  PP        no data
+│  │     │     └─ purchase/options/addon|basic/seats                              —         —             —  PP        no data
+│  │     │        ├─ purchase/options/addon|basic/seats/price                     —         —             —  PP        no data
+│  │     │        └─ purchase/options/addon|basic/seats/quantity                  —         —             —  PP        no data
+│  │     └─ purchase/options/core|basic                                           —         —             —  PP        no data
+│  │        ├─ purchase/options/core|basic/share                                  —         —             —  PP        no data
+│  │        └─ purchase/options/core|basic/priced                                 —         —             —  PP        no data
+│  │           ├─ purchase/options/core|basic/base                                —         —             —  PP        no data
+│  │           └─ purchase/options/core|basic/seats                               —         —             —  PP        no data
+│  │              ├─ purchase/options/core|basic/seats/price                      —         —             —  PP        no data
+│  │              └─ purchase/options/core|basic/seats/quantity                   —         —             —  PP        no data
+│  ├─ cancel                                                                   0.00      0.00         +0.00  PP
+│  │  ├─ cancel/eligible                                                       0.00      0.00         +0.00  PP
+│  │  │  ├─ cancel/eligible/population                                         4.00      3.00             —  PP
+│  │  │  ├─ cancel/eligible/incidence                                          0.00      0.00             —  PP
+│  │  │  ├─ cancel/eligible/value                                             83.25     62.67             —  PP
+│  │  │  └─ cancel/eligible/selection                                             —         —             —  PP        no data
+│  │  └─ cancel/not_eligible                                                   0.00      0.00         +0.00  PP
+│  │     ├─ cancel/not_eligible/population                                     2.00      2.00             —  PP
+│  │     ├─ cancel/not_eligible/incidence                                      0.00      0.00             —  PP
+│  │     ├─ cancel/not_eligible/value                                         75.00     85.00             —  PP
+│  │     └─ cancel/not_eligible/selection                                         —         —             —  PP        no data
+│  ├─ win_back                                                                 0.00      0.00         +0.00  PP
+│  │  ├─ win_back/eligible                                                     0.00      0.00         +0.00  PP
+│  │  │  ├─ win_back/eligible/population                                       0.00      0.00             —  PP
+│  │  │  ├─ win_back/eligible/incidence                                           —         —             —  PP        no data
+│  │  │  ├─ win_back/eligible/lines                                               —         —             —  PP        no data
+│  │  │  └─ win_back/eligible/options                                          0.00      0.00             —  PP
+│  │  │     └─ win_back/eligible/options/core|basic                               —         —             —  PP        no data
+│  │  │        ├─ win_back/eligible/options/core|basic/share                      —         —             —  PP        no data
+│  │  │        └─ win_back/eligible/options/core|basic/priced                     —         —             —  PP        no data
+│  │  │           ├─ win_back/eligible/options/core|basic/base                    —         —             —  PP        no data
+│  │  │           └─ win_back/eligible/options/core|basic/seats                   —         —             —  PP        no data
+│  │  │              ├─ win_back/eligible/options/core|basic/seats/price          —         —             —  PP        no data
+│  │  │              └─ win_back/eligible/options/core|basic/seats/quantity       —         —             —  PP        no data
+│  │  └─ win_back/not_eligible                                                 0.00      0.00         +0.00  PP
+│  │     ├─ win_back/not_eligible/population                                   0.00      0.00             —  PP
+│  │     ├─ win_back/not_eligible/incidence                                       —         —             —  PP        no data
+│  │     └─ win_back/not_eligible/lines                                           —         —             —  PP        no data
+│  ├─ suspend                                                                  0.00      0.00         +0.00  PP
+│  │  ├─ suspend/population                                                    6.00      5.00             —  PP
+│  │  ├─ suspend/incidence                                                     0.00      0.00             —  PP
+│  │  ├─ suspend/value                                                        80.50     71.60             —  PP
+│  │  └─ suspend/selection                                                        —         —             —  PP        no data
+│  ├─ unsuspend                                                                0.00      0.00         +0.00  PP
+│  │  ├─ unsuspend/population                                                  0.00      0.00             —  PP
+│  │  ├─ unsuspend/incidence                                                      —         —             —  PP        no data
+│  │  ├─ unsuspend/lines                                                          —         —             —  PP        no data
+│  │  └─ unsuspend/options                                                     0.00      0.00             —  PP
+│  │     └─ unsuspend/options/core|basic                                          —         —             —  PP        no data
+│  │        ├─ unsuspend/options/core|basic/share                                 —         —             —  PP        no data
+│  │        └─ unsuspend/options/core|basic/priced                                —         —             —  PP        no data
+│  │           ├─ unsuspend/options/core|basic/base                               —         —             —  PP        no data
+│  │           └─ unsuspend/options/core|basic/seats                              —         —             —  PP        no data
+│  │              ├─ unsuspend/options/core|basic/seats/price                     —         —             —  PP        no data
+│  │              └─ unsuspend/options/core|basic/seats/quantity                  —         —             —  PP        no data
+│  ├─ line_added                                                               0.00      0.00         +0.00  PP
+│  │  ├─ line_added/population                                                 5.00      4.00             —  PP
+│  │  ├─ line_added/incidence                                                  0.00      0.00             —  PP
+│  │  ├─ line_added/lines                                                         —         —             —  PP        no data
+│  │  └─ line_added/options                                                    0.00      0.00             —  PP
+│  │     └─ line_added/options/addon|basic                                        —         —             —  PP        no data
+│  │        ├─ line_added/options/addon|basic/share                               —         —             —  PP        no data
+│  │        └─ line_added/options/addon|basic/priced                              —         —             —  PP        no data
+│  │           ├─ line_added/options/addon|basic/base                             —         —             —  PP        no data
+│  │           └─ line_added/options/addon|basic/seats                            —         —             —  PP        no data
+│  │              ├─ line_added/options/addon|basic/seats/price                   —         —             —  PP        no data
+│  │              └─ line_added/options/addon|basic/seats/quantity                —         —             —  PP        no data
+│  ├─ line_stopped                                                             0.00    -20.00        +20.00  PP
+│  │  ├─ line_stopped/population                                               6.00      6.00             —  PP
+│  │  ├─ line_stopped/incidence                                                0.00      0.17             —  PP
+│  │  ├─ line_stopped/value                                                   80.50     59.67             —  PP
+│  │  └─ line_stopped/selection                                                   —      0.34             —  PP
+│  ├─ migration                                                              -10.00      0.00        -10.00  PP
+│  │  ├─ migration/population                                                  5.00      4.00             —  PP
+│  │  ├─ migration/incidence                                                   0.20      0.00             —  PP
+│  │  └─ migration/gap                                                       -10.00         —             —  PP        no data
+│  ├─ seats                                                                   24.00     65.00        -41.00  PP
+│  │  ├─ seats.increase                                                       24.00     65.00        -41.00  PP
+│  │  │  ├─ seats.increase/population                                          6.00      6.00             —  PP
+│  │  │  ├─ seats.increase/incidence                                           0.17      0.33             —  PP
+│  │  │  ├─ seats.increase/quantity                                            2.00      2.50             —  PP
+│  │  │  ├─ seats.increase/price                                              10.83      9.50             —  PP
+│  │  │  └─ seats.increase/selection                                           1.11      1.37             —  PP
+│  │  └─ seats.decrease                                                        0.00      0.00         +0.00  PP
+│  │     ├─ seats.decrease/eligible                                            0.00      0.00         +0.00  PP
+│  │     │  ├─ seats.decrease/eligible/population                              4.00      5.00             —  PP
+│  │     │  ├─ seats.decrease/eligible/incidence                               0.00      0.00             —  PP
+│  │     │  ├─ seats.decrease/eligible/quantity                                   —         —             —  PP        no data
+│  │     │  ├─ seats.decrease/eligible/price                                  11.75      9.40             —  PP
+│  │     │  └─ seats.decrease/eligible/selection                                  —         —             —  PP        no data
+│  │     └─ seats.decrease/not_eligible                                        0.00      0.00         +0.00  PP
+│  │        ├─ seats.decrease/not_eligible/population                          2.00      1.00             —  PP
+│  │        ├─ seats.decrease/not_eligible/incidence                           0.00      0.00             —  PP
+│  │        ├─ seats.decrease/not_eligible/quantity                               —         —             —  PP        no data
+│  │        ├─ seats.decrease/not_eligible/price                               9.00     10.00             —  PP
+│  │        └─ seats.decrease/not_eligible/selection                              —         —             —  PP        no data
+│  ├─ product                                                                  0.00      0.00         +0.00  PP
+│  │  ├─ product/addon                                                         0.00      0.00         +0.00  PP
+│  │  │  ├─ product/addon/population                                           0.00      1.00             —  PP
+│  │  │  └─ product/addon/incidence                                               —      0.00             —  PP
+│  │  ├─ product/core                                                          0.00      0.00         +0.00  PP
+│  │  │  ├─ product/core/population                                            6.00      5.00             —  PP
+│  │  │  └─ product/core/incidence                                             0.00      0.00             —  PP
+│  │  └─ product/suite                                                         0.00      0.00         +0.00  PP
+│  │     ├─ product/suite/population                                           0.00      0.00             —  PP
+│  │     └─ product/suite/incidence                                               —         —             —  PP        no data
+│  └─ tier                                                                     0.00     45.00        -45.00  PP
+│     ├─ tier/basic                                                            0.00     45.00        -45.00  PP
+│     │  ├─ tier/basic/population                                              4.00      5.00             —  PP
+│     │  ├─ tier/basic/incidence                                               0.00      0.20             —  PP
+│     │  └─ tier/basic/moves                                                   0.00     45.00             —  PP
+│     │     └─ tier/basic/moves/pro                                               —     45.00             —  PP
+│     │        ├─ tier/basic/moves/pro/share                                      —      1.00             —  PP
+│     │        └─ tier/basic/moves/pro/gap                                        —     45.00             —  PP
+│     └─ tier/pro                                                              0.00      0.00         +0.00  PP
+│        ├─ tier/pro/population                                                2.00      1.00             —  PP
+│        └─ tier/pro/incidence                                                 0.00      0.00             —  PP
+└─ unspecified                                                                 0.00      7.00         -7.00  PP
+   └─ residual                                                                 0.00      7.00         -7.00  PP

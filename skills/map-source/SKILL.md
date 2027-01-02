@@ -16,7 +16,8 @@ Work through the steps in order. Ask one question at a time and wait for the ans
 
 ## 1. The machine and the store
 
-1. Get the machine file (the `StateMachine` JSON) and the store directory. Create the store if it is new:
+1. Get the machine file (the `StateMachine` JSON) and the store directory. Without a machine file, or with one that
+   has no roles or split declarations yet, run the `declare-machine` skill first. Create the store if it is new:
    `slayer datasources --storage <store> create <connection URL> --ingest`. Put secrets and file paths that differ
    between machines in `${VARIABLE}` references; they are read from the environment.
 2. Inspect what the source holds: `slayer inspect --type dataset --storage <store>` lists the ingested datasets, and

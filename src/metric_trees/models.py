@@ -1,7 +1,9 @@
 """The state machine a metric tree is generated from, and the ledger it produces."""
 
 import datetime as dt
+import re
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import cast
 
@@ -35,7 +37,11 @@ class Movement(StrEnum):
     REACTIVATION = "reactivation"  # re-entry into a valued state
 
 
-RESERVED_NAMES: frozenset[str] = frozenset({RESIDUAL, FX_CHANGES, NET_CHANGE, *Role, *Movement})
+PERIODS_IN_STATE = "periods_in_state"  # a unit's periods since it entered its state, in split conditions
+LINES_COUNT = "lines"  # an account's lines at period start, in split conditions
+RESERVED_NAMES: frozenset[str] = frozenset(
+    {RESIDUAL, FX_CHANGES, NET_CHANGE, PERIODS_IN_STATE, LINES_COUNT, *Role, *Movement}
+)
 
 
 class Grain(StrEnum):
@@ -93,6 +99,13 @@ class State(BaseModel):
     description: str = ""
 
 
+class Event(BaseModel):
+    """A customer event's split declarations: who can take it, and what is counted."""
+
+    eligible: str | None = None  # a SLayer filter expression on the unit's state at period start
+    unit: Level | None = None  # None: the element's default
+
+
 class Transition(BaseModel):
     name: str
     source: str
@@ -100,6 +113,8 @@ class Transition(BaseModel):
     role: Role = Role.ENDOGENOUS
     movement: Movement | None = None  # None: labelled by sign, if the transition moves value at all
     rate_basis: RateBasis = RateBasis.PERIOD_STOCK
+    eligible: str | None = None
+    unit: Level | None = None  # refused: a transition's unit is always the account
     description: str = ""
 
 
@@ -116,12 +131,16 @@ class Term(BaseModel):
     name: str
     role: Role = Role.UNSPECIFIED
     lookup: Lookup | None = None
+    increase: Event | None = None
+    decrease: Event | None = None
     description: str = ""
 
 
 class LineChange(BaseModel):
     name: str
     role: Role = Role.ENDOGENOUS
+    eligible: str | None = None
+    unit: Level | None = None
     description: str = ""
 
 
@@ -143,6 +162,9 @@ class Attribute(BaseModel):
     name: str
     role: Role = Role.UNSPECIFIED
     level: Level | None = None  # None: line when the machine declares lines, else account
+    eligible: str | None = None
+    unit: Level | None = None
+    options: list[str] | None = None  # in order: an ordered choice
     description: str = ""
 
 
@@ -259,7 +281,59 @@ class StateMachine(BaseModel):
             Expression.parse(source=self.value, terms=terms) if self.value else Expression.product(terms=terms)
         )
         self._check_names()
+        self._check_split()
         return self
+
+    def _check_split(self) -> None:
+        """The split declarations: on endogenous elements only, with units and conditions each element allows."""
+        account = {a.name for a in self.attributes_at(Level.ACCOUNT)} | {PERIODS_IN_STATE, LINES_COUNT}
+        line = account | {a.name for a in self.attributes_at(Level.LINE)} | {t.name for t in self.input_terms}
+        allowed = {Level.ACCOUNT: account, Level.LINE: line}
+        for t in self.transitions:
+            if t.unit is not None:
+                raise ValueError(f"Transition {t.name!r}: a transition's unit is always the account; declare none")
+            _check_event(what=f"Transition {t.name!r}", role=t.role, event=Event(eligible=t.eligible), allowed=account)
+        self._check_line_change_events(allowed)
+        self._check_attribute_events(allowed)
+        self._check_term_events(allowed)
+
+    def _check_line_change_events(self, allowed: Mapping[Level, set[str]]) -> None:
+        stopped = self.lines.stopped if self.lines else None
+        for change in self.lines.changes if self.lines else []:
+            fixed = change is not stopped
+            if fixed and change.unit is not None:
+                raise ValueError(f"Line change {change.name!r}: its unit is always the account; declare none")
+            event = Event(eligible=change.eligible, unit=change.unit)
+            unit = Level.ACCOUNT if fixed else change.unit or Level.LINE
+            _check_event(what=f"Line change {change.name!r}", role=change.role, event=event, allowed=allowed[unit])
+
+    def _check_attribute_events(self, allowed: Mapping[Level, set[str]]) -> None:
+        keyed = {k for t in self.tables for k in t.keys}
+        for a in self.attributes:
+            what = f"Attribute {a.name!r}"
+            if a.level is Level.ACCOUNT and a.unit is Level.LINE:
+                raise ValueError(f"{what}: an account attribute cannot have the unit line")
+            if a.options is not None:
+                if a.name not in keyed:
+                    raise ValueError(f"{what}: options are declared only on an attribute a lookup table is keyed by")
+                if a.role is not Role.ENDOGENOUS:
+                    raise ValueError(
+                        f"{what}: split declarations are made only on endogenous elements, not {a.role.value}"
+                    )
+                no_duplicates(kind=f"option of attribute {a.name!r}", names=a.options)
+            unit = a.unit or (Level.ACCOUNT if a.level is Level.ACCOUNT else Level.LINE)
+            event = Event(eligible=a.eligible, unit=a.unit)
+            _check_event(what=what, role=a.role, event=event, allowed=allowed[unit])
+
+    def _check_term_events(self, allowed: Mapping[Level, set[str]]) -> None:
+        for t in self.value_terms:
+            for direction, event in (("increase", t.increase), ("decrease", t.decrease)):
+                if event is None:
+                    continue
+                what = f"Term {t.name!r} {direction}"
+                if t.role is not Role.ENDOGENOUS or t.lookup is not None:
+                    raise ValueError(f"{what}: declared only on an endogenous term the lines carry")
+                _check_event(what=what, role=t.role, event=event, allowed=allowed[event.unit or Level.LINE])
 
     def _check_lookups(self) -> None:
         attributes = {a.name for a in self.attributes}
@@ -299,7 +373,7 @@ class StateMachine(BaseModel):
             raise ValueError(f"Names shared between causes, terms, attributes or tables: {clashes}")
         taken = sorted(n for n in names if n in RESERVED_NAMES)
         if taken:
-            raise ValueError(f"Reserved name(s) used: {taken}")
+            raise ValueError(f"Name(s) {taken} are reserved")
         if any(t.name == FX_RATES for t in self.tables):
             raise ValueError(f"No table can be named {FX_RATES!r}, the exchange-rate dataset's name")
 
@@ -332,7 +406,7 @@ class StateMachine(BaseModel):
         return next((t for t in self.transitions if (t.source, t.target) == (source, target)), None)
 
     def path(self, *, source: str, target: str) -> list[Transition]:
-        """The unique shortest chain of transitions from `source` to `target`; refuses no path or tied paths."""
+        """The shortest chain of transitions from `source` to `target`, the one declared first on a tie."""
         pair = (source, target)
         if pair not in self._paths:
             self._paths[pair] = _shortest_path(transitions=self.transitions, source=source, target=target)
@@ -428,7 +502,7 @@ def _one_transition_per_pair(transitions: list[Transition]) -> None:
 
 
 def _shortest_path(*, transitions: list[Transition], source: str, target: str) -> list[Transition] | str:
-    """Breadth-first from `source`: the unique shortest path to `target`, or why there is none."""
+    """Breadth-first from `source`: the shortest path to `target`, the one declared first on a tie, or why none."""
     leaving: dict[str, list[Transition]] = defaultdict(list)
     for t in transitions:
         leaving[t.source].append(t)
@@ -445,10 +519,32 @@ def _shortest_path(*, transitions: list[Transition], source: str, target: str) -
     found = paths.get(target)
     if found is None:
         return f"no path of declared transitions from {source!r} to {target!r}"
-    if len(found) > 1:
-        tied = sorted(" → ".join(t.name for t in p) for p in found)
-        return f"tied shortest paths from {source!r} to {target!r}: {'; '.join(tied)}"
-    return found[0]
+    position = {t.name: i for i, t in enumerate(transitions)}
+    return min(found, key=lambda p: [position[t.name] for t in p])
+
+
+_STRING = re.compile(r"'(?:[^']|'')*'")
+_NAME = re.compile(r"\b[A-Za-z_]\w*\b(?!\s*\()")
+_KEYWORDS = frozenset(
+    {"and", "or", "not", "in", "is", "null", "true", "false", "like", "ilike", "between", "case", "when", "then"}
+    | {"else", "end", "distinct", "as", "date", "timestamp", "interval", "exists"}
+)
+
+
+def condition_names(condition: str) -> set[str]:
+    """The field names a split condition reads: identifiers outside string literals, no keywords or functions."""
+    text = _STRING.sub(" ", condition).replace('"', " ")
+    return {m.group(0) for m in _NAME.finditer(text) if m.group(0).lower() not in _KEYWORDS}
+
+
+def _check_event(*, what: str, role: Role, event: Event, allowed: set[str]) -> None:
+    if (event.eligible is not None or event.unit is not None) and role is not Role.ENDOGENOUS:
+        raise ValueError(f"{what}: split declarations are made only on endogenous elements, not {role.value}")
+    if event.eligible is None:
+        return
+    unknown = sorted(condition_names(event.eligible) - allowed)
+    if unknown:
+        raise ValueError(f"{what}: the condition {event.eligible!r} names unknown field(s) {unknown}")
 
 
 def no_duplicates(*, kind: str, names: list[str]) -> None:

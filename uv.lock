@@ -570,13 +570,13 @@ name = "metric-trees"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
+    { name = "duckdb" },
     { name = "motley-slayer" },
     { name = "pydantic" },
 ]
 
 [package.dev-dependencies]
 dev = [
-    { name = "duckdb" },
     { name = "lefthook" },
     { name = "motley-slayer" },
     { name = "pytest" },
@@ -586,13 +586,13 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "duckdb", specifier = ">=2.0.1" },
     { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
     { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "duckdb", specifier = ">=2.0.1" },
     { name = "lefthook", specifier = ">=2.3.3" },
     { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
     { name = "pytest", specifier = ">=9.2.0" },
@@ -603,7 +603,7 @@ dev = [
 [[package]]
 name = "motley-slayer"
 version = "2.7.0"
-source = { git = "https://github.com/MotleyAI/slayer?branch=main#f9d54794a15560dda25c6be58c11d877bb1c0dc7" }
+source = { git = "https://github.com/MotleyAI/slayer?branch=main#0c615221c56c79721338707faeed133176f79c04" }
 dependencies = [
     { name = "duckdb" },
     { name = "duckdb-engine" },

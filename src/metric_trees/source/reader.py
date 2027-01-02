@@ -61,8 +61,12 @@ class Source:
     def run(self, query: Query | list[Query]) -> list[Row]:
         return self.runner.run(query)
 
+    def changes(self) -> list[AccountChange]:
+        """Every account change row, in account, date and seq order."""
+        return [self._account(row) for row in self.run(self.queries.account_changes())]
+
     def read(self, *, through: dt.date | None, transition_paths: bool = False, period_steps: bool = False) -> StepLog:
-        accounts = [self._account(row) for row in self.run(self.queries.account_changes())]
+        accounts = self.changes()
         if period_steps:
             accounts = self._period_accounts(accounts)
             steps = [self._step(row, period=True) for row in self.run(self.queries.period_spine())]

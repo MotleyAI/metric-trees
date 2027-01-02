@@ -7,6 +7,8 @@ from pathlib import Path
 
 from pydantic import BaseModel, PrivateAttr, model_validator
 
+from metric_trees.factor_tree import check_split, with_factors
+from metric_trees.factors import Split
 from metric_trees.ledger import Ledger
 from metric_trees.models import NET_CHANGE, NONE_SEGMENT, Grain, Level, Movement, PeriodEntry, Role
 from metric_trees.movements import MovementRule, movement_entries
@@ -21,17 +23,17 @@ class Actual(BaseModel):
     metric: str
     period: dt.date
     segment: str | None = None  # None: the whole node
-    value: float
+    value: float | None  # None: undefined, e.g. a factor without takers
 
 
 class Actuals(BaseModel):
-    """A value per metric, period and segment; 0 inside the periods when no row is given."""
+    """A value per metric, period and segment; 0 inside the periods when no row is given, None for a None row."""
 
     grain: Grain
     periods: list[dt.date]
     values: list[Actual] = []
 
-    _index: dict[tuple[str, dt.date, str | None], float] = PrivateAttr(default_factory=dict)
+    _index: dict[tuple[str, dt.date, str | None], float | None] = PrivateAttr(default_factory=dict)
 
     @model_validator(mode="after")
     def _build(self) -> "Actuals":
@@ -39,7 +41,7 @@ class Actuals(BaseModel):
         return self
 
     def get(self, *, metric: str, period: dt.date, segment: str | None = None) -> float | None:
-        """None outside the periods."""
+        """None outside the periods or where undefined."""
         if period not in self.periods:
             return None
         return self._index.get((metric, period, segment), 0.0)
@@ -71,8 +73,13 @@ def movements_tree(
     )
 
 
-def drivers_tree(*, ledger: Ledger, cut: str | None = None, storage: str | Path | None = None) -> GeneratedTree:
-    """net_change = Σ role, each role = Σ its causes; a cut reads its attribute from `storage`."""
+def drivers_tree(
+    *, ledger: Ledger, split: Split | None = None, cut: str | None = None, storage: str | Path | None = None
+) -> GeneratedTree:
+    """net_change = Σ role, each role = Σ its causes, each item's cause split into the factors of `split` when
+    given; a cut reads its attribute from `storage`."""
+    if split is not None:
+        check_split(ledger=ledger, split=split, cut=cut)
     partitions = _partitions(ledger=ledger, cut=cut, storage=storage)
     causes = ledger.causes
     roles = [r for r in Role if any(c.role is r for c in causes)]
@@ -82,12 +89,16 @@ def drivers_tree(*, ledger: Ledger, cut: str | None = None, storage: str | Path 
         metrics.append(_sum(name=role.value, operands=operands, partitions=partitions, role=role))
     metrics += [Metric(name=c.name, role=c.role, partitions=partitions) for c in causes]
     tree = MetricTree(metrics=metrics)
-    return GeneratedTree(
-        tree=tree,
-        actuals=_actuals(
-            ledger=ledger, tree=tree, entries=ledger.period_entries, leaf=lambda e: e.cause, cut=cut, storage=storage
-        ),
+    actuals = _actuals(
+        ledger=ledger, tree=tree, entries=ledger.period_entries, leaf=lambda e: e.cause, cut=cut, storage=storage
     )
+    if split is None:
+        return GeneratedTree(tree=tree, actuals=actuals)
+    segments = sorted({a.segment for a in actuals.values if a.segment is not None})
+    tree, values, new = with_factors(tree=tree, periods=ledger.periods, segments=segments, split=split)
+    rows = [a for a in actuals.values if a.metric not in new]
+    rows += [Actual(metric=m, period=p, segment=s, value=v) for m, p, s, v in values]
+    return GeneratedTree(tree=tree, actuals=Actuals(grain=actuals.grain, periods=actuals.periods, values=rows))
 
 
 def _sum(*, name: str, operands: list[str], partitions: list[Partition], role: Role = Role.UNSPECIFIED) -> Metric:

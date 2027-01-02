@@ -160,9 +160,10 @@ Conventions the machine does not settle, and the choices taken:
   scenario for all leaves or per leaf.
 - **The machine is the contract:** a state change between two changes that no transition declares is refused, and a
   machine declares at most one transition per state pair. A read with `transition_paths` instead books an undeclared
-  pair along the unique shortest path of declared transitions between its states, refusing a pair with no path or
-  with tied shortest paths. The path is cut at its intermediate unvalued states, each stretch's change going to its
-  last transition, and every transition on it is counted, entry cohorts included, on the step's date: what a change
+  pair along the shortest path of declared transitions between its states, the one declared first on a tie, refusing
+  only a pair with no path. The path is cut at its intermediate unvalued states; a stretch that starts in an
+  unvalued state books its change to its first transition, which creates the value, and every other stretch to its
+  last. Every transition on the path is counted, entry cohorts included, on the step's date: what a change
   log of that path would give, wherever the data determine it.
 - **Grain:** calendar month (default), quarter or year; periods are keyed by their first day and half-open.
 - **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`),
@@ -198,32 +199,14 @@ What it cannot infer:
 
 ## 5. Decomposing customer-driven items
 
-Each customer-driven item is population × rate × value. As arithmetic this always holds; as something to put a
-baseline on it needs care:
-
-- **Population is known:** the machine's state at period start. The work is defining who could act this period
-  (e.g. only accounts with more than one seat can cut seats; annual payers churn only at renewal).
-- **Rate is the customer behaviour,** where the modelled baseline goes.
-- **Value contains the levers.** The € value of a seat added is seats × net price, so split it into the customer's
-  quantity (behavioural baseline) and the net price (plan baseline). Otherwise a price increase is credited to
-  customers expanding more.
-- **Churn value depends on the base:** average value of those at risk × relative size of churners. Only the second
-  factor is a behaviour.
-
-Stylized formulas (customer behaviours in *italics*; net price = price × (1 − discount), in the account's currency):
-
-| Item | Value moved in the period |
-|---|---|
-| Trial starts | *trial starts* (a count; moves no value) |
-| New business | trials started × *share of cohort converting* × *seats on entry* × net price[*product, tier chosen*] |
-| Churn | − at risk × *churn rate* × average value of those at risk × *relative size of churners* |
-| Reactivation | recently churned × *return rate* × *seats on re-entry* × net price[*product, tier chosen*] |
-| Seat increase | active × *share adding seats* × *seats added* × net price per seat |
-| Seat decrease | − active with > 1 seat × *share cutting seats* × *seats cut* × net price per seat |
-| Tier up / down | ± eligible × *share changing tier* × their seats × net price gap[*tier chosen*] |
-| Products added / stopped | ± eligible × *share adding / stopping* × their seats × net price[*product*] |
-
-Multiplying averages is exact only per entity; in aggregate each product hides a mix term.
+Each customer-driven item of a period ledger is split exactly into typed factors: the population known at period
+start, the incidence and selection of those who act, what they choose and how much, and the price given the choice
+and quantity. The factors chain in that fixed order, each a ratio of totals over the units left, so their product
+rebuilds the ledger's amount with no remainder. A value known per unit at period start enters as the population's
+average (moved only by levers) times a selection ratio (behaviour), so a price increase is not credited to customers
+expanding more. The machine declares who can act (`eligible`), the unit counted and the order of options; the split
+is computed by SLayer queries on facts written from the ledger. [factors.md](factors.md) has the factor types, the
+shapes, the derivation from the machine, strata, association, the facts tables and a worked example.
 
 ## 6. Baselines
 
