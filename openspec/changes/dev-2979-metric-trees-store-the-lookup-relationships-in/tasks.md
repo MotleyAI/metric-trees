@@ -52,6 +52,8 @@
 - [x] 3.6 The reader: entity step keys from `levels`, table steps over `levels` spans, the hop `at` at both grains,
       levels and lookups through the stored relationships with explicit aliases, `prev_stopped` before the period
       filter; remove the span stages, `_in_effect` and `_lookup`.
+- [x] 3.7 Refuse attributes and terms named like a change dataset's or `levels`' own field in `models.py`, with a test
+      per name kind in `tests/test_state_machine.py`.
 
 ## 4. Example, docs, skill
 
@@ -66,7 +68,7 @@
 - [ ] 5.1 Merge `origin/main` (DEV-2993 and DEV-2973 merge before this change): `scaffold_datasets` keeps
       DEV-2993's `meta.metric_trees` carry and still writes `levels` last; DEV-2993's scaffold tests that iterate the
       contract datasets expect no `meta` on `levels`; a store built by DEV-2973's `examples/simulate.py` conforms.
-- [ ] 5.2 Once DEV-2831 and DEV-2996 are on SLayer `main`, point `tool.uv.sources` back at `main`, `uv lock`, and
-      see 2.9 pass. The PR does not merge before this.
+- [ ] 5.2 While DEV-2996 is in review, point `tool.uv.sources` at its branch (it contains DEV-2831 via `main`);
+      once it is on SLayer `main`, point back at `main`, `uv lock`, and see 2.9 pass. The PR does not merge before this.
 - [x] 5.3 Profile the read and scaffold paths again and compare with 1.2; report the figures in the PR.
 - [ ] 5.4 Lint, format, type check and the local test scope pass; `openspec validate --strict` passes.

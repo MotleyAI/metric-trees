@@ -15,6 +15,10 @@ RESIDUAL = "residual"
 FX_CHANGES = "fx_changes"  # the revaluation cause of a translated ledger
 FX_RATES = "fx_rates"  # the exchange-rate dataset of a machine that names a currency
 LEVELS = "levels"  # the store's dataset of both levels in effect at each change point
+CHANGE_FIELDS: frozenset[str] = frozenset(  # the fields the change datasets and `levels` define themselves
+    {"account", "line", "date", "seq", "state", "stopped", "recorded_at", "booked_value"}
+    | {"next_date", "next_seq", "line_changed"}
+)
 NET_CHANGE = "net_change"
 NONE_SEGMENT = "(none)"  # the cut segment of a null attribute value; reserved
 
@@ -400,6 +404,10 @@ class StateMachine(BaseModel):
         taken = sorted(n for n in names if n in RESERVED_NAMES)
         if taken:
             raise ValueError(f"Name(s) {taken} are reserved")
+        fields = [*(t.name for t in self.value_terms), *(a.name for a in self.attributes)]
+        taken = sorted(n for n in fields if n in CHANGE_FIELDS)
+        if taken:
+            raise ValueError(f"Name(s) {taken} are fields of the change datasets or {LEVELS!r}")
         if any(t.name == FX_RATES for t in self.tables):
             raise ValueError(f"No table can be named {FX_RATES!r}, the exchange-rate dataset's name")
         if any(t.name == LEVELS for t in self.tables):

@@ -14,7 +14,9 @@ The dataset SHALL declare a range key over `account` and `line` that starts at `
 `(next_date, next_seq)`. It SHALL be defined over the `line_changes` and `account_changes` datasets, so it shows the
 rows visible at the read's `as_of` and needs no rebuilding when the source data changes.
 
-No lookup table SHALL be named `levels`.
+No lookup table SHALL be named `levels`. No attribute or term SHALL share a name with a field the change datasets or
+`levels` define themselves: `account`, `line`, `date`, `seq`, `state`, `stopped`, `recorded_at`, `booked_value`,
+`next_date`, `next_seq` and `line_changed`.
 
 #### Scenario: Both levels at each change point
 - **WHEN** a line is added on Jan 1 with tier `basic`, changes to `pro` on Feb 15, and its account moves from region `emea` to `apac` on Mar 10
@@ -51,6 +53,10 @@ No lookup table SHALL be named `levels`.
 #### Scenario: Table named levels
 - **WHEN** a machine declares a lookup table named `levels`
 - **THEN** loading fails naming `levels` as the levels dataset's name
+
+#### Scenario: Attribute named like a levels field
+- **WHEN** a machine declares an account attribute named `next_date`
+- **THEN** loading fails naming `next_date` as a field of the change datasets or `levels`
 
 ### Requirement: Stored lookup relationships
 The `levels` dataset SHALL declare one relationship per lookup table of the machine, named after the table with the

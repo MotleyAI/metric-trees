@@ -51,8 +51,8 @@ to `scaffold_datasets`; DEV-2973 declares covariate datasets in the source store
 ## Decisions
 
 1. **`motley-slayer` from the DEV-2831 branch until it merges** `(user)`: `tool.uv.sources` names
-   `egor/dev-2831-a-conditioned-relationship-into-a-query-backed`; it goes back to `main` once the branch has merged
-   and DEV-2996 is on `main`.
+   `egor/dev-2831-a-conditioned-relationship-into-a-query-backed`; then from the DEV-2996 branch while it is in
+   review, then from `main`.
 
 2. **DEV-2996 is fixed in SLayer; every table shape gets a stored edge** `(user)`: the user approved filing it.
    Keeping keyless tables on query-scoped edges would define the lookup join twice; skipping SLayer's validation for
@@ -114,6 +114,10 @@ to `scaffold_datasets`; DEV-2973 declares covariate datasets in the source store
     reactivation.
 
 19. **The cut-off is tested for both source forms** `(codex)`: relation-backed and dataset-backed change logs.
+
+20. **The change datasets' own field names are reserved** `(codex)`: an attribute or term named like a field of
+    `account_changes`, `line_changes` or `levels` made SLayer refuse the scaffold or the read with a name collision;
+    the machine now refuses it at load.
 
 ## Risks / Trade-offs
 
