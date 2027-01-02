@@ -1,15 +1,18 @@
 """Period facts and factor splits built from small stores, and readers of their tables and cells."""
 
 import tempfile
+import warnings
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date
 from pathlib import Path
 from typing import cast
 
 import duckdb
+import pytest
 from builders import Row, read, rows_store, saas_machine, saas_translated, simple_machine, small_saas_store
 from pydantic import BaseModel
-from stores import SAAS_STORE
+from slayer.core.errors import AssociatedGrainWarning
+from stores import SAAS_STORE, declare_grouping_fields
 
 from metric_trees import (
     Cell,
@@ -25,6 +28,8 @@ from metric_trees import (
     translate_ledger,
     write_facts,
 )
+from metric_trees.source.queries import Query
+from metric_trees.source.run import Runner, open_store
 
 
 class Built(BaseModel):
@@ -57,11 +62,21 @@ def build(
     return Built(store=store, ledger=ledger, facts=write_facts(ledger=ledger, storage=store, target=target))
 
 
+Fields = Sequence[Mapping[str, str]]  # grouping fields declared in the source store
+
+
 def simple_facts(
-    *, accounts: Iterable[Row], lines: Iterable[Row], through: date | None = None, **updates: object
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    through: date | None = None,
+    fields: Fields = (),
+    **updates: object,
 ) -> Built:
     machine = simple_machine(**updates)
     store = rows_store(machine=machine, accounts=accounts, lines=lines)
+    if fields:
+        declare_grouping_fields(store, *fields)
     return build(machine=machine, store=store, through=through)
 
 
@@ -73,17 +88,27 @@ def saas_facts(
     machine: StateMachine | None = None,
     translated: bool = False,
     through: date | None = None,
+    fields: Fields = (),
 ) -> Built:
     """Fixture-machine rows, the machine naming no currency unless given."""
     machine = machine or saas_machine(currency=None)
     store = small_saas_store(accounts=accounts, lines=lines, tables=tables, machine=machine)
+    if fields:
+        declare_grouping_fields(store, *fields)
     return build(machine=machine, store=store, translated=translated, through=through)
 
 
-def simple_split(*, accounts: Iterable[Row], lines: Iterable[Row], by: Sequence[str] = (), **updates: object) -> Split:
-    machine = simple_machine(**updates)
-    store = rows_store(machine=machine, accounts=accounts, lines=lines)
-    return split(facts=build(machine=machine, store=store).facts, by=by)
+def simple_split(
+    *,
+    accounts: Iterable[Row],
+    lines: Iterable[Row],
+    by: Sequence[str] = (),
+    through: date | None = None,
+    fields: Fields = (),
+    **updates: object,
+) -> Split:
+    built = simple_facts(accounts=accounts, lines=lines, through=through, fields=fields, **updates)
+    return split(facts=built.facts, by=by)
 
 
 def saas_split(
@@ -91,10 +116,13 @@ def saas_split(
     accounts: Iterable[Row],
     lines: Iterable[Row],
     by: Sequence[str] = (),
+    tables: Mapping[str, Iterable[Mapping[str, object]]] | None = None,
     machine: StateMachine | None = None,
     through: date | None = None,
+    fields: Fields = (),
 ) -> Split:
-    return split(facts=saas_facts(accounts=accounts, lines=lines, machine=machine, through=through).facts, by=by)
+    built = saas_facts(accounts=accounts, lines=lines, tables=tables, machine=machine, through=through, fields=fields)
+    return split(facts=built.facts, by=by)
 
 
 def declared(machine: StateMachine, **changes: Mapping[str, object]) -> StateMachine:
@@ -152,6 +180,40 @@ def table(facts: Facts, name: str, *, where: str = "true") -> list[dict[str, obj
 def row(facts: Facts, name: str, **match: object) -> dict[str, object]:
     (found,) = [r for r in table(facts, name) if all(r.get(k) == v for k, v in match.items())]
     return found
+
+
+UNIT_KEYS = {
+    "account_periods": ["account", "period"],
+    "state_periods": ["account", "period", "state"],
+    "cohort_periods": ["account", "cohort", "period"],
+}
+
+
+def eligible_units(facts: Facts, *, item: str, dataset: str = "state_periods") -> list[dict[str, object]]:
+    """The item's saved eligibility metric read with one row per row of its population dataset, as `eligible`."""
+    metric = "eligible__" + item.replace(".", "__")
+    query: Query = {
+        "population": dataset,
+        "dimensions": [f"{dataset}.{k}" for k in UNIT_KEYS[dataset]],
+        "metrics": [{"metric": f"{dataset}.{metric}", "alias": "eligible"}],
+    }
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", AssociatedGrainWarning)
+        return Runner(store=open_store(facts.store), as_of=None).run(query)
+
+
+def eligible_accounts(
+    facts: Facts, *, item: str, period: date, dataset: str = "state_periods", **match: object
+) -> dict[str, object]:
+    """Account → whether its row of the period (and of `match`) is eligible for the item."""
+    rows = eligible_units(facts, item=item, dataset=dataset)
+    kept = [r for r in rows if r["period"] == period and all(r[k] == v for k, v in match.items())]
+    assert len({r["account"] for r in kept}) == len(kept), kept
+    return {str(r["account"]): r["eligible"] for r in kept}
+
+
+def closes(found: Cell) -> bool:
+    return found.sign * found.expression == pytest.approx(found.amount)
 
 
 def fixture_factor_tree(target: Path) -> GeneratedTree:

@@ -1,10 +1,12 @@
 """The SaaS fixture end to end: change log read through SLayer, ledger, translation into the reporting currency,
-trees, grouping, baselines and display; then the period read, its facts and the split into factors."""
+trees, grouping, baselines and display; then the period read, its facts, the split into factors, the trial cohorts
+and the split by account size."""
 
 import datetime as dt
 import json
 import os
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
 
 import duckdb
@@ -110,10 +112,23 @@ def show_split(*, store: Path, facts: Path) -> None:
     print("Period read against the event read: causes that differ")
     for d in align_ledgers(event=event, period=period).differences:
         print(f"  {d.period:%Y-%m}  {d.cause:<14} {d.amount:+,.2f}")
-    result = split(facts=write_facts(ledger=period, storage=store, target=facts))
+    written = write_facts(ledger=period, storage=store, target=facts)
+    result = split(facts=written)
     print()
     print(f"Split into factors, {MONTH:%Y-%m}: cells with takers")
     show_cells(result)
+    print()
+    print(f"line_added by stratum, {MONTH:%Y-%m}")
+    show_counts(c for c in result.cells if c.item == "line_added" and c.period == MONTH)
+    print()
+    print("Cohorts of trial: each anchored transition's takers and incidence")
+    for row in result.cohort_table(anchor="trial"):
+        taken = ", ".join(f"{i.transition} {i.takers} ({shown(i.incidence)})" for i in row.transitions)
+        print(f"  {row.period:%Y-%m}  entered {row.entry_period:%Y-%m}, size {row.size}: {taken}")
+    print()
+    print(f"seats.increase by size, {MONTH:%Y-%m}")
+    by_size = split(facts=written, by=["size"])
+    show_counts(c for c in by_size.cells if c.item == "seats.increase" and c.period == MONTH)
     print()
     drivers = drivers_tree(ledger=period, split=result)
     print(f"Drivers with factors, {MONTH:%Y-%m}, against the previous period")
@@ -121,6 +136,17 @@ def show_split(*, store: Path, facts: Path) -> None:
         tree=drivers.tree, actuals=drivers.actuals, period=MONTH, providers=PROVIDERS, override=Scenario.PREVIOUS_PERIOD
     )
     print(render(evaluated))
+
+
+def show_counts(found: Iterable[Cell]) -> None:
+    for c in found:
+        group = f" [{', '.join(c.group)}]" if c.group else ""
+        population = c.population if c.population is not None else "—"
+        print(f"  {cell_label(c)}{group}  N {population}, T {c.takers}, amount {c.amount:+,.2f}")
+
+
+def shown(value: float | None) -> str:
+    return "—" if value is None else f"{value:,.4g}"
 
 
 def show_cells(result: Split) -> None:
@@ -132,8 +158,7 @@ def show_cells(result: Split) -> None:
             )
             for f in c.factors:
                 where = ", ".join(str(v) for v in (f.entry_period, f.origin, f.option, f.term) if v is not None)
-                shown = "—" if f.value is None else f"{f.value:,.4g}"
-                print(f"      {f.name:<10} {f.type.value:<14} {shown:>10}  {where}")
+                print(f"      {f.name:<10} {f.type.value:<14} {shown(f.value):>10}  {where}")
 
 
 def cell_label(c: Cell) -> str:

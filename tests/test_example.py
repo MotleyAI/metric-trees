@@ -6,7 +6,7 @@ from typing import cast
 
 ROOT = Path(__file__).parent.parent
 SAAS = ROOT / "examples" / "saas"
-DECLARATIONS = {"eligible", "unit", "options", "increase", "decrease"}
+DECLARATIONS = {"eligible", "unit", "options", "increase", "decrease", "anchor"}
 
 
 def test_example_prints_the_golden_output():

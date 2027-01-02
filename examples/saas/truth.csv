@@ -32,3 +32,4 @@ a5,a5-l1,2026-06-03,0,unsuspend,145,reactivation
 a6,a6-l1,2026-02-12,0,conversion,28,new
 a6,a6-l1,2026-05-01,0,cancel,-28,churn
 a6,a6-l1,2026-06-10,0,win_back,28,reactivation
+a7,a7-l1,2026-05-12,0,late_conversion,40,new

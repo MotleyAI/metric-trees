@@ -3,6 +3,7 @@ from datetime import date
 
 import pytest
 from builders import (
+    APR,
     FEB,
     FEB_10,
     JAN,
@@ -10,6 +11,7 @@ from builders import (
     MAY,
     Row,
     acct,
+    anchored_machine,
     funnel_transitions,
     lever_account,
     lever_line,
@@ -26,10 +28,26 @@ from builders import (
     simple_line,
     simple_machine,
     stop,
+    trial_rows,
+    unanchored_rows,
     valued_run_machine,
 )
-from splits import Built, build, cell, cells, declared, factor, saas_facts, saas_split, simple_split, table, value
-from stores import SAAS_STORE, read_csv
+from splits import (
+    Built,
+    build,
+    cell,
+    cells,
+    closes,
+    declared,
+    factor,
+    saas_facts,
+    saas_split,
+    simple_facts,
+    simple_split,
+    table,
+    value,
+)
+from stores import SAAS_STORE, read_csv, size_field
 
 import metric_trees
 from metric_trees import (
@@ -77,6 +95,7 @@ def test_exports():
 
 def test_items_of_the_fixture_machine():
     transitions = ["trial_start", "conversion", "purchase", "cancel", "win_back", "suspend", "unsuspend"]
+    transitions += ["trial_expiry", "late_conversion"]
     lines = ["line_added", "line_stopped", "migration"]
     expected = [*transitions, "seats.increase", "seats.decrease", "product", "tier", *lines]
     assert sorted(i.name for i in items(saas_machine())) == sorted(expected)
@@ -244,6 +263,259 @@ def test_every_taking_falls_in_a_cell():
             counted[(c.item, c.period)] += c.takers
     assert {k: len(v) for k, v in taken.items()} == {k: n for k, n in counted.items() if n}
     assert [(c.item, c.period) for c in result.cells if c.sign * c.expression != pytest.approx(c.amount)] == []
+
+
+# Conditions on the account's lines
+
+ANY_LINE_WITH_SEATS = "count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0"
+FLAT = [{"product": "core", "tier": "basic", "price_version": "v1", "base_fee": "0", "seat_price": "10"}]  # 10 a seat
+
+
+def strata(result: Split, *, item: str, period: date) -> tuple[Cell, Cell]:
+    """The item's eligible and not-eligible cells of the period."""
+    return cell(result, item=item, period=period, eligible=True), cell(result, item=item, period=period, eligible=False)
+
+
+def test_any_line_satisfies():
+    machine = declared(saas_machine(currency=None), line_stopped={"unit": "account", "eligible": ANY_LINE_WITH_SEATS})
+    accounts = [saas_account(account=f"a{i}", on=JAN, state="active") for i in range(5)]
+    lines = [saas_line(account=f"a{i}", on=JAN, seats=2) for i in range(3)]
+    lines += [saas_line(account="a3", line=ln, on=JAN, seats=n) for ln, n in (("l1", 1), ("l2", 2))]
+    lines.append(saas_line(account="a4", on=JAN, seats=1))
+    result = saas_split(accounts=accounts, lines=lines, tables={"price": FLAT}, machine=machine, through=FEB)
+    eligible, other = strata(result, item="line_stopped", period=FEB)
+    assert [(c.population, value(c, "value")) for c in (eligible, other)] == [
+        (4, pytest.approx(18)),
+        (1, pytest.approx(10)),
+    ]
+
+
+def test_no_line_of_a_product():
+    condition = "count(line_periods.*) FILTER (WHERE line_periods.product = 'addon') = 0"
+    machine = declared(saas_machine(currency=None), line_added={"eligible": condition})
+    accounts = [saas_account(account=f"a{i}", on=JAN, state="active") for i in range(3)]
+    lines = [saas_line(account=f"a{i}", on=JAN) for i in range(3)]
+    lines.append(saas_line(account="a0", line="l2", on=JAN, product="addon"))
+    result = saas_split(accounts=accounts, lines=lines, machine=machine, through=FEB)
+    assert [c.population for c in strata(result, item="line_added", period=FEB)] == [2, 1]
+
+
+def line_tested_churn() -> Split:
+    """Active accounts paying annually with 5 seats, monthly with 5 seats, and monthly with 1 seat (worth 30), the
+    last cancelling in March; `cancel` is open to a monthly payer with a line of more than one seat."""
+    condition = f"payment_period <> 'annual' AND {ANY_LINE_WITH_SEATS}"
+    machine = declared(saas_machine(currency=None), cancel={"eligible": condition})
+    held = {"annual": ("annual", 5), "wide": ("monthly", 5), "narrow": ("monthly", 1)}
+    accounts = [
+        acct(account=a, on=JAN, state="active", attributes={"currency": "EUR", "region": "emea", "payment_period": p})
+        for a, (p, _) in held.items()
+    ]
+    accounts.append(saas_account(account="narrow", on=MAR_10, state="churned"))
+    lines = [saas_line(account=a, on=JAN, seats=n) for a, (_, n) in held.items()]
+    return saas_split(accounts=accounts, lines=lines, machine=machine)
+
+
+def test_line_test_beside_an_account_attribute():
+    assert [c.population for c in strata(line_tested_churn(), item="cancel", period=FEB)] == [1, 2]
+
+
+def test_taker_failing_a_line_test():
+    eligible, other = strata(line_tested_churn(), item="cancel", period=MAR)
+    assert [(c.population, c.takers, c.amount) for c in (eligible, other)] == [(1, 0, 0), (2, 1, pytest.approx(-30))]
+
+
+def test_entrant_judged_by_its_lines_at_period_start():
+    machine = declared(saas_machine(currency=None), cancel={"eligible": "count(line_periods.*) > 0"})
+    accounts = [saas_account(account="e", on=on, state=s) for on, s in ((JAN, "lead"), (MAR_5, "active"))]
+    accounts += [
+        saas_account(account="e", on=MAR_20, state="churned"),
+        saas_account(account="a", on=JAN, state="active"),
+    ]
+    lines = [saas_line(account="e", on=MAR_5), saas_line(account="a", on=JAN)]
+    eligible, other = strata(saas_split(accounts=accounts, lines=lines, machine=machine), item="cancel", period=MAR)
+    assert [(c.population, c.takers) for c in (eligible, other)] == [(1, 0), (1, 1)]
+
+
+def test_line_totals_stay_whole():
+    """An eligible account's line that fails the line's part of the condition still counts in the stratum's p̄."""
+    machine = declared(
+        saas_machine(currency=None), seats={"increase": {"unit": "account", "eligible": ANY_LINE_WITH_SEATS}}
+    )
+    accounts = [saas_account(on=JAN, state="active")]
+    lines = [saas_line(line=ln, on=JAN, seats=n, tier=t) for ln, n, t in (("l1", 1, "basic"), ("l2", 2, "pro"))]
+    lines.append(saas_line(line="l2", on=MAR_10, seats=3, tier="pro"))
+    eligible, other = strata(
+        saas_split(accounts=accounts, lines=lines, machine=machine), item="seats.increase", period=MAR
+    )
+    assert (eligible.population, eligible.takers, value(eligible, "price"), eligible.amount) == (
+        1,
+        1,
+        pytest.approx(12.5),
+        pytest.approx(15),
+    )
+    assert other.population == 0
+
+
+# Entry cohorts anchored on an earlier state
+
+
+def anchored_split(
+    rows: tuple[list[Row], list[Row]],
+    *,
+    by: tuple[str, ...] = (),
+    direct: bool = False,
+    late: dict[str, object] | None = None,
+    through: date | None = None,
+    fields: tuple[dict[str, str], ...] = (),
+) -> Split:
+    """Simple-machine rows split under the anchored machine."""
+    machine = anchored_machine(direct=direct, late=late)
+    accounts, lines = rows
+    return simple_split(
+        accounts=accounts,
+        lines=lines,
+        by=by,
+        through=through,
+        fields=fields,
+        states=machine.states,
+        transitions=machine.transitions,
+    )
+
+
+def cohort(found: Cell, entry: date | None) -> tuple[float | None, float | None]:
+    """N and r of one of the cell's cohorts."""
+    return value(found, "population", entry_period=entry), value(found, "incidence", entry_period=entry)
+
+
+def with_unanchored() -> tuple[list[Row], list[Row]]:
+    """`trial_rows` and `unanchored_rows` together."""
+    (entered, entered_lines), (without, other_lines) = trial_rows(), unanchored_rows()
+    return [*entered, *without], [*entered_lines, *other_lines]
+
+
+def test_population_of_an_anchored_transition():
+    found = cell(anchored_split(trial_rows()), item="late_conversion", period=APR)
+    assert (cohort(found, JAN), found.takers, found.amount) == ((3, pytest.approx(1 / 3)), 1, pytest.approx(200))
+    assert [f.entry_period for f in found.factors if f.name == "population"] == [JAN]
+
+
+def test_anchored_cohort_keeps_its_size():
+    result = anchored_split(trial_rows())
+    sizes = [cohort(cell(result, item="late_conversion", period=p), JAN) for p in (JAN, FEB, MAR)]
+    assert sizes == [(3, 0)] * 3
+
+
+def test_transitions_sharing_an_anchor():
+    result = anchored_split(trial_rows())
+    conversion = cell(result, item="conversion", period=JAN)
+    expiry = cell(result, item="trial_expiry", period=FEB)
+    assert [(cohort(c, JAN), c.takers) for c in (conversion, expiry)] == [
+        ((3, pytest.approx(1 / 3)), 1),
+        ((3, pytest.approx(2 / 3)), 2),
+    ]
+
+
+def test_account_without_an_anchor_entry():
+    result = anchored_split(unanchored_rows(), direct=True)
+    found = cell(result, item="late_conversion", period=APR)
+    assert (cohort(found, None), found.takers, found.amount, closes(found)) == ((1, 1), 1, pytest.approx(70), True)
+    assert [f.entry_period for f in found.factors if f.name == "population"] == [None]
+
+
+def test_cohort_without_entry_from_the_period_the_source_is_reached():
+    result = anchored_split(unanchored_rows(), direct=True)
+    found = [cell(result, item="late_conversion", period=p) for p in (FEB, MAR)]
+    assert [(c.population, factor(c, "population", entry_period=None) is None) for c in found] == [
+        (0, True),
+        (1, False),
+    ]
+    assert cohort(found[1], None) == (1, 0)
+
+
+def test_cohorts_with_and_without_entry_in_one_cell():
+    found = cell(anchored_split(with_unanchored(), direct=True), item="late_conversion", period=APR)
+    assert (cohort(found, JAN), cohort(found, None)) == ((3, pytest.approx(1 / 3)), (1, 1))
+    assert (found.takers, found.amount, closes(found)) == (2, pytest.approx(270), True)
+
+
+def test_age_condition_without_an_anchor_entry():
+    result = anchored_split(unanchored_rows(), direct=True, late={"eligible": "periods_in_state <= 3"})
+    eligible, other = strata(result, item="late_conversion", period=APR)
+    assert [(c.population, c.takers, c.amount) for c in (eligible, other)] == [(0, 0, 0), (1, 1, pytest.approx(70))]
+
+
+def test_age_condition_on_the_anchors_cohort():
+    """The age runs from the entry into the anchor: 3 in April, 4 in May."""
+    accounts, lines = trial_rows()
+    accounts.append(acct(account="t2", on=date(2026, 5, 10), state="active", attributes={"region": "emea"}))
+    result = anchored_split((accounts, lines), late={"eligible": "periods_in_state <= 3"})
+    april, may = (strata(result, item="late_conversion", period=p) for p in (APR, MAY))
+    assert [(c.population, c.takers) for c in april] == [(3, 1), (0, 0)]
+    assert [(c.population, c.takers) for c in may] == [(0, 0), (3, 1)]
+
+
+# Cohort table
+
+
+def table_of(
+    result: Split, anchor: str = "trial"
+) -> dict[tuple[tuple[str, ...], date, str], tuple[int, int, float | None]]:
+    """(group, period, transition) → (size, takers, incidence) of the January cohort's rows."""
+    rows = result.cohort_table(anchor=anchor)
+    assert {r.entry_period for r in rows} == {JAN}
+    return {(r.group, r.period, i.transition): (r.size, i.takers, i.incidence) for r in rows for i in r.transitions}
+
+
+def test_cohort_table_of_a_shared_anchor():
+    found = table_of(anchored_split(trial_rows()))
+    transitions = ("conversion", "trial_expiry", "late_conversion")
+    assert set(found) == {((), p, t) for p in (JAN, FEB, MAR, APR) for t in transitions}
+    assert {size for size, _, _ in found.values()} == {3}
+    taken = {k[1:]: v[1:] for k, v in found.items() if v[1]}
+    assert taken == {
+        (JAN, "conversion"): (1, pytest.approx(1 / 3)),
+        (FEB, "trial_expiry"): (2, pytest.approx(2 / 3)),
+        (APR, "late_conversion"): (1, pytest.approx(1 / 3)),
+    }
+    assert found[((), MAR, "late_conversion")] == (3, 0, 0)
+
+
+def test_cohort_table_has_one_row_per_period_and_entry_period():
+    rows = anchored_split(trial_rows()).cohort_table(anchor="trial")
+    found = sorted((r.group, r.period, r.entry_period, r.size) for r in rows)
+    assert found == [((), p, JAN, 3) for p in (JAN, FEB, MAR, APR)]
+
+
+def test_cohort_table_sums_the_strata():
+    result = anchored_split(trial_rows(last_region="apac"), late={"eligible": "region = 'emea'"})
+    eligible, other = strata(result, item="late_conversion", period=APR)
+    assert (cohort(eligible, JAN)[0], cohort(other, JAN)[0]) == (2, 1)
+    assert table_of(result)[((), APR, "late_conversion")] == (3, 1, pytest.approx(1 / 3))
+
+
+def test_cohort_table_per_group():
+    found = table_of(anchored_split(trial_rows(last_region="apac"), by=("region",)))
+    assert {k[0]: v[0] for k, v in found.items()} == {("emea",): 2, ("apac",): 1}
+    assert found[(("emea",), FEB, "trial_expiry")] == (2, 1, pytest.approx(0.5))
+    assert found[(("apac",), FEB, "trial_expiry")] == (1, 1, 1)
+
+
+def test_cohort_table_leaves_out_memberships_without_entry():
+    result = anchored_split(with_unanchored(), direct=True)
+    assert table_of(result)[((), APR, "late_conversion")] == (3, 1, pytest.approx(1 / 3))
+    assert anchored_split(unanchored_rows(), direct=True).cohort_table(anchor="trial") == []
+
+
+def test_cohort_table_of_a_state_that_anchors_nothing_refused():
+    result = anchored_split(trial_rows())
+    with pytest.raises(ValueError, match="active"):
+        _ = result.cohort_table(anchor="active")
+
+
+def test_cohort_table_exports():
+    assert {"CohortRow", "CohortIncidence"} <= set(metric_trees.__all__)
+    (first, *_) = anchored_split(trial_rows()).cohort_table(anchor="trial")
+    assert (type(first).__name__, type(first.transitions[0]).__name__) == ("CohortRow", "CohortIncidence")
 
 
 # Incidence
@@ -731,6 +1003,77 @@ def test_unknown_grouping_attribute_refused():
     accounts, lines = churn_rows()
     with pytest.raises(ValueError, match="plan"):
         _ = simple_split(accounts=accounts, lines=lines, by=["plan"])
+
+
+# Grouping by a field of the facts
+
+
+def test_by_a_grouping_field():
+    accounts, lines = churn_rows()
+    result = simple_split(accounts=accounts, lines=lines, by=["size"], fields=[size_field()])
+    large, small = (cell(result, item="cancel", period=MAR, group=(g,)) for g in ("large", "small"))
+    whole = cell(simple_split(accounts=accounts, lines=lines), item="cancel", period=MAR)
+    assert [(c.population, c.takers, c.amount) for c in (large, small)] == [(3, 1, -100), (1, 0, 0)]
+    assert large.population is not None
+    assert small.population is not None
+    assert (large.population + small.population, large.amount + small.amount) == (whole.population, whole.amount)
+    assert (result.by, result.adds_up("cancel")) == (["size"], True)
+
+
+def test_attribute_and_field_together():
+    accounts, lines = churn_rows(regions=("emea", "emea", "emea", "americas"))
+    result = simple_split(accounts=accounts, lines=lines, by=["region", "size"], fields=[size_field()])
+    found = {c.group: (c.population, c.takers, c.amount) for c in cells(result, item="cancel", period=MAR)}
+    assert found == {("emea", "large"): (2, 1, -100), ("emea", "small"): (1, 0, 0), ("americas", "large"): (1, 0, 0)}
+    assert all(closes(c) for c in result.cells)
+    assert result.adds_up("cancel")
+
+
+def test_line_unit_item_by_a_grouping_field():
+    """An account worth 150 over two lines, one of which adds a seat."""
+    accounts = [saas_account(on=JAN, state="active")]
+    lines = [saas_line(line="l1", on=JAN, seats=4), saas_line(line="l2", on=JAN, seats=7)]
+    lines.append(saas_line(line="l1", on=MAR_10, seats=5))
+    result = saas_split(accounts=accounts, lines=lines, by=["size"], fields=[size_field()])
+    found = cells(result, item="seats.increase", period=MAR)
+    assert [(c.group, c.population, c.takers, c.amount) for c in found] == [(("large",), 2, 1, pytest.approx(10))]
+    assert result.adds_up("seats.increase")
+
+
+def test_account_unit_line_item_by_a_grouping_field_adds_up():
+    accounts = [saas_account(on=JAN, state="active")]
+    lines = [saas_line(line="l1", on=JAN, seats=8), saas_line(line="l2", on=MAR_10, seats=4)]
+    result = saas_split(accounts=accounts, lines=lines, by=["size"], fields=[size_field()])
+    found = cells(result, item="line_added", period=MAR)
+    assert [(c.group, c.population, c.takers, c.amount) for c in found] == [(("large",), 1, 1, pytest.approx(60))]
+    assert result.adds_up("line_added")
+
+
+def test_arrival_by_a_grouping_field():
+    account, line = valued("p", value=300, on=MAR_10)
+    result = simple_split(accounts=[account], lines=[line], by=["size"], fields=[size_field()])
+    found = cells(result, item="purchase", period=MAR)
+    assert [(c.group, value(c, "arrivals"), c.amount) for c in found] == [(("small",), 1, pytest.approx(300))]
+
+
+def test_cohort_item_by_a_grouping_field():
+    """Trial accounts are worth 0 at period start, `t0` 200 once converted."""
+    result = anchored_split(trial_rows(), by=("size",), fields=(size_field(),))
+    found = {c.group: (cohort(c, JAN), c.takers) for c in cells(result, item="late_conversion", period=APR)}
+    assert found == {("small",): ((2, pytest.approx(0.5)), 1), ("large",): ((1, 0), 0)}
+
+
+def test_undeclared_grouping_field_refused():
+    accounts, lines = churn_rows()
+    facts = simple_facts(accounts=accounts, lines=lines, fields=[size_field()]).facts
+    with pytest.raises(ValueError, match="band"):
+        _ = split(facts=facts, by=["band"])
+
+
+def test_grouping_field_of_other_facts_refused():
+    accounts, lines = churn_rows()
+    with pytest.raises(ValueError, match="size"):
+        _ = simple_split(accounts=accounts, lines=lines, by=["size"])
 
 
 # Currency of a split

@@ -52,7 +52,7 @@ def surcharge_steps(*, lines: list[Row], rows: list[Row], as_of: date | None = N
 
 def test_fixture_reads():
     steps = saas_steps()
-    assert {s.account for s in steps.steps} == {"a1", "a2", "a3", "a4", "a5", "a6"}
+    assert {s.account for s in steps.steps} == {"a1", "a2", "a3", "a4", "a5", "a6", "a7"}
     assert {s.line for s in steps.steps} == {
         "a1-l1",
         "a2-l1",
@@ -63,6 +63,7 @@ def test_fixture_reads():
         "a4-l4",
         "a5-l1",
         "a6-l1",
+        "a7-l1",
     }
 
 

@@ -80,9 +80,14 @@ The drivers tree SHALL have a root `net_change` that is the sum of one node per 
 - **THEN** `contract` is a leaf under `controlled`, and neither `seats` nor `discount` is a node
 
 ### Requirement: Per-attribute cut
-A tree MAY be cut by one attribute. A cut tree SHALL take the store and read that attribute's changes from it, as of
-the ledger's as-of date; an uncut tree SHALL read nothing. A cut without a store MUST be refused, and so MUST a cut by
-an attribute the machine does not declare. A period entry SHALL fall in the segment of its attribute value at period
+A tree MAY be cut by one attribute of the machine or by one grouping field of the facts. A tree cut by an attribute
+SHALL take the store and read that attribute's changes from it, as of the ledger's as-of date; an uncut tree SHALL
+read nothing. A cut by an attribute without a store MUST be refused. A tree cut by a grouping field SHALL take the
+facts, those of its split when it has one and else the facts given to it, and read the field on each account's
+row per period: a period entry SHALL fall in the segment of its account's value in its period, and in `(none)`
+where the account has no row. A cut by a grouping field MUST be refused without facts, with facts of another
+ledger, and with facts other than its split's. A cut by a name that is neither an attribute of the machine nor a
+grouping field of the facts MUST be refused, naming it. A period entry SHALL fall in the segment of its attribute value at period
 start; an account or line first appearing during the period, including one that starts and stops within it, SHALL
 use its first value in the period. A null value SHALL fall in the segment `(none)`. Segment totals MUST equal the
 uncut node.
@@ -111,6 +116,22 @@ uncut node.
 - **WHEN** a line's `tier` change recorded after the ledger's as-of date would move it to another segment
 - **THEN** the cut places it by its tier visible at the as-of date
 
+#### Scenario: Cut by a grouping field
+- **WHEN** the facts hold the field `size` and the movements tree is cut by `size` with those facts
+- **THEN** each entry falls in the segment of its account's `size` at the start of its period, and the segments sum to the node in every period
+
+#### Scenario: Cut by a grouping field with a split
+- **WHEN** the drivers tree is cut by `size` with a split grouped by `size` and no facts are given
+- **THEN** it reads `size` from the split's facts
+
+#### Scenario: Cut by a grouping field without facts
+- **WHEN** a tree is cut by `size` with neither a split nor facts
+- **THEN** generation fails saying a cut by `size` needs the facts
+
+#### Scenario: Unknown cut
+- **WHEN** a tree is cut by `plan`, which is neither an attribute of the machine nor a grouping field of the facts
+- **THEN** generation fails naming `plan`
+
 ### Requirement: Actuals series
 The actuals SHALL cover every generated leaf and every segment seen, in every period of the data range, with 0 where nothing was booked. Parents SHALL be the sum of their children. Periods outside the data range SHALL have no actuals. In a tree generated with a split, a factor node SHALL have no actual in a period or segment where the factor is undefined or not given, and a node decomposed by a product SHALL equal that product of its operands, negated where the decomposition says so.
 
@@ -133,7 +154,8 @@ items of a term, SHALL then be decomposed into the split's factors:
 - a term's cause SHALL be the sum of its increase and its decrease;
 - an item with a condition SHALL be the sum of its eligible and its not-eligible stratum;
 - a stratum SHALL be the product of its factors in the chain's order, negated for an item with the sign −;
-- the takers of a cohort-basis item SHALL be the sum over entry periods of N_c × r_c;
+- the takers of a cohort-basis item SHALL be the sum over its cohorts of N_c × r_c, the cohort without entry
+  named `(none)`;
 - a choice then quantity SHALL be the sum over options of s_k × (b̄_k + the sum over terms of p̄_tk × q̄_tk);
 - a choice by origin SHALL be the sum over origins of N_j × r_j × the sum over destinations of s_jk × ḡ_jk.
 
@@ -144,7 +166,7 @@ factor's role. The actual of a factor node SHALL be the factor's value, with no 
 actual of a product or sum node SHALL be that product or sum of its operands, and the item's SHALL remain the
 ledger's amount. A split of facts from another ledger, and a split of a grouped ledger's tree, MUST be refused.
 
-With a cut, the split MUST be grouped by the cut's attribute alone, and is refused otherwise. An item whose cells
+With a cut, the split MUST be grouped by the cut's attribute or grouping field alone, and is refused otherwise. An item whose cells
 add up to its ungrouped cell SHALL have its factors in every segment; any other item SHALL have its factors on the
 whole node only.
 
@@ -183,3 +205,7 @@ whole node only.
 #### Scenario: Cut where cells do not add up
 - **WHEN** the tree is cut by `product` with a split grouped by `product`
 - **THEN** `seats.increase` has factors in every segment, and `line_added` has them on the whole node only
+
+#### Scenario: Cohort without entry
+- **WHEN** an account that never entered `trial` converts by `late_conversion`, anchored on `trial`, and the drivers tree is generated with the split
+- **THEN** the takers of `late_conversion` have a `(none)` cohort node with its population and incidence, and the cause's factors rebuild its amount

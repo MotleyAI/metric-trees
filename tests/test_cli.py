@@ -127,7 +127,7 @@ def test_read_summarises_the_ledger(capsys: pytest.CaptureFixture[str]):
     full = capsys.readouterr().out.splitlines()
     assert main(["read", "--machine", str(MACHINE), "--store", store, "--as-of", "2026-04-01"]) == 0
     early = capsys.readouterr().out.splitlines()
-    assert full[0].startswith("6 accounts, ")
+    assert full[0].startswith("7 accounts, ")
     assert full[1] == "periods 2026-01-01 to 2026-06-01"
     assert early[0] != full[0]
 

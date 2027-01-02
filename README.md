@@ -26,7 +26,7 @@ records which existing formats the vocabulary is taken from. The path from input
 
 ## Example
 
-`examples/saas/` holds a small generic SaaS fixture as a change log: six accounts, a price list, exchange rates and a
+`examples/saas/` holds a small generic SaaS fixture as a change log: seven accounts, a price list, exchange rates and a
 hand-computed ground truth, with a mapping file and the SLayer store scaffolded from it. The example loads the CSV
 files into a temporary DuckDB file, reads them through that store and translates the ledger into the reporting
 currency:
@@ -38,8 +38,8 @@ uv run python examples/saas_tree.py
 ```text
 Movements (account_net), 2026-06 against the previous period
 metric           actual  baseline  contribution  scenario  flags
-net_change       137.00    -54.00       +191.00  PP
-├─ new             0.00      0.00         +0.00  PP
+net_change       137.00    -14.00       +151.00  PP
+├─ new             0.00     40.00        -40.00  PP
 ├─ expansion       0.00      0.00         +0.00  PP
 ├─ contraction   -36.00    -26.00        -10.00  PP
 ├─ churn           0.00    -28.00        +28.00  PP
@@ -95,13 +95,14 @@ machine = StateMachine.model_validate(json.loads(Path("examples/saas/machine_dec
 period = compute_ledger(read_steps(storage=store, machine=machine, period_steps=True))
 ledger = translate_ledger(ledger=period, storage=store)
 facts = write_facts(ledger=ledger, storage=store, target="facts")
-result = split(facts=facts)  # split(facts=facts, by=["region"]) groups the cells
+result = split(facts=facts)  # split(facts=facts, by=["region"]) groups the cells; "size" is a grouping field
 drivers = drivers_tree(ledger=ledger, split=result)  # each item's cause is the product of its factors
 ```
 
 `align_ledgers(event=..., period=...)` says how far the period read's causes differ from the event read's. The
-example's fourth to sixth blocks show the alignment, one month's cells and the drivers tree with factors;
-[docs/factors.md](docs/factors.md) describes the factor types, the shapes and the facts.
+example's fourth to ninth blocks show the alignment, one month's cells, the strata of a condition on the account's
+lines, the trial cohorts shared by three transitions, a split by account size and the drivers tree with factors;
+[docs/factors.md](docs/factors.md) describes the factor types, the shapes, the declarations and the facts.
 
 ## Reading a source
 

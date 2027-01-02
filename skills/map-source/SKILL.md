@@ -48,12 +48,20 @@ Ask, for each contract dataset:
   each account's own currency and translated afterwards.
 - **The shape of each source:** a change log, state intervals, period snapshots, or several changes per day. Anything
   but a change log with the rows wanted needs a transform (section 3).
+- **Groupings the source does not record,** such as account size by value band: each is a grouping field, a SLayer
+  expression over the account's period-start columns (the account attributes, `state`, `value`, `periods_in_state`,
+  `lines`), declared under `meta.metric_trees.account_periods.fields` of the dataset the mapping names for
+  `account_changes` (through transforms, of the dataset the first reads), or, for a relation, in the mapping entry's
+  own `meta`. The scaffold copies it onto `account_changes`, so it survives scaffolding again; declaring it in both
+  places is refused. `write_facts` adds it to the facts, and `split(by=...)` and a tree's `cut` accept it.
 
 Write the answers as a mapping file:
 
 ```json
 {"datasource": "<datasource>", "datasets": {
-  "account_changes": {"relation": "<table>", "columns": {"account": "<column>", "...": "..."}},
+  "account_changes": {"relation": "<table>", "columns": {"account": "<column>", "...": "..."},
+    "meta": {"metric_trees": {"account_periods": {"fields": [
+      {"name": "size", "datatype": "String", "expression": "CASE WHEN value >= 10000 THEN 'large' ELSE 'small' END"}]}}}},
   "fx_rates": {"dataset": "<dataset>", "columns": {"currency": "<field>", "valid_from": "<field>", "rate": "<field>"}}
 }}
 ```

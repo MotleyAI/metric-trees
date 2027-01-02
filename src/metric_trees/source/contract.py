@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from metric_trees.models import FX_RATES, Level, LookupTable, StateMachine
 
 ACCOUNTS = "account_changes"
+META = "metric_trees"  # the part of a dataset's meta metric-trees reads
 LINES = "line_changes"
 CURRENCY, RATE = "currency", "rate"  # fields of the fx_rates dataset
 RECORDED_AT = "recorded_at"

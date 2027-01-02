@@ -23,7 +23,7 @@ class Population(StrEnum):
     """Who could take an item."""
 
     STATE = "state"  # accounts in the transition's source state during the period
-    COHORTS = "cohorts"  # the source state's entry cohorts
+    COHORTS = "cohorts"  # the anchor state's entry cohorts, and the source state's accounts that never entered it
     LINES = "lines"  # lines of accounts in a valued state
     ACCOUNTS = "accounts"  # accounts in a valued state, with a line for a line-held item
 
@@ -39,11 +39,12 @@ class Item(BaseModel):
     shape: Shape
     population: Population | None  # None: arrivals, with no population
     source: str | None = None  # a transition's source state
+    anchor: str | None = None  # an entry-cohort transition's anchor state
     condition: str | None = None  # the declared eligibility condition
 
     @property
-    def field(self) -> str:
-        """The name of its eligibility field on its population's dataset."""
+    def metric(self) -> str:
+        """The name of its eligibility metric on its population's dataset."""
         return "eligible__" + self.name.replace(".", "__")
 
 
@@ -90,6 +91,7 @@ def _transitions(machine: StateMachine) -> list[Item]:
                 shape=shape,
                 population=population,
                 source=t.source,
+                anchor=t.cohort_state,
                 condition=t.eligible,
             )
         )

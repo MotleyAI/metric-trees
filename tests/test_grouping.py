@@ -43,6 +43,8 @@ GROUPED_ORDER = [
     "purchase",
     "lost",
     "regained",
+    "trial_expiry",
+    "late_conversion",
     "line_added",
     "line_stopped",
     "migration",

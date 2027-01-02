@@ -14,7 +14,7 @@ from metric_trees.compare import (
 from metric_trees.display import render
 from metric_trees.evaluate import EvaluatedTree, NodeValue, evaluate
 from metric_trees.expression import Expression
-from metric_trees.factors import Cell, Factor, FactorType, Split, split
+from metric_trees.factors import Cell, CohortIncidence, CohortRow, Factor, FactorType, Split, split
 from metric_trees.facts import Facts, write_facts
 from metric_trees.grouping import group_causes
 from metric_trees.items import Item, PassedThrough, Population, Shape, items
@@ -90,6 +90,8 @@ __all__ = [
     "CauseKind",
     "CauseMapping",
     "Cell",
+    "CohortIncidence",
+    "CohortRow",
     "CohortSize",
     "CohortTransitionCount",
     "Combination",

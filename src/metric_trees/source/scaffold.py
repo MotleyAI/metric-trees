@@ -14,6 +14,7 @@ from metric_trees.source.contract import (
     AS_OF_PLACEHOLDER,
     BOOKED_VALUE,
     LINES,
+    META,
     NO_CUTOFF,
     RECORDED_AT,
     VALID_FROM,
@@ -37,6 +38,7 @@ class DatasetMapping(BaseModel):
     relation: str | None = None
     dataset: str | None = None
     columns: dict[str, str]
+    meta: dict[str, Json] | None = None  # its `metric_trees` part is written onto the contract dataset
 
     @model_validator(mode="after")
     def _one_source(self) -> "DatasetMapping":
@@ -67,7 +69,11 @@ def scaffold_datasets(*, machine: StateMachine, mapping: SourceMapping, storage:
             raise ValueError(
                 f"The mapping of {contract.name!r} names column(s) {missing} that transform {found.dataset!r} lacks"
             )
-        definitions.append(_definition(contract=contract, mapping=found, datasource=mapping.datasource))
+        definition = _definition(contract=contract, mapping=found, datasource=mapping.datasource)
+        carried = _carried_meta(contract=contract.name, entry=found, mapping=mapping, storage=storage)
+        if carried is not None:
+            definition["meta"] = {META: carried}
+        definitions.append(definition)
     store = YAMLStorage(base_dir=str(storage), embeddings=False)
     client = SlayerClient(storage=store)
     for definition in definitions:
@@ -89,6 +95,25 @@ def scaffold_levels(*, machine: StateMachine, storage: str | Path) -> str:
     definition = levels_definition(machine=machine, booked_value=booked_value, datasource=lines.data_source)
     _ = run_sync(SlayerClient(storage=store).create_dataset(definition))
     return LEVELS
+
+
+def _carried_meta(*, contract: str, entry: DatasetMapping, mapping: SourceMapping, storage: str | Path) -> Json | None:
+    """The `metric_trees` meta of the dataset the entry names, followed back through transforms, else the entry's
+    own; refused when both carry one."""
+    own = (entry.meta or {}).get(META)
+    transforms = {t.name: t for t in mapping.transforms}
+    dataset, seen = entry.dataset, set[str]()
+    while dataset in transforms and dataset not in seen:
+        seen.add(dataset)
+        dataset = transforms[dataset].dataset
+    found = None if dataset is None else run_sync(open_store(storage).get_dataset(dataset))
+    named = None if found is None else (found.meta or {}).get(META)
+    if named is not None and own is not None:
+        raise ValueError(
+            f"The mapping of {contract!r} carries {META!r} meta, and so does the dataset {dataset!r} it reads: "
+            + "declare it in one place"
+        )
+    return own if named is None else named
 
 
 def _transform_outputs(*, mapping: SourceMapping, storage: str | Path, taken: set[str]) -> dict[str, list[str]]:
