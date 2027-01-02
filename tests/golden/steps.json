@@ -29,6 +29,11 @@
      "name": "churned",
      "valued": false,
      "description": ""
+    },
+    {
+     "name": "expired",
+     "valued": false,
+     "description": ""
     }
    ],
    "transitions": [
@@ -39,6 +44,7 @@
      "role": "endogenous",
      "movement": null,
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -50,6 +56,7 @@
      "role": "endogenous",
      "movement": "new",
      "rate_basis": "entry_cohort",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -61,6 +68,7 @@
      "role": "endogenous",
      "movement": "new",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -72,6 +80,7 @@
      "role": "endogenous",
      "movement": "churn",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -83,6 +92,7 @@
      "role": "endogenous",
      "movement": "reactivation",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -94,6 +104,7 @@
      "role": "endogenous",
      "movement": "churn",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -105,6 +116,31 @@
      "role": "endogenous",
      "movement": "reactivation",
      "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "trial_expiry",
+     "source": "trial",
+     "target": "expired",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "late_conversion",
+     "source": "expired",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -433,6 +469,42 @@
    {
     "account": "a6",
     "date": "2026-06-10",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-02-05",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-03-05",
+    "seq": 0,
+    "state": "expired",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-05-12",
     "seq": 0,
     "state": "active",
     "attributes": {
@@ -1291,6 +1363,90 @@
       "seat_price": 10.0
      }
     }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-02-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-03-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "expired",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-05-12",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
    }
   ],
   "combinations": [
@@ -1394,6 +1550,11 @@
      "name": "churned",
      "valued": false,
      "description": ""
+    },
+    {
+     "name": "expired",
+     "valued": false,
+     "description": ""
     }
    ],
    "transitions": [
@@ -1404,6 +1565,7 @@
      "role": "endogenous",
      "movement": null,
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1415,6 +1577,7 @@
      "role": "endogenous",
      "movement": "new",
      "rate_basis": "entry_cohort",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1426,6 +1589,7 @@
      "role": "endogenous",
      "movement": "new",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1437,6 +1601,7 @@
      "role": "endogenous",
      "movement": "churn",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1448,6 +1613,7 @@
      "role": "endogenous",
      "movement": "reactivation",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1459,6 +1625,7 @@
      "role": "endogenous",
      "movement": "churn",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1470,6 +1637,31 @@
      "role": "endogenous",
      "movement": "reactivation",
      "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "trial_expiry",
+     "source": "trial",
+     "target": "expired",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "late_conversion",
+     "source": "expired",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -1800,6 +1992,48 @@
    {
     "account": "a6",
     "date": "2026-06-30",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a7",
+    "date": "2026-02-28",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "trial"
+    ]
+   },
+   {
+    "account": "a7",
+    "date": "2026-03-31",
+    "seq": 0,
+    "state": "expired",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "expired"
+    ]
+   },
+   {
+    "account": "a7",
+    "date": "2026-05-31",
     "seq": 0,
     "state": "active",
     "attributes": {
@@ -2520,6 +2754,90 @@
       "seat_price": 10.0
      }
     }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "expired",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-05-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
    }
   ],
   "combinations": [
@@ -2623,6 +2941,11 @@
      "name": "churned",
      "valued": false,
      "description": ""
+    },
+    {
+     "name": "expired",
+     "valued": false,
+     "description": ""
     }
    ],
    "transitions": [
@@ -2633,6 +2956,7 @@
      "role": "endogenous",
      "movement": null,
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -2644,6 +2968,7 @@
      "role": "endogenous",
      "movement": "new",
      "rate_basis": "entry_cohort",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -2655,6 +2980,7 @@
      "role": "endogenous",
      "movement": "new",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -2666,6 +2992,7 @@
      "role": "endogenous",
      "movement": "churn",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -2677,6 +3004,7 @@
      "role": "endogenous",
      "movement": "reactivation",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -2688,6 +3016,7 @@
      "role": "endogenous",
      "movement": "churn",
      "rate_basis": "period_stock",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -2699,6 +3028,31 @@
      "role": "endogenous",
      "movement": "reactivation",
      "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "trial_expiry",
+     "source": "trial",
+     "target": "expired",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "late_conversion",
+     "source": "expired",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
      "eligible": null,
      "unit": null,
      "description": ""
@@ -3027,6 +3381,42 @@
    {
     "account": "a6",
     "date": "2026-06-10",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-02-05",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-03-05",
+    "seq": 0,
+    "state": "expired",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-05-12",
     "seq": 0,
     "state": "active",
     "attributes": {
@@ -3841,6 +4231,90 @@
      "seats": 1.0,
      "discount": 0.0,
      "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-02-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-03-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "expired",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-05-12",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
     },
     "attributes": {
      "currency": "EUR",

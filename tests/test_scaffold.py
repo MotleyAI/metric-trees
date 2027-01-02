@@ -210,7 +210,8 @@ def test_grouping_fields_in_the_mapping_entry(tmp_path: Path):
     mapping = saas_mapping()
     declared = (mapping.datasets["account_changes"].meta or {}).get("metric_trees")
     assert declared == GROUPING_META["metric_trees"]
-    found = dataset(scaffolded_store(tmp_path / "store", database=None, mapping=mapping), "account_changes")
+    store = scaffolded_store(tmp_path / "store", database=tmp_path / "absent.duckdb", mapping=mapping)
+    found = dataset(store, "account_changes")
     assert found is not None
     assert (found.meta or {}).get("metric_trees") == declared
 
