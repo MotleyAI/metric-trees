@@ -29,7 +29,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "main" }
+motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "egor/dev-2831-a-conditioned-relationship-into-a-query-backed" }
 
 [tool.ruff]
 line-length = 120

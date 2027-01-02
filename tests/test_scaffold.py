@@ -64,6 +64,8 @@ from metric_trees.source.contract import VALID_TO, FieldType, contracts
 from metric_trees.source.run import open_store
 
 CONTRACT = ["account_changes", "line_changes", "price", "fx_rates"]
+LEVELS = "levels"
+STORED = [*CONTRACT, LEVELS]
 
 
 def renamed(name: str) -> str:
@@ -112,13 +114,13 @@ def test_scaffolded_store_reads_under_other_names(tmp_path: Path):
 
 def test_fixture_store_is_scaffold_output(tmp_path: Path):
     store = scaffolded_store(tmp_path / "store", database=None)
-    for name in CONTRACT:
+    for name in STORED:
         written, checked_in = dataset(store, name), dataset(SAAS_STORE, name)
         assert written is not None, name
         assert checked_in is not None, name
         assert written.model_dump() == checked_in.model_dump(), name
     datasets = sorted(f.name for f in SAAS_STORE.rglob("*.dataset.yaml"))
-    assert datasets == sorted(f"{name}.dataset.yaml" for name in CONTRACT)
+    assert datasets == sorted(f"{name}.dataset.yaml" for name in STORED)
 
 
 def test_source_without_recorded_at(tmp_path: Path, saas_db: Path):
@@ -303,7 +305,8 @@ def test_transforms_written_first(place: Place):
         machine=saas_machine(), mapping=SourceMapping.model_validate(mapping), storage=place.store
     )
     assert written[:2] == ["line_intervals", "line_log"]
-    assert sorted(written[2:]) == sorted(CONTRACT)
+    assert sorted(written[2:]) == sorted(STORED)
+    assert written[-1] == LEVELS
     assert all(dataset(place.store, name) is not None for name in written)
     assert check_store(storage=place.store, machine=saas_machine()) == []
 

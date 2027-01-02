@@ -220,6 +220,46 @@ def test_stop_then_reactivation_within_a_period():
     assert steps.steps[-1].terms["seats"] == 3
 
 
+def test_stop_later_account_change_and_reactivation():
+    apr_10 = date(2026, 4, 10)
+    accounts = [lever_account(on=JAN), lever_account(on=MAR_20, state="churned"), lever_account(on=apr_10)]
+    lines = [lever_line(on=JAN, seats=5), stop(on=MAR_5, line="l1"), lever_line(on=apr_10, seats=3)]
+    store = lever_store(accounts=accounts, lines=lines, prices=[list_price(price=10)])
+    event = read(storage=store, machine=lever_machine(), as_of=None, through=None)
+    assert [(s.date, s.stopped, s.state) for s in event.steps] == [
+        (JAN, False, "active"),
+        (MAR_5, True, "active"),
+        (apr_10, False, "active"),
+    ]
+    period = lever_period(lines=lines, prices=[list_price(price=10)], accounts=accounts)
+    assert [(s.date, s.stopped, s.state) for s in period.steps] == [
+        (JAN_31, False, "active"),
+        (MAR_31, True, "churned"),
+        (APR_30, False, "active"),
+    ]
+    assert period.steps[-1].terms["seats"] == 3
+
+
+@pytest.mark.parametrize("period_steps", [False, True], ids=["event", "period"])
+def test_line_and_account_rows_sharing_a_point(period_steps: bool):
+    accounts = [lever_account(on=JAN), lever_account(on=MAR_5, region="apac")]
+    lines = [lever_line(on=JAN, seats=5), lever_line(on=MAR_5, seats=6)]
+    store = lever_store(accounts=accounts, lines=lines, prices=[list_price(price=10)])
+    steps = read(storage=store, machine=lever_machine(), as_of=None, through=None, period_steps=period_steps)
+    last = MAR_31 if period_steps else MAR_5
+    assert [(s.date, s.terms["seats"], s.attributes["region"]) for s in steps.steps] == [
+        (JAN_31 if period_steps else JAN, 5, "emea"),
+        (last, 6, "apac"),
+    ]
+
+
+def test_dated_row_in_effect_at_period_end():
+    jan_20 = date(2026, 1, 20)
+    prices = [list_price(price=10), list_price(price=12, valid_from=jan_20)]
+    steps = lever_period(lines=[lever_line(on=JAN, seats=1)], prices=prices)
+    assert prices_and_seats(steps) == [(JAN_31, 1, 12)]
+
+
 @pytest.mark.parametrize("period_steps", [False, True], ids=["event", "period"])
 def test_stopped_row_with_an_unresolved_lookup(period_steps: bool):
     lines = [lever_line(on=JAN, seats=5), stop(on=MAR_5, line="l1")]

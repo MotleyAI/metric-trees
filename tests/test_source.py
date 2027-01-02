@@ -1,3 +1,4 @@
+import json
 import re
 from datetime import date
 from pathlib import Path
@@ -8,17 +9,24 @@ from builders import (
     APR,
     FEB,
     JAN,
+    JAN_20,
     KEYLESS_BY_CAUSE,
     KEYLESS_ROWS,
     MAR,
     MAY,
     Row,
+    acct,
     by_cause,
     dataset_backed_store,
     eur_rates,
     fx_row,
     keyless_machine,
+    lever_account,
+    lever_line,
+    lever_machine,
+    lever_store,
     line_steps,
+    list_price,
     mentions,
     rows_store,
     saas_account,
@@ -390,6 +398,58 @@ def test_keyless_tables():
     steps = read_steps(storage=store, machine=machine)
     assert line_steps(steps, line="main") == [(JAN, 0, False), (MAR, -1, False), (MAY, 0, False)]
     assert by_cause(compute_ledger(steps)) == KEYLESS_BY_CAUSE
+
+
+GOLDEN_STEPS = Path(__file__).parent / "golden" / "steps.json"
+
+
+@pytest.mark.parametrize(
+    ("name", "as_of", "period_steps"),
+    [("event", None, False), ("period", None, True), ("event_as_of_2026-04-01", APR, False)],
+)
+def test_same_steps_as_before(name: str, as_of: date | None, period_steps: bool):
+    golden = json.loads(GOLDEN_STEPS.read_text())[name]
+    assert saas_steps(as_of=as_of, period_steps=period_steps) == StepLog.model_validate(golden)
+
+
+def test_dated_table_step_between_change_points():
+    feb_15 = date(2026, 2, 15)
+    prices = [list_price(price=10), list_price(price=12, valid_from=JAN_20)]
+    lines = [lever_line(on=JAN, seats=1), lever_line(on=feb_15, seats=2)]
+    store = lever_store(accounts=[lever_account(on=JAN)], lines=lines, prices=prices)
+    steps = read_steps(storage=store, machine=lever_machine()).steps
+    assert [(s.date, s.seq, s.terms["seats"], s.lookups["list_price"]["seat_price"]) for s in steps] == [
+        (JAN, 0, 1, 10),
+        (JAN_20, TABLE_SEQ, 1, 12),
+        (feb_15, 0, 2, 12),
+    ]
+
+
+def test_keyless_dated_row_in_effect():
+    feb_20, mar_10 = date(2026, 2, 20), date(2026, 3, 10)
+    rows, machine = KEYLESS_ROWS, keyless_machine()
+    tables = {
+        "list_price": rows["list_price"],
+        "rate_index": [{"valid_from": JAN, "rate": 1.0}, {"valid_from": feb_20, "rate": 2.0}],
+    }
+    lines = [rows["line_changes"][0], rows["line_changes"][0] | {"date": mar_10, "seats": 11}]
+    store = rows_store(machine=machine, accounts=rows["account_changes"], lines=lines, tables=tables)
+    steps = read_steps(storage=store, machine=machine).steps
+    assert [(s.date, s.lookups["rate_index"]["rate"]) for s in steps] == [(JAN, 1.0), (feb_20, 2.0), (mar_10, 2.0)]
+
+
+def test_machine_without_account_attributes():
+    machine = lever_machine(attributes=[a for a in lever_machine().attributes if a.name != "region"])
+    accounts = [acct(on=JAN, state="active"), acct(on=MAR, state="churned")]
+    lines = [lever_line(on=JAN), lever_line(on=FEB, tier="pro")]
+    prices = [list_price(price=10), list_price(tier="pro", price=20)]
+    store = rows_store(machine=machine, accounts=accounts, lines=lines, tables={"list_price": prices})
+    steps = read_steps(storage=store, machine=machine).steps
+    assert [(s.date, s.state, s.attributes["tier"], s.lookups["list_price"]["seat_price"]) for s in steps] == [
+        (JAN, "active", "basic", 10),
+        (FEB, "active", "pro", 20),
+        (MAR, "churned", "pro", 20),
+    ]
 
 
 def test_unresolved_lookup():

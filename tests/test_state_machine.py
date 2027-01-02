@@ -199,6 +199,15 @@ def test_table_named_like_the_rates_dataset_refused():
         _ = saas_machine(tables=tables, value_terms=terms, value=value)
 
 
+def test_table_named_like_the_levels_dataset_refused():
+    base = saas_machine()
+    levels = LookupTable(name="levels", keys=["region"], columns=["factor"])
+    terms = [*base.value_terms, Term(name="regional_factor", lookup=Lookup(table="levels", column="factor"))]
+    tables, value = [*base.tables, levels], f"({base.value}) * regional_factor"
+    with pytest.raises(ValidationError, match=r"(?s)(?=.*'levels')(?=.*levels dataset)"):
+        _ = saas_machine(tables=tables, value_terms=terms, value=value)
+
+
 def test_currency_named():
     machine = saas_machine()
     assert machine.currency == "currency"
