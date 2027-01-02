@@ -67,11 +67,14 @@ _TRANSITION_SHAPES = {
 def items(machine: StateMachine) -> list[Item]:
     """The machine's items in cause order: endogenous transitions, line changes, terms (by direction) and key
     attributes."""
+    return _transitions(machine) + _line_changes(machine) + _terms(machine) + _attributes(machine)
+
+
+def _transitions(machine: StateMachine) -> list[Item]:
     valued = machine.valued_states
-    endogenous = Role.ENDOGENOUS
     out: list[Item] = []
     for t in machine.transitions:
-        if t.role is not endogenous:
+        if t.role is not Role.ENDOGENOUS:
             continue
         shape, sign = _TRANSITION_SHAPES[(t.source in valued, t.target in valued)]
         population = None
@@ -90,32 +93,38 @@ def items(machine: StateMachine) -> list[Item]:
                 condition=t.eligible,
             )
         )
+    return out
+
+
+def _line_changes(machine: StateMachine) -> list[Item]:
     lines = machine.lines
-    if lines is not None:
-        stopped_unit = lines.stopped.unit or Level.LINE
-        changes = [
-            (lines.added, Level.ACCOUNT, 1, Shape.CHOICE_THEN_QUANTITY),
-            (lines.stopped, stopped_unit, -1, Shape.KNOWN_VALUE),
-            (lines.migration, Level.ACCOUNT, 1, Shape.GAP),
-        ]
-        for change, unit, sign, shape in changes:
-            if change is None or change.role is not endogenous:
-                continue
-            population = Population.LINES if unit is Level.LINE else Population.ACCOUNTS
-            out.append(
-                Item(
-                    name=change.name,
-                    cause=change.name,
-                    kind=CauseKind.LINE_CHANGE,
-                    unit=unit,
-                    sign=sign,
-                    shape=shape,
-                    population=population,
-                    condition=change.eligible,
-                )
-            )
+    if lines is None:
+        return []
+    changes = [
+        (lines.added, Level.ACCOUNT, 1, Shape.CHOICE_THEN_QUANTITY),
+        (lines.stopped, lines.stopped.unit or Level.LINE, -1, Shape.KNOWN_VALUE),
+        (lines.migration, Level.ACCOUNT, 1, Shape.GAP),
+    ]
+    return [
+        Item(
+            name=change.name,
+            cause=change.name,
+            kind=CauseKind.LINE_CHANGE,
+            unit=unit,
+            sign=sign,
+            shape=shape,
+            population=_held(unit),
+            condition=change.eligible,
+        )
+        for change, unit, sign, shape in changes
+        if change is not None and change.role is Role.ENDOGENOUS
+    ]
+
+
+def _terms(machine: StateMachine) -> list[Item]:
+    out: list[Item] = []
     for term in machine.input_terms:
-        if term.role is not endogenous:
+        if term.role is not Role.ENDOGENOUS:
             continue
         for direction, sign, event in (("increase", 1, term.increase), ("decrease", -1, term.decrease)):
             unit = (event.unit if event else None) or Level.LINE
@@ -127,12 +136,17 @@ def items(machine: StateMachine) -> list[Item]:
                     unit=unit,
                     sign=sign,
                     shape=Shape.QUANTITY,
-                    population=Population.LINES if unit is Level.LINE else Population.ACCOUNTS,
+                    population=_held(unit),
                     condition=event.eligible if event else None,
                 )
             )
+    return out
+
+
+def _attributes(machine: StateMachine) -> list[Item]:
+    out: list[Item] = []
     for attribute in machine.key_attributes:
-        if attribute.role is not endogenous:
+        if attribute.role is not Role.ENDOGENOUS:
             continue
         unit = attribute.unit or (Level.ACCOUNT if attribute.level is Level.ACCOUNT else Level.LINE)
         out.append(
@@ -143,11 +157,15 @@ def items(machine: StateMachine) -> list[Item]:
                 unit=unit,
                 sign=1,
                 shape=Shape.CHOICE_BY_ORIGIN,
-                population=Population.LINES if unit is Level.LINE else Population.ACCOUNTS,
+                population=_held(unit),
                 condition=attribute.eligible,
             )
         )
     return out
+
+
+def _held(unit: Level) -> Population:
+    return Population.LINES if unit is Level.LINE else Population.ACCOUNTS
 
 
 def passed_causes(*, causes: list[Cause], machine: StateMachine) -> list[Cause]:

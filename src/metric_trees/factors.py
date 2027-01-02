@@ -446,32 +446,12 @@ class _ItemSplit:
         amount: float,
         lines: float,
     ) -> list[Factor]:
-        item, sign = self.item, self.item.sign
-        per_line = item.unit is Level.ACCOUNT and item.kind is not CauseKind.TRANSITION
+        item = self.item
         lines_factor = Factor(name="lines", type=FactorType.QUANTITY, value=_ratio(lines, takers))
         if item.shape is Shape.KNOWN_VALUE:
-            count = lines if item.kind is CauseKind.LINE_CHANGE else takers
-            average = _ratio(
-                _number(row.get("v")), _number(row.get("nl" if item.kind is CauseKind.LINE_CHANGE else "n"))
-            )
-            out = [lines_factor] if per_line else []
-            return out + _selected(
-                name="value",
-                kind=FactorType.KNOWN_VALUE,
-                average=average,
-                own=_ratio(sign * amount, count),
-                takers=takers,
-            )
+            return self._known_value(row=row, takers=takers, amount=amount, lines=lines, lines_factor=lines_factor)
         if item.shape is Shape.QUANTITY:
-            term, quantity = item.cause, _summed(row, "q")
-            out = [lines_factor] if per_line else []
-            held = lines if item.unit is Level.ACCOUNT else takers
-            out.append(Factor(name="quantity", type=FactorType.QUANTITY, value=_ratio(quantity, held), term=term))
-            average = _ratio(_number(row.get("p")), _number(row.get("nl")))
-            own = _ratio(sign * amount, quantity)
-            return out + _selected(
-                name="price", kind=FactorType.PRICE, average=average, own=own, takers=takers, term=term
-            )
+            return self._quantity(row=row, takers=takers, amount=amount, lines=lines, lines_factor=lines_factor)
         if item.shape is Shape.GAP:
             return [Factor(name="gap", type=FactorType.AMOUNT, value=_ratio(amount, takers))]
         if item.shape is Shape.CHOICE_THEN_QUANTITY:
@@ -479,6 +459,28 @@ class _ItemSplit:
         if item.shape is Shape.CHOICE_BY_ORIGIN:
             return self._moves(origins=extras["origins"].get(key, []), moves=extras["moves"].get(key, []))
         return []
+
+    def _per_line(self, lines_factor: Factor) -> list[Factor]:
+        """Lines per taker, for an account-unit item whose takings are per line."""
+        item = self.item
+        return [lines_factor] if item.unit is Level.ACCOUNT and item.kind is not CauseKind.TRANSITION else []
+
+    def _known_value(self, *, row: Row, takers: int, amount: float, lines: float, lines_factor: Factor) -> list[Factor]:
+        on_lines = self.item.kind is CauseKind.LINE_CHANGE
+        average = _ratio(_number(row.get("v")), _number(row.get("nl" if on_lines else "n")))
+        own = _ratio(self.item.sign * amount, lines if on_lines else takers)
+        return self._per_line(lines_factor) + _selected(
+            name="value", kind=FactorType.KNOWN_VALUE, average=average, own=own, takers=takers
+        )
+
+    def _quantity(self, *, row: Row, takers: int, amount: float, lines: float, lines_factor: Factor) -> list[Factor]:
+        term, quantity = self.item.cause, _summed(row, "q")
+        held = lines if self.item.unit is Level.ACCOUNT else takers
+        out = self._per_line(lines_factor)
+        out.append(Factor(name="quantity", type=FactorType.QUANTITY, value=_ratio(quantity, held), term=term))
+        average = _ratio(_number(row.get("p")), _number(row.get("nl")))
+        own = _ratio(self.item.sign * amount, quantity)
+        return out + _selected(name="price", kind=FactorType.PRICE, average=average, own=own, takers=takers, term=term)
 
     def _ordered(self) -> bool:
         attributes = {a.name: a for a in self.machine.attributes}

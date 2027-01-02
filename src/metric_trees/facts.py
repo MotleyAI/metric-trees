@@ -392,20 +392,26 @@ class _Builder:
                 amounts = entries[(b.entity_id, b.period, item.cause)]
                 taken = self._transition_takings(item=item, account=b.entity_id, period=b.period, amounts=amounts)
                 rows += [_record(r, {"state": item.source, "entry_period": b.entry_period}) for r in taken]
-        for c in self.ledger.line_changes_booked:
-            item = self.items.get(c.change)
-            if item is not None:
-                amount = entries[(c.entity_id, c.period, c.change)].get(c.line_id, 0.0)
-                row = self._taking(item=item, account=c.entity_id, line=c.line_id, period=c.period, amount=amount)
-                if item.shape is Shape.CHOICE_THEN_QUANTITY:
-                    row.update(self._entry(account=c.entity_id, line=c.line_id, period=c.period, amount=amount))
-                rows.append(row)
+        rows += self._line_change_takings(entries)
         by_cause = {i.cause: i for i in self.items.values() if i.kind in (CauseKind.TERM, CauseKind.ATTRIBUTE)}
         for (account, period, cause), lines in entries.items():
             if cause in by_cause:
                 for line, amount in sorted(lines.items()):
                     rows.append(self._in_state(account=account, line=line, period=period, cause=cause, amount=amount))
         self._check_closure(rows)
+        return rows
+
+    def _line_change_takings(self, entries: Mapping[tuple[str, dt.date, str], Mapping[str, float]]) -> list[Record]:
+        rows: list[Record] = []
+        for c in self.ledger.line_changes_booked:
+            item = self.items.get(c.change)
+            if item is None:
+                continue
+            amount = entries[(c.entity_id, c.period, c.change)].get(c.line_id, 0.0)
+            row = self._taking(item=item, account=c.entity_id, line=c.line_id, period=c.period, amount=amount)
+            if item.shape is Shape.CHOICE_THEN_QUANTITY:
+                row.update(self._entry(account=c.entity_id, line=c.line_id, period=c.period, amount=amount))
+            rows.append(row)
         return rows
 
     def _taking(self, *, item: Item, account: str, line: str | None, period: dt.date, amount: float) -> Record:

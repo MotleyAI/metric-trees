@@ -60,7 +60,10 @@ Ask these for every endogenous transition, line change, key attribute and term.
 
    A condition may name the account attributes, `periods_in_state` (periods since the unit entered its state; the
    cohort age for an entry-cohort basis) and `lines` (the account's lines at period start), and for a line-unit
-   item also the line attributes and the non-lookup terms. A term's two directions are separate events, declared as
+   item also the line attributes and the non-lookup terms. An account that enters a transition's source state during
+   the period is in its population too, judged at period start with `periods_in_state` 0: ask whether such an
+   account can take the event in the same period (can a new customer cancel in its first month?), and write the
+   condition so it says so. A term's two directions are separate events, declared as
    `increase` and `decrease`. Default: no condition, everyone in the source state is eligible.
 2. **The unit of each event:** whether the business decides it per account or per line. A source may draw one event
    per account and period and then pick a line (one cancellation request cutting several lines); that event is per

@@ -87,21 +87,22 @@ class _Builder:
 
     def build(self) -> None:
         for item in self.items.values():
-            if item.shape is Shape.INCIDENCE_ONLY:
-                continue
-            if item.kind is CauseKind.TERM:
-                role = self.causes[item.cause].role
-                self._operand(item.cause, Operator.SUM, item.name, role=role)
-                self.roles[item.name] = role
-            if self.grouped is not None and self.grouped.adds_up(item.name):
-                self.segmented.add(item.name)
-            for cell in self.split.cells:
-                if cell.item == item.name:
-                    self._cell(item, cell, segment=None)
-            if self.grouped is not None:
-                for cell in self.grouped.cells:
-                    if cell.item == item.name:
-                        self._cell(item, cell, segment=cell.group[0])
+            if item.shape is not Shape.INCIDENCE_ONLY:
+                self._item(item)
+
+    def _item(self, item: Item) -> None:
+        if item.kind is CauseKind.TERM:
+            role = self.causes[item.cause].role
+            self._operand(item.cause, Operator.SUM, item.name, role=role)
+            self.roles[item.name] = role
+        for cell in (c for c in self.split.cells if c.item == item.name):
+            self._cell(item, cell, segment=None)
+        if self.grouped is None:
+            return
+        if self.grouped.adds_up(item.name):
+            self.segmented.add(item.name)
+        for cell in (c for c in self.grouped.cells if c.item == item.name):
+            self._cell(item, cell, segment=cell.group[0])
 
     def _node(self, name: str, *, role: Role = Role.UNSPECIFIED) -> None:
         if name not in self.order:
@@ -159,24 +160,27 @@ class _Builder:
             self._factor(name, value=_value(cell, "arrivals"), role=Role.ENDOGENOUS, key=key)
             return [name]
         if item.population is Population.COHORTS:
-            takers = f"{stratum}/takers"
-            for f in cell.factors:
-                if f.name == "population" and f.entry_period is not None:
-                    cohort = f"{stratum}/{f.entry_period}"
-                    self._operand(takers, Operator.SUM, cohort)
-                    self.collections.add(takers)
-                    for name in ("population", "incidence"):
-                        found = cell.factor(name, entry_period=f.entry_period)
-                        self._operand(cohort, Operator.PRODUCT, f"{cohort}/{name}")
-                        self._factor(
-                            f"{cohort}/{name}", value=found.value if found else None, role=_role(name), key=key
-                        )
-            return [takers]
+            return [self._cohort_takers(cell=cell, stratum=stratum, key=key)]
         names = [f"{stratum}/population", f"{stratum}/incidence"]
         for name in names:
             leaf = name.rsplit("/", 1)[-1]
             self._factor(name, value=_value(cell, leaf), role=_role(leaf), key=key)
         return names
+
+    def _cohort_takers(self, *, cell: Cell, stratum: str, key: tuple[dt.date, str | None]) -> str:
+        """The takers node: a sum over entry cohorts of population × incidence."""
+        takers = f"{stratum}/takers"
+        for f in cell.factors:
+            if f.name != "population" or f.entry_period is None:
+                continue
+            cohort = f"{stratum}/{f.entry_period}"
+            self._operand(takers, Operator.SUM, cohort)
+            self.collections.add(takers)
+            for name in ("population", "incidence"):
+                found = cell.factor(name, entry_period=f.entry_period)
+                self._operand(cohort, Operator.PRODUCT, f"{cohort}/{name}")
+                self._factor(f"{cohort}/{name}", value=found.value if found else None, role=_role(name), key=key)
+        return takers
 
     def _choices(self, *, cell: Cell, stratum: str, key: tuple[dt.date, str | None]) -> None:
         lines = f"{stratum}/lines"

@@ -78,8 +78,9 @@ def test_written_and_loaded(tmp_path: Path):
 
 
 def test_event_ledger_refused(tmp_path: Path):
+    ledger = saas_ledger()
     with pytest.raises(ValueError, match="period read"):
-        _ = write_facts(ledger=saas_ledger(), storage=SAAS_STORE, target=tmp_path)
+        _ = write_facts(ledger=ledger, storage=SAAS_STORE, target=tmp_path)
 
 
 def test_grouped_ledger_refused(tmp_path: Path):
@@ -338,8 +339,9 @@ def test_null_in_a_condition():
 
 def test_unparseable_condition_refused():
     machine = declared(saas_machine(currency=None), cancel={"eligible": "payment_period ="})
+    accounts, lines = [active()], [saas_line(on=JAN)]
     with pytest.raises(ValueError, match="cancel"):
-        _ = saas_facts(accounts=[active()], lines=[saas_line(on=JAN)], machine=machine, through=FEB)
+        _ = saas_facts(accounts=accounts, lines=lines, machine=machine, through=FEB)
 
 
 def test_entry_line_without_a_period_start_row():

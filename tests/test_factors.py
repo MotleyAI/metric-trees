@@ -602,8 +602,9 @@ def test_cell_closes():
 
 
 def test_cell_that_does_not_close_refused():
+    data = churn_factors(-50)
     with pytest.raises(ValueError, match=mentions("cancel", MAR, "emea", "eligible")):
-        _ = Cell.model_validate(churn_factors(-50))
+        _ = Cell.model_validate(data)
 
 
 # Factor types and roles
@@ -652,7 +653,8 @@ def test_by_region():
         (3, 1, -100),
         (1, 0),
     )
-    assert emea.population is not None and americas.population is not None
+    assert emea.population is not None
+    assert americas.population is not None
     assert (emea.population + americas.population, emea.amount + americas.amount) == (whole.population, whole.amount)
     assert result.adds_up("cancel")
 

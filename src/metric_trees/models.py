@@ -3,6 +3,7 @@
 import datetime as dt
 import re
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from enum import StrEnum
 from typing import cast
 
@@ -292,6 +293,11 @@ class StateMachine(BaseModel):
             if t.unit is not None:
                 raise ValueError(f"Transition {t.name!r}: a transition's unit is always the account; declare none")
             _check_event(what=f"Transition {t.name!r}", role=t.role, event=Event(eligible=t.eligible), allowed=account)
+        self._check_line_change_events(allowed)
+        self._check_attribute_events(allowed)
+        self._check_term_events(allowed)
+
+    def _check_line_change_events(self, allowed: Mapping[Level, set[str]]) -> None:
         stopped = self.lines.stopped if self.lines else None
         for change in self.lines.changes if self.lines else []:
             fixed = change is not stopped
@@ -300,6 +306,8 @@ class StateMachine(BaseModel):
             event = Event(eligible=change.eligible, unit=change.unit)
             unit = Level.ACCOUNT if fixed else change.unit or Level.LINE
             _check_event(what=f"Line change {change.name!r}", role=change.role, event=event, allowed=allowed[unit])
+
+    def _check_attribute_events(self, allowed: Mapping[Level, set[str]]) -> None:
         keyed = {k for t in self.tables for k in t.keys}
         for a in self.attributes:
             what = f"Attribute {a.name!r}"
@@ -312,6 +320,8 @@ class StateMachine(BaseModel):
             unit = a.unit or (Level.ACCOUNT if a.level is Level.ACCOUNT else Level.LINE)
             event = Event(eligible=a.eligible, unit=a.unit)
             _check_event(what=what, role=a.role, event=event, allowed=allowed[unit])
+
+    def _check_term_events(self, allowed: Mapping[Level, set[str]]) -> None:
         for t in self.value_terms:
             for direction, event in (("increase", t.increase), ("decrease", t.decrease)):
                 if event is None:

@@ -141,9 +141,9 @@ net_change                                                           110.00     
 │  │              └─ purchase/core|basic/seats/quantity                   —         —             —  PP        no data
 │  ├─ cancel                                                           0.00      0.00         +0.00  PP
 │  │  ├─ cancel/eligible                                               0.00      0.00         +0.00  PP
-│  │  │  ├─ cancel/eligible/population                                 3.00      2.00             —  PP
+│  │  │  ├─ cancel/eligible/population                                 4.00      3.00             —  PP
 │  │  │  ├─ cancel/eligible/incidence                                  0.00      0.00             —  PP
-│  │  │  ├─ cancel/eligible/value                                    111.00     94.00             —  PP
+│  │  │  ├─ cancel/eligible/value                                     83.25     62.67             —  PP
 │  │  │  └─ cancel/eligible/selection                                     —         —             —  PP        no data
 │  │  └─ cancel/not_eligible                                           0.00      0.00         +0.00  PP
 │  │     ├─ cancel/not_eligible/population                             2.00      2.00             —  PP
@@ -168,9 +168,9 @@ net_change                                                           110.00     
 │  │     ├─ win_back/not_eligible/incidence                               —         —             —  PP        no data
 │  │     └─ win_back/not_eligible/lines                                   —         —             —  PP        no data
 │  ├─ suspend                                                          0.00      0.00         +0.00  PP
-│  │  ├─ suspend/population                                            5.00      4.00             —  PP
+│  │  ├─ suspend/population                                            6.00      5.00             —  PP
 │  │  ├─ suspend/incidence                                             0.00      0.00             —  PP
-│  │  ├─ suspend/value                                                96.60     89.50             —  PP
+│  │  ├─ suspend/value                                                80.50     71.60             —  PP
 │  │  └─ suspend/selection                                                —         —             —  PP        no data
 │  ├─ unsuspend                                                        0.00      0.00         +0.00  PP
 │  │  ├─ unsuspend/population                                          0.00      0.00             —  PP

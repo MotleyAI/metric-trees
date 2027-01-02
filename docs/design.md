@@ -160,9 +160,10 @@ Conventions the machine does not settle, and the choices taken:
   scenario for all leaves or per leaf.
 - **The machine is the contract:** a state change between two changes that no transition declares is refused, and a
   machine declares at most one transition per state pair. A read with `transition_paths` instead books an undeclared
-  pair along the unique shortest path of declared transitions between its states, refusing a pair with no path or
-  with tied shortest paths. The path is cut at its intermediate unvalued states, each stretch's change going to its
-  last transition, and every transition on it is counted, entry cohorts included, on the step's date: what a change
+  pair along the shortest path of declared transitions between its states, the one declared first on a tie, refusing
+  only a pair with no path. The path is cut at its intermediate unvalued states; a stretch that starts in an
+  unvalued state books its change to its first transition, which creates the value, and every other stretch to its
+  last. Every transition on the path is counted, entry cohorts included, on the step's date: what a change
   log of that path would give, wherever the data determine it.
 - **Grain:** calendar month (default), quarter or year; periods are keyed by their first day and half-open.
 - **Ground truth:** `compare_ledger` checks a ledger against an external record of true causes, per step (`atomic`),

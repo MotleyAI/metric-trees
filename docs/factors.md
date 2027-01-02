@@ -21,7 +21,7 @@ Each factor has one type, and the type fixes its role and its form in the split:
 
 | Type | What it describes | Factor | Role |
 |---|---|---|---|
-| Population | units that could take the event, known at period start | N | none |
+| Population | units that could take the event in the period | N | none |
 | Arrivals | events with no countable population (purchases from `lead`) | count T | endogenous |
 | Incidence | whether an eligible unit takes the event | r = T ÷ N | endogenous |
 | Selection | which units take it, where each one's value at stake is known | ρ = takers' average ÷ population's average | endogenous |
@@ -41,12 +41,12 @@ more or less than average.
 Every customer event type is one item, derived from the machine. Controlled and exogenous causes, the residual and
 `fx_changes` are passed through with their exact amounts.
 
-| Item | Name | Unit | Population at period start | Shape | Sign |
+| Item | Name | Unit | Population | Shape | Sign |
 |---|---|---|---|---|---|
-| Transition from an unvalued state into a valued one | the transition's | account | accounts in the source state | choice then quantity | + |
-| Transition from a valued state into an unvalued one | the transition's | account | accounts in the source state | known value | − |
-| Transition between two valued states | the transition's | account | accounts in the source state | gap | + |
-| Transition between two unvalued states | the transition's | account | accounts in the source state | incidence only | + |
+| Transition from an unvalued state into a valued one | the transition's | account | accounts in the source state during the period | choice then quantity | + |
+| Transition from a valued state into an unvalued one | the transition's | account | accounts in the source state during the period | known value | − |
+| Transition between two valued states | the transition's | account | accounts in the source state during the period | gap | + |
+| Transition between two unvalued states | the transition's | account | accounts in the source state during the period | incidence only | + |
 | Endogenous non-lookup term, rising | `<term>.increase` | declared | lines of accounts in a valued state | quantity | + |
 | Endogenous non-lookup term, falling | `<term>.decrease` | declared | lines of accounts in a valued state | quantity | − |
 | Endogenous key attribute | the attribute's | declared | lines of accounts in a valued state, per origin | choice by origin | + |
@@ -55,8 +55,12 @@ Every customer event type is one item, derived from the machine. Controlled and 
 | Migration | the line change's | account | accounts in a valued state | gap | + |
 
 A transition out of the machine's initial state has no population: its takers are arrivals. A transition with an
-entry-cohort basis takes the entry cohorts of its source state as its population. With the unit `account`, a term,
-attribute or stopped-line item counts the accounts in a valued state that have a line.
+entry-cohort basis takes the entry cohorts of its source state as its population. Any other transition's population is
+every account in its source state during the period: those in it at period start, and those entering it along their
+period's path of transitions, each counted once. An entrant is judged by its attributes, lines and value at period
+start, with `periods_in_state` 0, so an account that purchases and cancels in one month is in `cancel`'s population with
+a value of 0. Every other item's population is judged at period start. With the unit `account`, a term, attribute or
+stopped-line item counts the accounts in a valued state that have a line.
 
 The factors chain in a fixed order, population → incidence → selection or choice → quantity given the choice → price
 given the choice and quantity. Each is a ratio of totals over the units left at that point, so the product
@@ -97,9 +101,14 @@ change in every period.
 - **Zero population average.** Where v̄ or p̄ is 0 and there are takers, the average and its selection ratio are
   replaced by one factor, the takers' own average, of the average's type.
 - **Signs.** Factors are positive where they can be; the item carries the sign. A gap is signed.
-- **Netting at period grain.** Takers are units with a taking in the period, always counted in the opening
-  population. A change undone within the period is invisible at period grain, so incidence is net. `align_ledgers`
-  says how far the period read's causes differ from the event read's.
+- **Netting at period grain.** Takers are units with a taking in the period, always counted in their item's
+  population: a transition's taker that entered the source state during the period is there as an entrant. A change
+  undone within the period is invisible at period grain, so incidence is net. An account that enters a valued state
+  and moves on within the period books the value to the transition that created it: lead → `monthly` → `annual` in
+  one month books the line's value to `purchase`, while `to_annual` counts the account as a taker with an amount of 0.
+  `align_ledgers` says how far the period read's causes differ from the event read's.
+- **Every taking falls in a cell.** Without a grouping, the split checks that each item's cells hold all its
+  takings, so a history the machine allows is never dropped or refused.
 
 ## Declaring the split
 
@@ -116,7 +125,8 @@ their defaults:
 
 - `eligible`, on a transition, a line change, an attribute and each direction of a term: a SLayer filter expression
   on the unit's state at period start. It may name the account attributes, `periods_in_state` (periods since the unit
-  entered its state; the cohort age for an entry-cohort basis) and `lines` (the account's lines at period start), and
+  entered its state; 0 for an account entering a transition's source state during the period; the cohort age for an
+  entry-cohort basis) and `lines` (the account's lines at period start), and
   for a line-unit item also the line attributes and the non-lookup terms. A null counts as not eligible.
 - `unit`, `line` or `account`, on the stopped line change, an attribute and each direction of a term. A transition and
   the added and migration line changes are always per account.
@@ -167,11 +177,14 @@ facts are derived and rebuildable: writing replaces the target's facts.
 | Table | One row per | Columns |
 |---|---|---|
 | `account_periods` | account and period, from its first change | state, account attributes, value, `periods_in_state` and `lines` at period start |
+| `state_periods` | account, period and state it was in during the period: at period start, and each state its booked transitions entered | `entered`, and the account's columns at period start, with `periods_in_state` 0 for an entered state |
 | `line_periods` | line present at period start, and period | the account's columns, line attributes, non-lookup terms, value, `price__<term>` |
 | `cohort_periods` | entry into a cohort source state, and period from the entry | entry period, age, account attributes at entry |
-| `takings` | account, line, period and item taken | amount, `at_start`, `quantity__<term>`, destination, choice, base and `price__<term>` on entry, cohort keys |
+| `takings` | account, line, period and item taken | amount, `at_start`, `quantity__<term>`, destination, choice, base and `price__<term>` on entry, a transition's source state, cohort keys |
 
-Each item with a population has an `eligible__<item>` field on its population's dataset. The split is a set of SLayer
+Each item with a population has an `eligible__<item>` field on its population's dataset: `state_periods` for a
+transition's source state, `cohort_periods` for an entry cohort, `account_periods` or `line_periods` for the rest. A
+transition's takings join their source state's `state_periods` row. The split is a set of SLayer
 queries on these datasets, so any other question about who could act and who did is one too.
 
 ## Worked example
