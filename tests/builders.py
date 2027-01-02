@@ -1094,3 +1094,63 @@ def shape_steps(*, keys: str, dated: bool, period_steps: bool) -> StepLog:
         tables={"list_price": shape_prices(keys=keys, dated=dated)},
     )
     return read(storage=store, machine=machine, as_of=None, through=None, period_steps=period_steps)
+
+
+# A cohort anchored on an earlier state
+
+
+def anchored_machine(
+    *,
+    base: StateMachine | None = None,
+    anchor: str | None = "trial",
+    direct: bool = False,
+    retrial: bool = False,
+    late: Mapping[str, object] | None = None,
+) -> StateMachine:
+    """The machine (the simple one by default) with the state `expired`, `trial_expiry` (trial → expired) and
+    `late_conversion` (expired → active, anchored on `anchor`, `late` merged in), both entry-cohort; `direct` adds
+    `lead_expiry` (lead → expired) and `retrial` adds `retrial` (expired → trial)."""
+    data: dict[str, object] = (base or simple_machine()).model_dump()
+    cohort: Row = {"rate_basis": "entry_cohort"}
+    conversion: Row = {"name": "late_conversion", "source": "expired", "target": "active", "movement": "new"}
+    added: list[Row] = [
+        {"name": "trial_expiry", "source": "trial", "target": "expired"} | cohort,
+        conversion | cohort | ({} if anchor is None else {"anchor": anchor}) | dict(late or {}),
+    ]
+    if direct:
+        added.append({"name": "lead_expiry", "source": "lead", "target": "expired"})
+    if retrial:
+        added.append({"name": "retrial", "source": "expired", "target": "trial"})
+    data["states"] = [*cast(list[object], data["states"]), {"name": "expired"}]
+    data["transitions"] = [*cast(list[object], data["transitions"]), *added]
+    return StateMachine.model_validate(data)
+
+
+def anchored_funnel_machine() -> StateMachine:
+    """The anchored machine where lead reaches active only through trial and expired."""
+    machine = anchored_machine()
+    kept = [t for t in machine.transitions if t.name not in ("purchase", "conversion")]
+    return StateMachine.model_validate(machine.model_dump() | {"transitions": kept})
+
+
+def history(account: str, *changes: tuple[date, str], region: str = "emea") -> list[Row]:
+    """Simple-machine account change rows: the account in each state from its date."""
+    return [acct(account=account, on=on, state=state, attributes={"region": region}) for on, state in changes]
+
+
+def trial_rows(*, last_region: str = "emea") -> tuple[list[Row], list[Row]]:
+    """Three accounts starting a trial in January, each with a line worth 200: `t0` converts in January, `t1` and
+    `t2` (in `last_region`) expire in February, and `t1` converts in April."""
+    accounts = [
+        *history("t0", (JAN_5, "trial"), (JAN_20, "active")),
+        *history("t1", (JAN_5, "trial"), (FEB_10, "expired"), (date(2026, 4, 10), "active")),
+        *history("t2", (JAN_5, "trial"), (FEB_10, "expired"), region=last_region),
+    ]
+    return accounts, [simple_line(account=a, on=JAN_5) for a in ("t0", "t1", "t2")]
+
+
+def unanchored_rows(*, converts: bool = True) -> tuple[list[Row], list[Row]]:
+    """`x`, with a line worth 70, that goes from lead straight to expired in March and, when `converts`, to active in
+    April, never having entered trial."""
+    changes = [(JAN_5, "lead"), (MAR_10, "expired"), *([(date(2026, 4, 10), "active")] if converts else [])]
+    return history("x", *changes), [simple_line(account="x", on=JAN_5, base=70, seats=0)]

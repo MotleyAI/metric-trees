@@ -14,6 +14,7 @@ from builders import (
     MAY,
     Row,
     acct,
+    anchored_machine,
     eur_rates,
     fx_row,
     group,
@@ -27,9 +28,22 @@ from builders import (
     saas_translated,
     simple_line,
     simple_machine,
+    stop,
+    trial_rows,
+    unanchored_rows,
 )
-from splits import Built, declared, period_ledger, row, saas_facts, simple_facts, table
-from stores import SAAS_STORE, read_csv
+from splits import (
+    Built,
+    declared,
+    eligible_accounts,
+    eligible_units,
+    period_ledger,
+    row,
+    saas_facts,
+    simple_facts,
+    table,
+)
+from stores import SAAS_STORE, dataset, declare_grouping_fields, read_csv, size_field
 
 from metric_trees import (
     Facts,
@@ -43,7 +57,7 @@ from metric_trees import (
     write_facts,
 )
 from metric_trees.source import Runner
-from metric_trees.source.run import open_store, read_dataset
+from metric_trees.source.run import open_store
 
 MAR_5, MAR_10, MAR_20 = date(2026, 3, 5), date(2026, 3, 10), date(2026, 3, 20)
 PURCHASE_AND_CANCEL = ((JAN, "lead"), (MAR_5, "active"), (MAR_20, "churned"))
@@ -164,6 +178,87 @@ def test_cohort_re_entry():
     )
     entries = sorted({r["entry_period"] for r in table(built.facts, "cohort_periods")}, key=str)
     assert entries == [JAN, APR]
+
+
+def anchored_facts(
+    rows: tuple[list[Row], list[Row]], *, through: date = MAY, direct: bool = False, retrial: bool = False
+) -> Facts:
+    """Simple-machine rows under the anchored machine, as facts."""
+    machine = anchored_machine(direct=direct, retrial=retrial)
+    accounts, lines = rows
+    built = simple_facts(
+        accounts=accounts, lines=lines, through=through, states=machine.states, transitions=machine.transitions
+    )
+    return built.facts
+
+
+def memberships(facts: Facts, *, account: str) -> list[tuple[object, ...]]:
+    """(period, anchor, source, entry period, age) of the account's cohort rows, in period order."""
+    found = table(facts, "cohort_periods", where=f"account = '{account}'")
+    rows = [(r["period"], r["state"], r["source"], r["entry_period"], r["age"]) for r in found]
+    return sorted(rows, key=lambda r: (str(r[0]), str(r[3])))
+
+
+def test_membership_of_an_anchor():
+    facts = anchored_facts(trial_rows(), through=APR)
+    assert memberships(facts, account="t2") == [
+        (p, "trial", None, JAN, age) for age, p in enumerate((JAN, FEB, MAR, APR))
+    ]
+    assert {r["state"] for r in table(facts, "cohort_periods")} == {"trial"}
+
+
+def test_membership_without_entry():
+    facts = anchored_facts(unanchored_rows(converts=False), direct=True)
+    assert memberships(facts, account="x") == [(p, "trial", "expired", None, None) for p in (MAR, APR, MAY)]
+    found = table(facts, "cohort_periods")
+    assert [(r["cohort"] is None, r["periods_in_state"], r["region"]) for r in found] == [(False, None, "emea")] * 3
+
+
+def test_both_memberships_in_one_period():
+    accounts = [acct(account="x", on=on, state=s) for on, s in ((JAN, "lead"), (FEB, "expired"), (MAR_10, "trial"))]
+    facts = anchored_facts((accounts, [simple_line(account="x", on=JAN)]), direct=True, retrial=True)
+    assert memberships(facts, account="x") == [
+        (FEB, "trial", "expired", None, None),
+        (MAR, "trial", None, MAR, 0),
+        (MAR, "trial", "expired", None, None),
+        (APR, "trial", None, MAR, 1),
+        (MAY, "trial", None, MAR, 2),
+    ]
+
+
+def test_membership_key():
+    """One key per entered membership of an anchor and per membership without entry, never null."""
+    accounts = [acct(account="x", on=on, state=s) for on, s in ((JAN, "lead"), (FEB, "expired"), (MAR_10, "trial"))]
+    facts = anchored_facts((accounts, [simple_line(account="x", on=JAN)]), direct=True, retrial=True)
+    found = table(facts, "cohort_periods")
+    keys = {(r["cohort"], r["source"], r["entry_period"]) for r in found}
+    assert (len(keys), len({k for k, _, _ in keys}), None in {k for k, _, _ in keys}) == (2, 2, False)
+    assert len({(r["account"], r["cohort"], r["period"]) for r in found}) == len(found)
+
+
+def test_membership_keys_of_two_sources_stay_apart():
+    """Two transitions anchored on `trial` from different sources: a membership without entry per source state."""
+    machine = anchored_machine(direct=True)
+    data = machine.model_dump()
+    data["states"] = [*data["states"], {"name": "paused"}]
+    cohort = {"rate_basis": "entry_cohort", "anchor": "trial"}
+    data["transitions"] += [
+        {"name": "pause", "source": "expired", "target": "paused"},
+        {"name": "resume", "source": "paused", "target": "active", "movement": "new"} | cohort,
+    ]
+    machine = StateMachine.model_validate(data)
+    accounts = [acct(account="x", on=on, state=s) for on, s in ((JAN, "lead"), (FEB, "expired"), (MAR_10, "paused"))]
+    built = simple_facts(
+        accounts=accounts,
+        lines=[simple_line(account="x", on=JAN)],
+        through=APR,
+        states=machine.states,
+        transitions=machine.transitions,
+    )
+    found = table(built.facts, "cohort_periods")
+    by_period = sorted(((r["period"], r["source"]) for r in found), key=str)
+    assert by_period == [(FEB, "expired"), (MAR, "expired"), (MAR, "paused"), (APR, "paused")]
+    assert len({r["cohort"] for r in found}) == 2
 
 
 def purchase_and_cancel(*, machine: StateMachine | None = None) -> Built:
@@ -303,16 +398,6 @@ def test_takings_close_to_the_ledger(tmp_path: Path):
 # Datasets over the facts
 
 
-def eligibility(built: Built, *, item: str, period: date) -> dict[str, object]:
-    """The item's eligibility field on each account's period-start `state_periods` row."""
-    rows = read_dataset(
-        storage=built.facts.target / "store",
-        dataset="state_periods",
-        fields=["account", "period", "entered", f"eligible__{item}"],
-    )
-    return {str(r["account"]): r[f"eligible__{item}"] for r in rows if (r["period"], r["entered"]) == (period, False)}
-
-
 def payers(*conditions: tuple[str, str]) -> Built:
     """An annual and a monthly payer active since January, through June."""
     machine = declared(saas_machine(currency=None), **{item: {"eligible": c} for item, c in conditions})
@@ -321,20 +406,101 @@ def payers(*conditions: tuple[str, str]) -> Built:
     return saas_facts(accounts=accounts, lines=lines, machine=machine, through=JUN)
 
 
-def test_eligibility_field():
+def test_eligibility_metric():
     built = payers(("cancel", "payment_period <> 'annual' OR periods_in_state % 12 = 0"))
-    found = eligibility(built, item="cancel", period=JUN)
+    found = eligible_accounts(built.facts, item="cancel", period=JUN)
     assert (found["annual"], found["monthly"]) == (False, True)
 
 
-def test_no_condition_field():
+def saved(facts: Facts, name: str) -> tuple[set[str], set[str]]:
+    """The names of a facts dataset's fields and of its saved metrics."""
+    found = dataset(facts.store, name)
+    assert found is not None
+    return {f.name for f in found.fields}, {m.name for m in found.metrics}
+
+
+FACT_DATASETS = ("account_periods", "state_periods", "line_periods", "cohort_periods", "takings")
+
+
+def test_condition_saved_as_a_metric():
+    conditions = {
+        "cancel": {"eligible": "payment_period = 'monthly'"},
+        "seats": {"decrease": {"eligible": "seats > 1"}},
+    }
+    machine = declared(saas_machine(currency=None), **conditions)
+    facts = saas_facts(accounts=[active()], lines=[saas_line(on=JAN)], machine=machine, through=FEB).facts
+    names = {name: saved(facts, name) for name in FACT_DATASETS}
+    metrics = {name: sorted(m) for name, (_, m) in names.items() if m}
+    assert metrics == {"state_periods": ["eligible__cancel"], "line_periods": ["eligible__seats__decrease"]}
+    assert [f for fields, _ in names.values() for f in fields if f.startswith("eligible__")] == []
+
+
+def test_no_condition_no_metric():
     built = payers(("cancel", "payment_period = 'monthly'"))
-    assert set(eligibility(built, item="suspend", period=JUN).values()) == {True}
+    names = [n for name in FACT_DATASETS for part in saved(built.facts, name) for n in part]
+    assert [n for n in names if "suspend" in n] == []
 
 
 def test_null_in_a_condition():
     built = payers(("cancel", "payment_period = 'monthly'"))
-    assert eligibility(built, item="cancel", period=JUN)["unknown"] is False
+    assert eligible_accounts(built.facts, item="cancel", period=JUN)["unknown"] is False
+
+
+ANY_LINE_WITH_SEATS = "count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0"
+
+
+def line_tested(lines: list[Row], *, accounts: list[Row] | None = None, **conditions: dict[str, object]) -> Facts:
+    """Accounts `a` and `b` (active from January unless given) with these lines, under the declared conditions."""
+    machine = declared(saas_machine(currency=None), **conditions)
+    accounts = accounts or [active("a"), active("b")]
+    return saas_facts(accounts=accounts, lines=lines, machine=machine, through=MAR).facts
+
+
+def test_line_test_of_an_account():
+    lines = [saas_line(account="a", line="l1", on=JAN, seats=1), saas_line(account="a", line="l2", on=JAN, seats=2)]
+    lines.append(saas_line(account="b", on=JAN, seats=1))
+    facts = line_tested(lines, line_stopped={"unit": "account", "eligible": ANY_LINE_WITH_SEATS})
+    found = eligible_accounts(facts, item="line_stopped", period=MAR, dataset="account_periods")
+    assert found == {"a": True, "b": False}
+
+
+def test_line_test_on_a_transitions_population():
+    lines = [saas_line(account="a", line="l1", on=JAN), saas_line(account="a", line="l2", on=JAN, product="addon")]
+    lines.append(saas_line(account="b", on=JAN))
+    facts = line_tested(lines, cancel={"eligible": "count_distinct(line_periods.product) < 2"})
+    assert eligible_accounts(facts, item="cancel", period=MAR, state="active") == {"a": False, "b": True}
+
+
+def test_line_test_of_an_account_without_lines():
+    accounts = [active("a"), active("b"), *(saas_account(account=a, on=FEB, state="churned") for a in ("a", "b"))]
+    lines = [saas_line(account="a", on=JAN), saas_line(account="b", on=JAN), stop(account="a", line="l1", on=FEB)]
+    facts = line_tested(lines, accounts=accounts, win_back={"eligible": "count(line_periods.*) = 0"})
+    assert eligible_accounts(facts, item="win_back", period=MAR, state="churned") == {"a": True, "b": False}
+
+
+def test_line_test_on_a_cohort():
+    accounts = [saas_account(account=a, on=JAN, state="trial") for a in ("a", "b")]
+    lines = [saas_line(account="a", line="l1", on=JAN), saas_line(account="a", line="l2", on=JAN)]
+    lines.append(saas_line(account="b", on=JAN))
+    facts = line_tested(lines, accounts=accounts, conversion={"eligible": "count(line_periods.*) > 1"})
+    found = eligible_accounts(facts, item="conversion", period=MAR, dataset="cohort_periods")
+    assert found == {"a": True, "b": False}
+
+
+def test_line_test_of_a_cohort_member_in_its_entry_period():
+    """In its first period an account has no line at period start."""
+    accounts = [saas_account(account="a", on=JAN, state="trial")]
+    facts = line_tested(
+        [saas_line(account="a", on=JAN)], accounts=accounts, conversion={"eligible": "count(line_periods.*) = 0"}
+    )
+    found = eligible_units(facts, item="conversion", dataset="cohort_periods")
+    assert sorted((r["period"], r["eligible"]) for r in found) == [(JAN, True), (FEB, False), (MAR, False)]
+
+
+def test_line_field_outside_an_aggregate_refused():
+    machine = declared(saas_machine(currency=None), cancel={"eligible": "line_periods.seats > 1"})
+    with pytest.raises(ValueError, match="cancel"):
+        _ = saas_facts(accounts=[active()], lines=[saas_line(on=JAN)], machine=machine, through=FEB)
 
 
 def test_unparseable_condition_refused():
@@ -397,12 +563,95 @@ def test_state_row_joins_its_period_start_row():
 def test_entrant_eligibility_judged_at_age_0():
     machine = declared(saas_machine(currency=None), cancel={"eligible": "periods_in_state % 12 = 0"})
     built = purchase_and_cancel(machine=machine)
-    rows = read_dataset(
-        storage=built.facts.target / "store",
-        dataset="state_periods",
-        fields=["period", "state", "eligible__cancel"],
+    assert eligible_accounts(built.facts, item="cancel", period=MAR, state="active") == {"a1": True}
+
+
+def cohort_joins(facts: Facts, *, item: str) -> list[tuple[object, ...]]:
+    """(account, period, anchor, source, entry period) of the cohort row each taking of the item joins."""
+    joined = ("state", "source", "entry_period", "cohort")
+    rows = runner(facts).run(
+        {
+            "population": "takings",
+            "dimensions": ["takings.account", "takings.period", "takings.item", "takings.cohort"]
+            + [{"field": f"takings.cohort_periods.{f}", "alias": f"joined_{f}"} for f in joined],
+            "filters": [f"takings.item = '{item}'"],
+        }
     )
-    assert [r["eligible__cancel"] for r in rows if (r["period"], r["state"]) == (MAR, "active")] == [True]
+    assert [r["cohort"] for r in rows] == [r["joined_cohort"] for r in rows]
+    return sorted((r["account"], r["period"], *(r[f"joined_{f}"] for f in joined[:3])) for r in rows)
+
+
+def test_taking_joins_its_anchors_membership():
+    facts = anchored_facts(trial_rows(), through=APR)
+    assert cohort_joins(facts, item="late_conversion") == [("t1", APR, "trial", None, JAN)]
+    assert cohort_joins(facts, item="trial_expiry") == [(a, FEB, "trial", None, JAN) for a in ("t1", "t2")]
+
+
+def test_taking_without_an_anchor_entry():
+    facts = anchored_facts(unanchored_rows(), direct=True)
+    assert cohort_joins(facts, item="late_conversion") == [("x", APR, "trial", "expired", None)]
+
+
+def test_takings_of_other_transitions_carry_no_membership():
+    facts = anchored_facts(unanchored_rows(), direct=True)
+    assert [r["cohort"] for r in table(facts, "takings", where="item = 'lead_expiry'")] == [None]
+
+
+# Grouping fields
+
+
+def sized(*fields: dict[str, str]) -> tuple[Built, Facts]:
+    """An account worth 3,500 from January through March, its facts written with these fields declared."""
+    machine = saas_machine(currency=None)
+    built = saas_facts(accounts=[active()], lines=[saas_line(on=JAN, seats=348)], machine=machine, through=MAR)
+    declare_grouping_fields(built.store, *fields)
+    return built, write_facts(ledger=built.ledger, storage=built.store, target=built.facts.target)
+
+
+BANDS = "CASE WHEN value >= 10000 THEN 'large' WHEN value >= 1000 THEN 'mid' ELSE 'small' END"
+
+
+def test_size_field():
+    _, facts = sized({"name": "size", "datatype": "String", "expression": BANDS})
+    rows = runner(facts).run(
+        {"population": "account_periods", "dimensions": ["account_periods.period", "account_periods.size"]}
+    )
+    assert (facts.fields, sorted((r["period"], r["size"]) for r in rows)) == (
+        ["size"],
+        [(JAN, "small"), (FEB, "mid"), (MAR, "mid")],
+    )
+    assert Facts.load(facts.target).fields == ["size"]
+
+
+def test_field_over_the_derived_columns():
+    expression = "CASE WHEN state = 'active' AND lines = 1 AND periods_in_state >= 2 THEN region ELSE 'new' END"
+    _, facts = sized({"name": "tenure", "datatype": "String", "expression": expression})
+    rows = runner(facts).run(
+        {"population": "account_periods", "dimensions": ["account_periods.period", "account_periods.tenure"]}
+    )
+    assert sorted((r["period"], r["tenure"]) for r in rows) == [(JAN, "new"), (FEB, "new"), (MAR, "emea")]
+
+
+def test_no_grouping_field_declared():
+    built, facts = sized()
+    fields, metrics = saved(facts, "account_periods")
+    assert (facts.fields, fields, metrics) == ([], set(table(facts, "account_periods")[0]), set())
+    assert built.facts.fields == []
+
+
+@pytest.mark.parametrize("name", ["region", "tier", "value", "periods_in_state", "residual", "line_periods"])
+def test_clashing_grouping_field_refused(name: str):
+    built = saas_facts(accounts=[active()], lines=[saas_line(on=JAN)], through=FEB)
+    declare_grouping_fields(built.store, size_field() | {"name": name})
+    with pytest.raises(ValueError, match=name):
+        _ = write_facts(ledger=built.ledger, storage=built.store, target=built.facts.target)
+
+
+def test_unreadable_grouping_field_refused():
+    built = saas_facts(accounts=[active()], lines=[saas_line(on=JAN)], through=FEB)
+    declare_grouping_fields(built.store, size_field() | {"expression": "CASE WHEN value >="})
+    with pytest.raises(ValueError, match="size"):
+        _ = write_facts(ledger=built.ledger, storage=built.store, target=built.facts.target)
 
 
 # Currency of the facts

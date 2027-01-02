@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from datetime import date
 from math import prod
 from pathlib import Path
@@ -13,9 +14,11 @@ from builders import (
     STEP,
     Row,
     acct,
+    anchored_machine,
     group,
     grouped,
     grouped_saas_ledger,
+    mentions,
     path_translated,
     saas_account,
     saas_grouping,
@@ -28,9 +31,10 @@ from builders import (
     simple_machine,
     small_saas_store,
     stop,
+    unanchored_rows,
 )
-from splits import declared, saas_facts
-from stores import SAAS_STORE, read_csv
+from splits import Built, declared, saas_facts, simple_facts
+from stores import SAAS_STORE, read_csv, size_field
 
 from metric_trees import (
     Actual,
@@ -652,3 +656,111 @@ def test_factor_tree_sums_add_up(factor_tree: GeneratedTree):
                 if d.operator is Operator.SUM and len(defined) == len(parts) and whole != pytest.approx(sum(defined)):
                     gaps.append((metric.name, period))
     assert gaps == []
+
+
+# Cut by a grouping field of the facts
+
+
+def sized(*, cancels: str = "big") -> Built:
+    """Simple-machine accounts `big` (worth 150) and `little` (worth 50) active from January, one cancelling in March,
+    with the grouping field `size`."""
+    worth = {"big": 150, "little": 50}
+    accounts = [acct(account=a, on=JAN, state="active") for a in worth]
+    accounts.append(acct(account=cancels, on=MAR_10, state="churned"))
+    lines = [simple_line(account=a, on=JAN, base=v, seats=0) for a, v in worth.items()]
+    return simple_facts(accounts=accounts, lines=lines, fields=[size_field()])
+
+
+def test_cut_by_a_grouping_field():
+    built = sized()
+    generated = movements_tree(ledger=built.ledger, cut="size", facts=built.facts)
+    found = {
+        (m, p, s): actual(generated, metric=m, period=p, segment=s)
+        for m, p in (("new", JAN), ("churn", MAR))
+        for s in ("large", "small")
+    }
+    assert found == {("new", JAN, "large"): 0, ("new", JAN, "small"): 200, ("churn", MAR, "large"): -150} | {
+        ("churn", MAR, "small"): 0
+    }
+    assert all(m.partitions == [Partition(dimension="size")] for m in generated.tree.metrics)
+    assert_segments_sum(generated)
+
+
+def test_drivers_cut_by_a_grouping_field():
+    built = sized()
+    generated = drivers_tree(ledger=built.ledger, cut="size", facts=built.facts)
+    assert value(generated, metric="cancel", period=MAR, segment="large") == -150
+    assert_segments_sum(generated)
+    assert_children_sum(generated)
+
+
+def test_cut_by_a_grouping_field_with_a_split():
+    built = sized()
+    generated = drivers_tree(ledger=built.ledger, split=split(facts=built.facts, by=["size"]), cut="size")
+    factors = decomposition(generated, "cancel").operands
+    multiplied = product([actual(generated, metric=f, period=MAR, segment="large") for f in factors])
+    assert multiplied == pytest.approx(150)
+    assert value(generated, metric="cancel", period=MAR, segment="large") == -150
+    populations = [actual(generated, metric="cancel/population", period=MAR, segment=s) for s in ("large", "small")]
+    assert populations == [1, 1]
+
+
+def test_cut_with_the_splits_own_facts():
+    built = sized()
+    whole = split(facts=built.facts, by=["size"])
+    generated = drivers_tree(ledger=built.ledger, split=whole, cut="size", facts=built.facts)
+    assert value(generated, metric="cancel", period=MAR, segment="large") == -150
+
+
+@pytest.mark.parametrize("tree", [movements_tree, drivers_tree], ids=["movements", "drivers"])
+def test_cut_by_a_grouping_field_without_facts_refused(tree: Callable[..., GeneratedTree]):
+    built = sized()
+    with pytest.raises(ValueError, match=mentions("size", "facts")):
+        _ = tree(ledger=built.ledger, cut="size")
+    with pytest.raises(ValueError, match=mentions("size", "facts")):
+        _ = tree(ledger=built.ledger, cut="size", storage=built.store)
+
+
+def test_cut_with_facts_of_another_ledger_refused():
+    built, other = sized(), sized(cancels="little")
+    with pytest.raises(ValueError, match="ledger"):
+        _ = movements_tree(ledger=built.ledger, cut="size", facts=other.facts)
+
+
+def test_cut_with_facts_other_than_the_splits_refused(tmp_path: Path):
+    built = sized()
+    again = write_facts(ledger=built.ledger, storage=built.store, target=tmp_path)
+    whole = split(facts=built.facts, by=["size"])
+    with pytest.raises(ValueError, match="split"):
+        _ = drivers_tree(ledger=built.ledger, split=whole, cut="size", facts=again)
+
+
+@pytest.mark.parametrize("tree", [movements_tree, drivers_tree], ids=["movements", "drivers"])
+def test_cut_unknown_to_machine_and_facts_refused(tree: Callable[..., GeneratedTree]):
+    built = sized()
+    with pytest.raises(ValueError, match="plan"):
+        _ = tree(ledger=built.ledger, cut="plan", facts=built.facts, storage=built.store)
+
+
+def test_cut_by_an_attribute_with_facts_given():
+    built = sized()
+    generated = movements_tree(ledger=built.ledger, cut="region", storage=built.store, facts=built.facts)
+    assert actual(generated, metric="churn", period=MAR, segment="(none)") == -150
+
+
+# Cohort without entry
+
+
+def test_cohort_without_entry_node():
+    machine = anchored_machine(direct=True)
+    accounts, lines = unanchored_rows()
+    built = simple_facts(accounts=accounts, lines=lines, states=machine.states, transitions=machine.transitions)
+    generated = drivers_tree(ledger=built.ledger, split=split(facts=built.facts))
+    none = "late_conversion/(none)"
+    assert decomposition(generated, "late_conversion/takers").operands == [none]
+    assert decomposition(generated, none).operands == [f"{none}/population", f"{none}/incidence"]
+    assert [actual(generated, metric=o, period=APR) for o in decomposition(generated, none).operands] == [1, 1]
+    rebuilt = product(
+        [actual(generated, metric=o, period=APR) for o in decomposition(generated, "late_conversion").operands]
+    )
+    assert (rebuilt, value(generated, metric="late_conversion", period=APR)) == (pytest.approx(70), pytest.approx(70))

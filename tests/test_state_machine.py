@@ -1,7 +1,7 @@
 from datetime import date
 
 import pytest
-from builders import mentions, saas_machine, simple_machine, tied_machine
+from builders import anchored_machine, mentions, saas_machine, simple_machine, tied_machine
 from pydantic import ValidationError
 from splits import declared
 
@@ -23,6 +23,8 @@ from metric_trees import (
     Transition,
     items,
 )
+from metric_trees.ledger import cohort_states
+from metric_trees.models import condition_names
 
 
 def test_valid_initial_state():
@@ -417,8 +419,114 @@ def test_ordered_options():
     assert tier.options == ["basic", "pro"]
 
 
-@pytest.mark.parametrize("name", ["lines", "periods_in_state"])
+@pytest.mark.parametrize("name", ["lines", "periods_in_state", "line_periods"])
 def test_reserved_derived_names(name: str):
     attributes = [*saas_machine().attributes, Attribute(name=name, level=Level.ACCOUNT)]
     with pytest.raises(ValidationError, match=mentions(name, "reserved")):
         _ = saas_machine(attributes=attributes)
+
+
+# Conditions on the account's lines
+
+ANY_LINE_WITH_SEATS = "count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0"
+
+
+@pytest.mark.parametrize(
+    ("item", "changes"),
+    [
+        ("line_added", {"line_added": {"eligible": "count_distinct(line_periods.product) < 3"}}),
+        ("cancel", {"cancel": {"eligible": f"payment_period <> 'annual' AND {ANY_LINE_WITH_SEATS}"}}),
+        ("seats.decrease", {"seats": {"decrease": {"unit": "account", "eligible": ANY_LINE_WITH_SEATS}}}),
+        ("line_stopped", {"line_stopped": {"unit": "account", "eligible": ANY_LINE_WITH_SEATS}}),
+        ("tier", {"tier": {"unit": "account", "eligible": "max(line_periods.tier) = 'pro'"}}),
+        (
+            "migration",
+            {"migration": {"eligible": "count(line_periods.*) FILTER (WHERE line_periods.discount > 0) = 0"}},
+        ),
+    ],
+    ids=["added-line", "beside-an-account-attribute", "term-direction", "stopped-line", "attribute", "controlled-term"],
+)
+def test_line_test_in_an_account_unit_condition(item: str, changes: dict[str, dict[str, object]]):
+    machine = split_machine(**changes)
+    element = next(iter(changes.values()))
+    expected = element.get("eligible") or next(e["eligible"] for e in element.values() if isinstance(e, dict))
+    assert (split_item(machine, item).unit, split_item(machine, item).condition) == (Level.ACCOUNT, expected)
+
+
+@pytest.mark.parametrize(
+    ("changes", "names"),
+    [
+        ({"cancel": {"eligible": "max(line_periods.plan) = 'x'"}}, ["cancel", "line_periods.plan"]),
+        ({"cancel": {"eligible": "max(line_periods.seat_price) > 5"}}, ["cancel", "line_periods.seat_price"]),
+        ({"cancel": {"eligible": "max(line_periods.region) = 'emea'"}}, ["cancel", "line_periods.region"]),
+        ({"seats": {"decrease": {"eligible": "count(line_periods.*) > 1"}}}, ["seats", "line_periods"]),
+        ({"line_stopped": {"eligible": ANY_LINE_WITH_SEATS}}, ["line_stopped", "line_periods"]),
+    ],
+    ids=["unknown-line-field", "lookup-term", "account-attribute", "line-unit-term", "line-unit-stopped-line"],
+)
+def test_line_test_refused(changes: dict[str, dict[str, object]], names: list[str]):
+    with pytest.raises(ValidationError, match=mentions(*names)):
+        _ = split_machine(**changes)
+
+
+def test_line_field_read_as_one_name():
+    names = condition_names(f"payment_period <> 'annual' AND {ANY_LINE_WITH_SEATS} AND max(line_periods.plan) = 'x'")
+    assert {"payment_period", "line_periods.seats", "line_periods.plan"} <= names
+    assert not names & {"line_periods", "seats", "plan"}
+
+
+# The anchor of an entry cohort
+
+
+def transition(machine: StateMachine, name: str) -> Transition:
+    return next(t for t in machine.transitions if t.name == name)
+
+
+def test_anchor_on_an_earlier_state():
+    machine = anchored_machine()
+    assert (transition(machine, "late_conversion").anchor, cohort_states(machine)) == ("trial", {"trial"})
+
+
+def test_default_anchor():
+    machine = simple_machine()
+    assert (transition(machine, "conversion").anchor, cohort_states(machine)) == (None, {"trial"})
+
+
+def test_unanchored_transition_keeps_its_source():
+    machine = anchored_machine(anchor=None)
+    assert (transition(machine, "late_conversion").anchor, cohort_states(machine)) == (None, {"trial", "expired"})
+
+
+def test_shared_anchor():
+    machine = anchored_machine()
+    bases = {t.name: t.rate_basis for t in machine.transitions}
+    cohort = [n for n in ("conversion", "trial_expiry", "late_conversion") if bases[n] is RateBasis.ENTRY_COHORT]
+    assert (len(cohort), cohort_states(machine)) == (3, {"trial"})
+
+
+def test_unknown_anchor_refused():
+    with pytest.raises(ValidationError, match=mentions("late_conversion", "pilot")):
+        _ = anchored_machine(anchor="pilot")
+
+
+def with_transition(machine: StateMachine, name: str, **fields: object) -> StateMachine:
+    """The machine with fields merged into one transition, revalidated."""
+    data = machine.model_dump()
+    data["transitions"] = [t | (fields if t["name"] == name else {}) for t in data["transitions"]]
+    return StateMachine.model_validate(data)
+
+
+def test_anchor_without_the_entry_cohort_basis_refused():
+    with pytest.raises(ValidationError, match="cancel"):
+        _ = with_transition(simple_machine(), "cancel", anchor="trial")
+
+
+def test_source_out_of_the_anchors_reach_refused():
+    with pytest.raises(ValidationError, match=mentions("conversion", "churned")):
+        _ = with_transition(simple_machine(), "conversion", anchor="churned")
+
+
+def test_anchor_reaching_the_source_by_a_chain():
+    """`trial` reaches `churned` through `active`, two transitions away."""
+    machine = with_transition(simple_machine(), "win_back", rate_basis="entry_cohort", anchor="trial")
+    assert (transition(machine, "win_back").anchor, cohort_states(machine)) == ("trial", {"trial"})

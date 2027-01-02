@@ -129,6 +129,18 @@ def undeclare_fields(store: Path, name: str, *, rewrite: Mapping[str, str] | Non
     assert stored.fields == [], name
 
 
+def declare_grouping_fields(store: Path, *fields: Mapping[str, str]) -> None:
+    """Declare grouping fields (name, datatype, expression) in the `meta` of the store's `account_changes` dataset."""
+    declared = {"metric_trees": {"account_periods": {"fields": [dict(f) for f in fields]}}}
+    edit_dataset(store, "account_changes", lambda d: d.model_copy(update={"meta": (d.meta or {}) | declared}))
+
+
+def size_field(*, large: float = 100) -> dict[str, str]:
+    """The grouping field `size`: `large` from that value at period start, else `small`."""
+    expression = f"CASE WHEN value >= {large} THEN 'large' ELSE 'small' END"
+    return {"name": "size", "datatype": "String", "expression": expression}
+
+
 def delete_dataset(store: Path, name: str) -> None:
     assert run_sync(YAMLStorage(base_dir=str(store)).delete_dataset(name)), name
 

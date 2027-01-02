@@ -11,9 +11,12 @@ from builders import (
     MAY,
     acct,
     amounts,
+    anchored_funnel_machine,
+    anchored_machine,
     by_cause,
     funnel_transitions,
     fx_row,
+    history,
     line_steps,
     mentions,
     priced_line,
@@ -35,7 +38,9 @@ from builders import (
     surcharge_machine,
     surcharge_row,
     tied_machine,
+    trial_rows,
     two_valued_machine,
+    unanchored_rows,
     valued_run_machine,
 )
 from stores import read_csv
@@ -151,6 +156,55 @@ def test_booked_changes_kept_through_translation_and_grouping():
     kept = [saas_translated(period_steps=True), group_causes(ledger=local, grouping=saas_grouping())]
     expected = (local.transitions_booked, local.line_changes_booked)
     assert [(k.transitions_booked, k.line_changes_booked) for k in kept] == [expected, expected]
+
+
+def anchored_ledger(
+    *, accounts: list[Row], lines: list[Row], machine: StateMachine | None = None, period_steps: bool = False
+) -> Ledger:
+    """Simple-machine rows read under the anchored machine's states and transitions."""
+    machine = machine or anchored_machine()
+    return simple_ledger(
+        accounts=accounts,
+        lines=lines,
+        period_steps=period_steps,
+        transition_paths=not period_steps,
+        states=machine.states,
+        transitions=machine.transitions,
+    )
+
+
+def entry_periods(ledger: Ledger, transition: str) -> list[tuple[str, date, date | None]]:
+    """(account, period, entry period) of the booked transitions of that name."""
+    return [b[:2] + b[3:] for b in booked_transitions(ledger) if b[2] == transition]
+
+
+def test_anchor_entry_period():
+    accounts, lines = trial_rows()
+    assert entry_periods(anchored_ledger(accounts=accounts, lines=lines), "late_conversion") == [("t1", APR, JAN)]
+
+
+def test_anchor_entered_again():
+    changes = ((JAN, "trial"), (FEB, "expired"), (MAR, "trial"), (APR, "expired"), (MAY, "active"))
+    ledger = anchored_ledger(
+        accounts=history("a1", *changes), lines=[simple_line(on=JAN)], machine=anchored_machine(retrial=True)
+    )
+    assert entry_periods(ledger, "late_conversion") == [("a1", MAY, MAR)]
+    assert entry_periods(ledger, "trial_expiry") == [("a1", FEB, JAN), ("a1", APR, MAR)]
+
+
+def test_anchor_entered_and_transition_taken_in_one_period():
+    days = (date(2026, 3, 5), date(2026, 3, 10), date(2026, 3, 20))
+    changes = ((JAN, "lead"), *zip(days, ("trial", "expired", "active"), strict=True))
+    ledger = anchored_ledger(accounts=history("a1", *changes), lines=[simple_line(on=JAN)], period_steps=True)
+    assert entry_periods(ledger, "late_conversion") == [("a1", MAR, MAR)]
+    assert [b[2] for b in booked_transitions(ledger)] == ["late_conversion", "trial_expiry", "trial_start"]
+
+
+def test_no_anchor_entry():
+    accounts, lines = unanchored_rows()
+    ledger = anchored_ledger(accounts=accounts, lines=lines, machine=anchored_machine(direct=True))
+    assert entry_periods(ledger, "late_conversion") == [("x", APR, None)]
+    assert amounts(ledger) == [("late_conversion", 70)]
 
 
 def test_entry_fields():
@@ -611,6 +665,34 @@ def test_conversion_cohort():
     assert conversions == [(JAN, JAN, 2), (JAN, FEB, 1)]
 
 
+def cohort_counts(ledger: Ledger, transition: str) -> list[tuple[date | None, date, int]]:
+    """(entry period, period, count) of an entry-cohort transition."""
+    return [(c.entry_period, c.period, c.count) for c in ledger.counts.cohort_transitions if c.transition == transition]
+
+
+def test_anchored_cohort():
+    accounts, lines = trial_rows()
+    ledger = anchored_ledger(accounts=accounts, lines=lines)
+    assert ledger.counts.cohorts == [CohortSize(state="trial", entry_period=JAN, size=3)]
+    assert cohort_counts(ledger, "late_conversion") == [(JAN, APR, 1)]
+    assert cohort_counts(ledger, "trial_expiry") == [(JAN, FEB, 2)]
+
+
+def test_count_without_an_anchor_entry():
+    accounts, lines = unanchored_rows()
+    ledger = anchored_ledger(accounts=accounts, lines=lines, machine=anchored_machine(direct=True))
+    assert (ledger.counts.cohorts, cohort_counts(ledger, "late_conversion")) == ([], [(None, APR, 1)])
+
+
+def test_counts_with_and_without_an_anchor_entry():
+    entered, entered_lines = trial_rows()
+    without, other_lines = unanchored_rows()
+    ledger = anchored_ledger(
+        accounts=[*entered, *without], lines=[*entered_lines, *other_lines], machine=anchored_machine(direct=True)
+    )
+    assert sorted(cohort_counts(ledger, "late_conversion"), key=str) == [(JAN, APR, 1), (None, APR, 1)]
+
+
 def test_no_cohorts_for_period_stock_transitions():
     assert {c.transition for c in saas_ledger().counts.cohort_transitions} == {"conversion"}
 
@@ -828,3 +910,15 @@ def test_reactivation_after_a_path_through_a_valued_state():
     assert [account_period(ledger, period=p).valued_before for p in (JAN, FEB, MAR)] == [False, True, True]
     march = [e for e in movement_entries(ledger=ledger, rule=MovementRule.ACCOUNT_NET) if e.period == MAR]
     assert [(e.cause, e.amount, e.movement) for e in march] == [("win_back", 30, Movement.REACTIVATION)]
+
+
+def test_anchored_transition_on_a_path():
+    accounts = history("a1", (date(2026, 1, 5), "lead"), (JAN_20, "active"))
+    ledger = anchored_ledger(
+        accounts=accounts, lines=[simple_line(on=date(2026, 1, 5))], machine=anchored_funnel_machine()
+    )
+    counted = {c.cause: c.count for c in ledger.counts.transitions if c.period == JAN}
+    assert counted == {"trial_start": 1, "trial_expiry": 1, "late_conversion": 1}
+    assert ledger.counts.cohorts == [CohortSize(state="trial", entry_period=JAN, size=1)]
+    assert cohort_counts(ledger, "late_conversion") == [(JAN, JAN, 1)]
+    assert amounts(ledger) == [("late_conversion", 200)]
