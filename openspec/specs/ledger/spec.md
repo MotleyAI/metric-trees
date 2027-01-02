@@ -171,11 +171,20 @@ A change recorded on or before `as_of` whose value date falls after `as_of` SHAL
 Per period, the ledger SHALL report:
 - transition counts, once per account (line changes once per line);
 - the account stock per state at period start;
-- for `entry_cohort` transitions, cohort sizes by period of entry into the source state, and transition counts by (entry period, transition period).
+- for `entry_cohort` transitions, cohort sizes by period of entry into the anchor state, and transition counts by
+  (entry period, transition period), with no entry period for an account that never entered the anchor.
 
 #### Scenario: Conversion cohort
 - **WHEN** three accounts start trials in January, and two convert in January and one in February
 - **THEN** the January trial cohort has size 3, with 2 conversions at age 0 and 1 at age 1
+
+#### Scenario: Anchored cohort
+- **WHEN** an account starts a trial in January, expires in February and converts in April by `late_conversion` from `expired`, anchored on `trial`
+- **THEN** the January trial cohort has size 1, `late_conversion` has 1 count in April at the entry period January, and no cohort of `expired` is reported
+
+#### Scenario: Count without an anchor entry
+- **WHEN** a machine also declares a transition from `lead` to `expired`, and an account takes it in March and converts by `late_conversion` in April
+- **THEN** `late_conversion` has 1 count in April with no entry period
 
 ### Requirement: Cause list
 The ledger SHALL carry its causes in display order, each with a name, a role, a kind and a declared movement where it
@@ -215,7 +224,7 @@ period-read mark and the booked transitions and line changes. It SHALL NOT carry
 stage that needs anything else from the source SHALL read it from the store as of the ledger's as-of date.
 
 A booked transition SHALL name its account, period and transition and, for a transition with an entry-cohort basis,
-the period its account entered the source state. A booked line change SHALL name its account, line, period and line
+the period its account last entered the transition's anchor, and none when it never entered it. A booked line change SHALL name its account, line, period and line
 change, a migration leg under the migration's name. Both SHALL be recorded whether or not an amount was booked, and
 the counts SHALL equal their numbers per period and cause.
 
@@ -246,6 +255,22 @@ the counts SHALL equal their numbers per period and cause.
 #### Scenario: Kept through translation and grouping
 - **WHEN** the fixture's ledger is translated and grouped
 - **THEN** both ledgers carry the same booked transitions and line changes as the computed one
+
+#### Scenario: Anchor entry period
+- **WHEN** an account starts a trial in January, expires in February and converts in April by `late_conversion`, anchored on `trial`
+- **THEN** its booked `late_conversion` names January as its entry period
+
+#### Scenario: Anchor entered again
+- **WHEN** a machine also declares a transition from `expired` back to `trial`, and an account starts a trial in January, expires, starts a trial again in March, expires and converts by `late_conversion` in May
+- **THEN** its booked `late_conversion` names March as its entry period
+
+#### Scenario: Anchor entered and transition taken in one period
+- **WHEN** an account goes lead → trial → expired → active within March, read at period grain
+- **THEN** its booked `late_conversion` names March as its entry period
+
+#### Scenario: No anchor entry
+- **WHEN** a machine also declares a transition from `lead` to `expired`, and an account takes it in March and converts by `late_conversion` in April
+- **THEN** its booked `late_conversion` names no entry period, and nothing is refused
 
 ### Requirement: Path steps
 When the steps were read with transition paths accepted, a step that changes an account's state SHALL be booked along
@@ -324,9 +349,10 @@ path step SHALL carry the step's date, seq and period, and the entries SHALL fol
 
 ### Requirement: Path step counts
 Every transition on a path step's path SHALL be counted once, in the step's period. Entry-cohort tallies SHALL run
-over the path's transitions in order, as if each were its own step on the step's date: entering a state that an
-`entry_cohort` transition leaves SHALL add to that state's cohort, and an `entry_cohort` transition SHALL be counted
-against the cohort its account last entered. An account that a path step took through a valued state SHALL have been
+over the path's transitions in order, as if each were its own step on the step's date: entering a state that anchors an
+`entry_cohort` transition SHALL add to that state's cohort, and an `entry_cohort` transition SHALL be counted
+against the cohort of its anchor that its account last entered, or against no entry period when it never entered
+the anchor. An account that a path step took through a valued state SHALL have been
 in a valued state before every later period.
 
 #### Scenario: Conversion counted at age 0
@@ -346,6 +372,10 @@ in a valued state before every later period.
 - **WHEN** a fixture account goes from lead to churned in January by a path step, and back to active by `win_back` in
   March
 - **THEN** under `account_net` the March amounts are labelled reactivation
+
+#### Scenario: Anchored transition on a path
+- **WHEN** lead reaches active only through `trial_start`, `trial_expiry` and `late_conversion` (anchored on `trial`), and that path step happens in January
+- **THEN** each is counted once in January, the January trial cohort has size 1, and it has 1 `late_conversion` in January
 
 ### Requirement: Ordered attribution
 The changed inputs of a line in an unordered in-state step SHALL be attributed in three stages:

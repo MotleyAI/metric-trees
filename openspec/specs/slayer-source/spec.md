@@ -168,6 +168,11 @@ the derived end and the as-of key exactly as for a relation, with the `as_of` fi
 derived. Every dataset the scaffold writes SHALL carry its fields and their types in the store, a query-backed one
 included.
 
+A mapping entry MAY carry `meta`. The scaffold SHALL copy onto each contract dataset it writes the `meta.metric_trees`
+of the dataset the mapping names, followed back through transforms to the dataset the first transform reads, else the
+`meta.metric_trees` of the mapping entry. A mapping entry that carries `meta.metric_trees` while the dataset it names
+also has one MUST be refused, naming the contract dataset.
+
 A mapping MAY also list transforms (see `source-transforms`). The scaffold SHALL write them in list order before the
 contract datasets and report every dataset it wrote, and a contract dataset's mapping MAY name a transform's output
 as its dataset. Before writing anything the scaffold MUST refuse, naming the transform and what is wrong, a mapping
@@ -232,6 +237,18 @@ A refused mapping SHALL leave the store unchanged.
 #### Scenario: Query-backed dataset carries its field types
 - **WHEN** datasets are scaffolded over intermediate datasets, with and without a transform
 - **THEN** every written dataset's definition lists its fields with their types, and each contract field's type is the contract's
+
+#### Scenario: Grouping fields carried from the mapped dataset
+- **WHEN** the dataset a mapping names for `account_changes` declares the field `size` under `meta.metric_trees.account_periods.fields`, and the store is scaffolded twice
+- **THEN** the scaffolded `account_changes` carries that `meta`, and facts written from the store record `size`
+
+#### Scenario: Grouping fields in the mapping entry
+- **WHEN** the fixture's mapping entry for `account_changes`, over a relation, carries the field `size` under `meta.metric_trees.account_periods.fields`
+- **THEN** the scaffolded `account_changes` carries that `meta`
+
+#### Scenario: Grouping fields declared twice
+- **WHEN** a mapping entry carries `meta.metric_trees` and the dataset it names has one too
+- **THEN** the scaffold fails naming the contract dataset, and the store is unchanged
 
 ### Requirement: Data check
 A data check SHALL report, without raising, tied rows and what SLayer's own dataset validation finds, including
