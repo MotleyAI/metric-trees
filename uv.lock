@@ -587,14 +587,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=egor%2Fdev-2984-nested-untrusted-to-one-projections-read-a-to" },
+    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
     { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "lefthook", specifier = ">=2.3.3" },
-    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=egor%2Fdev-2984-nested-untrusted-to-one-projections-read-a-to" },
+    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-xdist", specifier = ">=3.9.0" },
     { name = "ruff", specifier = ">=0.17.8" },
@@ -603,7 +603,7 @@ dev = [
 [[package]]
 name = "motley-slayer"
 version = "2.7.0"
-source = { git = "https://github.com/MotleyAI/slayer?branch=egor%2Fdev-2984-nested-untrusted-to-one-projections-read-a-to#8d339051cd613082d538d461914fb058ae0ab4c3" }
+source = { git = "https://github.com/MotleyAI/slayer?branch=main#0c615221c56c79721338707faeed133176f79c04" }
 dependencies = [
     { name = "duckdb" },
     { name = "duckdb-engine" },

@@ -29,7 +29,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "egor/dev-2984-nested-untrusted-to-one-projections-read-a-to" }
+motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "main" }
 
 [tool.ruff]
 line-length = 120
