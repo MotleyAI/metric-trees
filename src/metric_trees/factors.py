@@ -107,6 +107,8 @@ class Cell(BaseModel):
             total = sum(_value(s) * self._priced(s.option) for s in options)
             return head * _value(self.factor("lines")) * total
         rest = [f for f in self.factors if f.name not in ("population", "incidence", "arrivals")]
+        if any(f.value == 0 for f in rest):  # the chain ends at a zero, e.g. no lines of an associated taker
+            return 0.0
         return head * math.prod(_value(f) for f in rest)
 
     def _takers(self) -> float:
@@ -503,7 +505,7 @@ class _ItemSplit:
             values = [None if row[f"o{i}"] is None else str(row[f"o{i}"]) for i in range(len(self.choice))]
             if kind is FactorType.ORDERED_CHOICE:
                 self._check_options(self.choice[0], values)
-            option = "|".join(_label(v) for v in values)
+            option = _joined(values)
             sums = ["l", "b", *(f"q{i}" for i in range(len(self.quantities)))]
             for name in [*sums, *(f"pq{i}" for i in range(len(self.quantities)))]:
                 merged[option][name] += _number(row[name])
@@ -606,3 +608,8 @@ def _text(value: object) -> str | None:
 
 def _label(value: object) -> str:
     return NONE_SEGMENT if value is None else str(value)
+
+
+def _joined(values: Sequence[str | None]) -> str:
+    """A choice's option label: its values joined by `|`, with `\\` and `|` inside a value escaped."""
+    return "|".join(_label(v).replace("\\", "\\\\").replace("|", "\\|") for v in values)

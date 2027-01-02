@@ -66,10 +66,11 @@ class Facts(BaseModel):
 
 
 def ledger_digest(ledger: Ledger) -> str:
-    """A digest of the ledger's period entries, grouping, translation and as-of date."""
+    """A digest of the ledger's periods, period entries, grouping, translation and as-of date."""
     rows = [(e.entity_id, e.line_id, str(e.period), e.cause, round(e.amount, 6)) for e in ledger.period_entries]
     grouping = ledger.grouping.name if ledger.grouping else None
-    text = json.dumps([rows, grouping, ledger.translated, str(ledger.as_of)])
+    periods = [str(p) for p in ledger.periods]
+    text = json.dumps([periods, rows, grouping, ledger.translated, str(ledger.as_of)])
     return hashlib.sha256(text.encode()).hexdigest()
 
 

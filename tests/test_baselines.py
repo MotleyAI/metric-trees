@@ -333,6 +333,32 @@ def test_reference_period_with_an_undefined_factor():
     assert (node.baseline, node.flags) == (None, ["no data"])
 
 
+def test_node_under_a_product_and_a_sum():
+    """root = p + s, p = s × b, s = a + c: s and its operands are shown as the roll-up sums them."""
+    metrics = [
+        {"name": "root", "decompositions": [{"operator": "sum", "operands": ["p", "s"]}]},
+        {"name": "p", "decompositions": [{"operator": "product", "operands": ["s", "b"]}]},
+        {"name": "s", "decompositions": [{"operator": "sum", "operands": ["a", "c"]}]},
+        {"name": "a"},
+        {"name": "b"},
+        {"name": "c"},
+    ]
+    shared = MetricTree.model_validate({"metrics": metrics})
+    actuals = monthly(
+        {
+            "a": {APR: 1, MAY: 2},
+            "b": {APR: 3, MAY: 3},
+            "c": {APR: 3, MAY: 4},
+            "s": {APR: 4, MAY: 6},
+            "p": {APR: 12, MAY: 18},
+            "root": {APR: 16, MAY: 24},
+        }
+    )
+    evaluated = evaluate(tree=shared, actuals=actuals, period=MAY, providers=PROVIDERS)
+    rows = [(n.baseline, n.contribution) for n in (evaluated.node(metric=m) for m in ("root", "p", "s", "a"))]
+    assert rows == [(16, 8), (12, 6), (4, 2), (1, 1)]
+
+
 @pytest.fixture(scope="module")
 def factor_tree(tmp_path_factory: pytest.TempPathFactory) -> GeneratedTree:
     return fixture_factor_tree(tmp_path_factory.mktemp("facts"))

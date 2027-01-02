@@ -78,16 +78,25 @@ def _summed(metric: Metric) -> bool:
 
 
 def _below_non_sums(tree: MetricTree) -> set[str]:
-    """Every node below a node decomposed by anything but a sum."""
+    """Every node below a node decomposed by anything but a sum, unless a roll-up also sums it."""
     children = {m.name: [o for d in m.decompositions for o in d.operands] for m in tree.metrics}
-    below: set[str] = set()
-    stack = [o for m in tree.metrics if m.decompositions and not _summed(m) for o in children[m.name]]
+    below = _reached(
+        children, [o for m in tree.metrics if m.decompositions and not _summed(m) for o in children[m.name]]
+    )
+    summed = {m.name: children[m.name] if _summed(m) else [] for m in tree.metrics}
+    rolled = _reached(summed, [o for m in tree.metrics if m.name not in below for o in summed[m.name]])
+    return below - rolled
+
+
+def _reached(children: Mapping[str, list[str]], start: list[str]) -> set[str]:
+    found: set[str] = set()
+    stack = list(start)
     while stack:
         name = stack.pop()
-        if name not in below:
-            below.add(name)
+        if name not in found:
+            found.add(name)
             stack += children[name]
-    return below
+    return found
 
 
 def _check_acyclic(tree: MetricTree) -> None:

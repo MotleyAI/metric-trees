@@ -164,6 +164,7 @@ leaf, and DuckDB is a dev dependency used only by the example and the tests.
     later stretches outside any population). (user)
 38. **Tied shortest paths resolve to the one declared first,** by the positions of their transitions in the machine,
     in path order, instead of being refused; the booked transitions record the path taken. (user)
+39. **CodeRabbit: options on a non-endogenous attribute.** Taken: refused at load, like `eligible` and `unit`. (user)
 
 ## Risks / Trade-offs
 

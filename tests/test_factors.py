@@ -337,7 +337,8 @@ def test_seat_increase():
         pytest.approx(20 / 13),
         pytest.approx(100),
     )
-    assert (*(value(found, n) for n in names), found.amount) == expected
+    actual = (*(value(found, n) for n in names), found.amount)
+    assert actual == expected
 
 
 def test_seat_decrease():
@@ -345,6 +346,19 @@ def test_seat_decrease():
     found = cell(simple_split(accounts=accounts, lines=lines), item="seats.decrease", period=MAR)
     names = ("population", "incidence", "quantity", "price", "selection")
     assert (*(value(found, n) for n in names), found.amount) == (4, pytest.approx(0.25), 2, 10, 1, pytest.approx(-20))
+
+
+def test_associated_taker_without_lines_in_its_cell():
+    """An account's increase on its core line counts it in the addon cell too, where the chain ends at ℓ̄ 0."""
+    machine = declared(saas_machine(currency=None), seats={"increase": {"unit": "account"}})
+    accounts = [saas_account(account=f"a{i}", on=JAN, state="active") for i in range(2)]
+    lines = [saas_line(account=f"a{i}", on=JAN, seats=2) for i in range(2)]
+    lines += [saas_line(account="a0", line="l2", on=JAN, seats=2, product="addon")]
+    lines += [saas_line(account="a0", on=MAR_10, seats=3)]
+    result = saas_split(accounts=accounts, lines=lines, machine=machine, by=["product"])
+    addon = cell(result, item="seats.increase", period=MAR, group=("addon",))
+    quantity = value(addon, "quantity", term="seats")
+    assert (addon.takers, value(addon, "lines"), quantity, addon.amount) == (1, 0, None, 0)
 
 
 def lever_split(*, lines: list[Row], prices: list[Row], accounts: int = 2) -> Split:
@@ -463,6 +477,20 @@ def test_two_destinations():
         [pytest.approx(0.5), pytest.approx(30)],
         [pytest.approx(0.5), pytest.approx(90)],
     )
+
+
+def test_options_holding_the_separator_stay_apart():
+    prices = [*read_csv("price.csv")]
+    prices += [{"product": p, "tier": t, "price_version": "v1"} | ENTERPRISE for p, t in (("a|b", "c"), ("a", "b|c"))]
+    accounts = [saas_account(account=a, on=JAN, state="lead") for a in ("a1", "a2")]
+    accounts += [saas_account(account=a, on=MAR_10, state="active") for a in ("a1", "a2")]
+    lines = [
+        saas_line(account="a1", on=MAR_10, seats=2, product="a|b", tier="c"),
+        saas_line(account="a2", on=MAR_10, seats=2, product="a", tier="b|c"),
+    ]
+    facts = saas_facts(accounts=accounts, lines=lines, tables={"price": prices}).facts
+    found = cell(split(facts=facts), item="purchase", period=MAR)
+    assert sorted(str(f.option) for f in found.factors if f.name == "share") == ["a\\|b|c", "a|b\\|c"]
 
 
 def test_undeclared_option_refused():

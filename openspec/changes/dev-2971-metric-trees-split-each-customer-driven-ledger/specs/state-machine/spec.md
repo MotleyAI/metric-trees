@@ -13,7 +13,7 @@ A machine MAY declare, for the split of its customer-driven items:
 
 A condition SHALL name only the account attributes, `periods_in_state` and `lines`, and for a line-unit item also the
 line attributes and the non-lookup terms. Loading a machine MUST refuse, naming the element: a condition that names
-anything else; `eligible`, `unit`, `increase` or `decrease` on an element whose role is not endogenous; `unit` on a
+anything else; `eligible`, `unit`, `increase`, `decrease` or `options` on an element whose role is not endogenous; `unit` on a
 transition or on the `added` or `migration` line change; `unit: line` on an account attribute; `options` on an
 attribute that no lookup table is keyed by, or with a repeated option. `periods_in_state` and `lines` SHALL be
 reserved names.
@@ -49,6 +49,10 @@ reserved names.
 #### Scenario: Options on a plain attribute
 - **WHEN** the attribute `region`, which keys no table, declares `options`
 - **THEN** loading fails naming `region`
+
+#### Scenario: Options on a controlled attribute
+- **WHEN** the controlled key attribute `price_version` declares `options`
+- **THEN** loading fails naming `price_version`
 
 #### Scenario: Reserved derived names
 - **WHEN** a machine declares an attribute named `lines`

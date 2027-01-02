@@ -371,6 +371,7 @@ def test_declared_direction_on_the_term():
         ({"region": {"unit": "line"}}, ["region"]),
         ({"region": {"options": ["emea", "americas"]}}, ["region"]),
         ({"tier": {"options": ["basic", "pro", "basic"]}}, ["tier", "basic"]),
+        ({"price_version": {"options": ["v1", "v2"]}}, ["price_version", "controlled"]),
         ({"price_version": {"eligible": "lines > 1"}}, ["price_version"]),
     ],
     ids=[
@@ -384,6 +385,7 @@ def test_declared_direction_on_the_term():
         "line-unit-on-account-attribute",
         "options-on-plain-attribute",
         "repeated-option",
+        "options-on-controlled-attribute",
         "condition-on-lever-attribute",
     ],
 )

@@ -316,6 +316,10 @@ class StateMachine(BaseModel):
             if a.options is not None:
                 if a.name not in keyed:
                     raise ValueError(f"{what}: options are declared only on an attribute a lookup table is keyed by")
+                if a.role is not Role.ENDOGENOUS:
+                    raise ValueError(
+                        f"{what}: split declarations are made only on endogenous elements, not {a.role.value}"
+                    )
                 no_duplicates(kind=f"option of attribute {a.name!r}", names=a.options)
             unit = a.unit or (Level.ACCOUNT if a.level is Level.ACCOUNT else Level.LINE)
             event = Event(eligible=a.eligible, unit=a.unit)

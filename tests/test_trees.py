@@ -29,7 +29,8 @@ from builders import (
     small_saas_store,
     stop,
 )
-from stores import SAAS_STORE
+from splits import declared, saas_facts
+from stores import SAAS_STORE, read_csv
 
 from metric_trees import (
     Actual,
@@ -566,6 +567,73 @@ def test_cut_where_cells_do_not_add_up(period_facts: Facts):
     seats = actual(generated, metric="seats.increase/population", period=MAR, segment="core")
     added = actual(generated, metric="line_added/population", period=APR, segment="addon")
     assert (seats is not None, added, "line_added/population" in by_name(generated)) == (True, None, True)
+
+
+def test_untranslated_split_refused(tmp_path: Path):
+    ledger = saas_ledger(period_steps=True)
+    by_currency = split(facts=write_facts(ledger=ledger, storage=SAAS_STORE, target=tmp_path), by=["currency"])
+    with pytest.raises(ValueError, match="translated"):
+        _ = drivers_tree(ledger=ledger, split=by_currency, cut="currency", storage=SAAS_STORE)
+
+
+def test_split_of_fewer_periods_refused(period_facts: Facts):
+    ledger = saas_translated(period_steps=True)
+    longer = ledger.model_copy(update={"periods": [*ledger.periods, date(2027, 1, 1)]})
+    whole = split(facts=period_facts)
+    with pytest.raises(ValueError, match="another ledger"):
+        _ = drivers_tree(ledger=longer, split=whole)
+
+
+def test_absent_origin_has_population_0(factor_tree: GeneratedTree):
+    absent = [p for p in factor_tree.actuals.periods if actual(factor_tree, metric="product/addon", period=p) == 0]
+    names = ("product/addon/population", "product/addon/incidence", "product/addon")
+    assert [actual(factor_tree, metric=n, period=MAR) for n in names] == [0, None, 0]
+    assert MAR in absent
+
+
+MAR_10 = date(2026, 3, 10)
+
+
+def one_period_tree() -> GeneratedTree:
+    """One account entering `active` in March, the ledger's one period: no trial, so no conversion cohort."""
+    accounts = [saas_account(on=date(2026, 3, 5), state="lead"), saas_account(on=MAR_10, state="active")]
+    built = saas_facts(accounts=accounts, lines=[saas_line(on=MAR_10, seats=2)])
+    return drivers_tree(ledger=built.ledger, split=split(facts=built.facts))
+
+
+def test_factor_roles_with_one_period():
+    generated = one_period_tree()
+    roles = [by_name(generated)[n].role for n in ("purchase/arrivals", "cancel/incidence")]
+    assert (generated.actuals.periods, roles) == ([MAR], [Role.ENDOGENOUS, Role.ENDOGENOUS])
+
+
+def test_cohort_takers_without_entrants():
+    generated = one_period_tree()
+    takers = by_name(generated)["conversion/takers"]
+    assert (takers.decompositions, actual(generated, metric="conversion/takers", period=MAR)) == ([], 0)
+
+
+def purchase_options(*products: str) -> list[str]:
+    """The option nodes of accounts entering `active` in March, one per product, with `product` the only choice."""
+    machine = declared(saas_machine(currency=None), tier={"role": "controlled"})
+    prices = [*read_csv("price.csv")]
+    prices += [
+        {"product": p, "tier": "basic", "price_version": "v1", "base_fee": "20", "seat_price": "10"} for p in products
+    ]
+    accounts = [saas_account(account=p, on=JAN, state="lead") for p in products]
+    accounts += [saas_account(account=p, on=MAR_10, state="active") for p in products]
+    lines = [saas_line(account=p, on=MAR_10, seats=2, product=p) for p in products]
+    built = saas_facts(accounts=accounts, lines=lines, tables={"price": prices}, machine=machine)
+    generated = drivers_tree(ledger=built.ledger, split=split(facts=built.facts))
+    return decomposition(generated, "purchase/options").operands
+
+
+def test_option_named_like_a_node():
+    assert purchase_options("options") == ["purchase/options/options"]
+
+
+def test_option_holding_a_slash():
+    assert purchase_options("x", "x/priced") == ["purchase/options/x", "purchase/options/x\\/priced"]
 
 
 def test_actual_may_be_undefined():

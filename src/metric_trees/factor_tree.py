@@ -24,6 +24,8 @@ def check_split(*, ledger: Ledger, split: Split, cut: str | None) -> None:
         raise ValueError(f"The ledger is grouped by {ledger.grouping.name!r}: a split goes under an ungrouped tree")
     if split.facts.ledger != ledger_digest(ledger):
         raise ValueError("The split is of facts written from another ledger")
+    if not split.facts.translated and ledger.machine.currency is not None:
+        raise ValueError("The facts are in each account's own currency: a drivers tree needs the ledger translated")
     wanted = [] if cut is None else [cut]
     if split.by != wanted:
         expected = f"grouped by {cut!r} alone" if cut else "ungrouped"
@@ -77,6 +79,7 @@ class _Builder:
         self.factor_nodes: set[str] = set()
         self.segmented: set[str] = set()  # items whose factors have segment values
         self.collections: set[str] = set()  # sums over options, destinations or cohorts: a member not taken is 0
+        self.counts: set[str] = set()  # origin populations: 0 in a period the origin is absent
         self._memo: dict[tuple[str, Key], float | None] = {}
 
     def decompositions(self) -> dict[str, Decomposition]:
@@ -107,7 +110,7 @@ class _Builder:
     def _node(self, name: str, *, role: Role = Role.UNSPECIFIED) -> None:
         if name not in self.order:
             self.order.append(name)
-            self.roles[name] = role
+            _ = self.roles.setdefault(name, role)  # a factor registered before its node keeps its role
 
     def _operand(
         self, parent: str, operator: Operator, child: str, *, negated: bool = False, role: Role | None = None
@@ -170,12 +173,12 @@ class _Builder:
     def _cohort_takers(self, *, cell: Cell, stratum: str, key: tuple[dt.date, str | None]) -> str:
         """The takers node: a sum over entry cohorts of population × incidence."""
         takers = f"{stratum}/takers"
+        self.collections.add(takers)
         for f in cell.factors:
             if f.name != "population" or f.entry_period is None:
                 continue
             cohort = f"{stratum}/{f.entry_period}"
             self._operand(takers, Operator.SUM, cohort)
-            self.collections.add(takers)
             for name in ("population", "incidence"):
                 found = cell.factor(name, entry_period=f.entry_period)
                 self._operand(cohort, Operator.PRODUCT, f"{cohort}/{name}")
@@ -188,7 +191,7 @@ class _Builder:
         self._factor(lines, value=_value(cell, "lines"), role=Role.ENDOGENOUS, key=key)
         options = f"{stratum}/options"
         for share in (f for f in cell.factors if f.name == "share"):
-            option = f"{stratum}/{share.option}"
+            option = f"{options}/{_part(share.option)}"
             priced = f"{option}/priced"
             self._operand(stratum, Operator.PRODUCT, options)
             self._operand(options, Operator.SUM, option)
@@ -210,16 +213,17 @@ class _Builder:
 
     def _origins(self, *, cell: Cell, stratum: str, key: tuple[dt.date, str | None], role: Role) -> None:
         for n in (f for f in cell.factors if f.name == "population"):
-            origin = f"{stratum}/{n.origin}"
+            origin = f"{stratum}/{_part(n.origin)}"
             self._operand(stratum, Operator.SUM, origin)
             self.roles[origin] = role
             incidence = cell.factor("incidence", origin=n.origin)
             for name, value in (("population", n.value), ("incidence", incidence.value if incidence else None)):
                 self._operand(origin, Operator.PRODUCT, f"{origin}/{name}")
                 self._factor(f"{origin}/{name}", value=value, role=_role(name), key=key)
+            self.counts.add(f"{origin}/population")
             moves = f"{origin}/moves"
             for share in (f for f in cell.factors if f.name == "share" and f.origin == n.origin):
-                move = f"{origin}/{share.option}"
+                move = f"{moves}/{_part(share.option)}"
                 gap = cell.factor("gap", origin=n.origin, option=share.option)
                 self._operand(origin, Operator.PRODUCT, moves)
                 self._operand(moves, Operator.SUM, move)
@@ -235,7 +239,7 @@ class _Builder:
         if segment is not None and name.split("/")[0] not in self.segmented:
             return None
         if name in self.factor_nodes:
-            return self.factors.get((name, period, segment))
+            return self.factors.get((name, period, segment), 0.0 if name in self.counts else None)
         if name in self.amounted:
             return self.amounts.get((name, period, segment), 0.0)
         if (name, key) not in self._memo:
@@ -243,6 +247,8 @@ class _Builder:
         return self._memo[(name, key)]
 
     def _combined(self, name: str, key: Key) -> float | None:
+        if name not in self.pending:  # a collection with no members in any period
+            return 0.0 if name in self.collections else None
         operator, operands, negated = self.pending[name]
         parts = [self.value(o, key) for o in operands]
         defined = [p for p in parts if p is not None]
@@ -261,6 +267,11 @@ class _Builder:
 def _value(cell: Cell, name: str) -> float | None:
     found = cell.factor(name)
     return None if found is None else found.value
+
+
+def _part(label: str | None) -> str:
+    """A data label as one segment of a node name, with `\\` and `/` escaped."""
+    return str(label).replace("\\", "\\\\").replace("/", "\\/")
 
 
 def _role(name: str) -> Role:

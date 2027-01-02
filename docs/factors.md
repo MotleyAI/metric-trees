@@ -82,8 +82,9 @@ period. ℓ̄ is lines per taker, where an account-unit item's takings are per l
   entry are averaged per product and tier, because seat prices differ by product. An overall seat average times an
   overall price would leave a mix term.
 - **Prices follow the formula.** On entry, a line's base is the value expression with every endogenous term at 0, and
-  the price of a term is the change from setting that term to 1. The value must be jointly affine in the endogenous
-  terms; writing the facts refuses one that is not, and a term read only inside `coalesce`. A line booked at a value
+  the price of a term is the change from setting that term to 1. Affinity is checked by evaluation at each line's
+  levels: writing the facts refuses a line whose value is not its base plus each price times its quantity, and a
+  term read only inside `coalesce`. A line booked at a value
   the formula does not give has its base and prices scaled by booked ÷ formula.
 - **Price gaps.** A choice by origin carries, per origin and destination, the average amount booked per taker: the
   gap between the two options at the mover's own terms, as ordered attribution values it.
