@@ -1,143 +1,158 @@
-metric                                                              actual  baseline  contribution  scenario  flags
-net_change                                                          110.00         —             —  —         20 leaves without baseline
-├─ exogenous                                                         26.00      0.00        +26.00  PP
-│  └─ fx_changes                                                     26.00      0.00        +26.00  PP
-├─ controlled                                                         0.00         —             —  PL        3 leaves without baseline
-│  ├─ discount                                                        0.00         —             —  PL        no provider: PL
-│  ├─ custom_seat_price                                               0.00         —             —  PL        no provider: PL
-│  └─ price_version                                                   0.00         —             —  PL        no provider: PL
-├─ endogenous                                                        84.00         —             —  MD        17 leaves without baseline
-│  ├─ trial_start                                                     0.00         —             —  MD        no provider: MD
-│  ├─ conversion                                                     70.00         —             —  MD        no provider: MD
-│  │  ├─ conversion/takers                                            1.00      1.00             —  PP
-│  │  │  ├─ conversion/2026-01-01                                     0.00      1.00             —  PP
-│  │  │  │  ├─ conversion/2026-01-01/population                       2.00      2.00             —  PP
-│  │  │  │  └─ conversion/2026-01-01/incidence                        0.00         —             —  MD        no provider: MD
-│  │  │  └─ conversion/2026-02-01                                     1.00      0.00             —  PP
-│  │  │     ├─ conversion/2026-02-01/population                       1.00      1.00             —  PP
-│  │  │     └─ conversion/2026-02-01/incidence                        1.00         —             —  MD        no provider: MD
-│  │  ├─ conversion/lines                                             1.00         —             —  MD        no provider: MD
-│  │  └─ conversion/options                                          70.00     28.00             —  PP
-│  │     ├─ conversion/options/core|pro                                  —         —             —  PP        no data
-│  │     │  ├─ conversion/options/core|pro/share                         —         —             —  MD        no provider: MD
-│  │     │  └─ conversion/options/core|pro/priced                        —         —             —  PP        no data
-│  │     │     ├─ conversion/options/core|pro/base                       —         —             —  PL        no provider: PL
-│  │     │     └─ conversion/options/core|pro/seats                      —         —             —  PP        no data
-│  │     │        ├─ conversion/options/core|pro/seats/price             —         —             —  PL        no provider: PL
-│  │     │        └─ conversion/options/core|pro/seats/quantity          —         —             —  MD        no provider: MD
-│  │     └─ conversion/options/core|basic                            70.00     28.00             —  PP
-│  │        ├─ conversion/options/core|basic/share                    1.00         —             —  MD        no provider: MD
-│  │        └─ conversion/options/core|basic/priced                  70.00     28.00             —  PP
-│  │           ├─ conversion/options/core|basic/base                 20.00         —             —  PL        no provider: PL
-│  │           └─ conversion/options/core|basic/seats                50.00      8.00             —  PP
-│  │              ├─ conversion/options/core|basic/seats/price       10.00         —             —  PL        no provider: PL
-│  │              └─ conversion/options/core|basic/seats/quantity     5.00         —             —  MD        no provider: MD
-│  ├─ purchase                                                        0.00         —             —  MD        no provider: MD
-│  │  ├─ purchase/arrivals                                            0.00         —             —  MD        no provider: MD
-│  │  ├─ purchase/lines                                                  —         —             —  MD        no provider: MD
-│  │  └─ purchase/options                                             0.00      0.00             —  PP
-│  │     ├─ purchase/options/addon|basic                                 —         —             —  PP        no data
-│  │     │  ├─ purchase/options/addon|basic/share                        —         —             —  MD        no provider: MD
-│  │     │  └─ purchase/options/addon|basic/priced                       —         —             —  PP        no data
-│  │     │     ├─ purchase/options/addon|basic/base                      —         —             —  PL        no provider: PL
-│  │     │     └─ purchase/options/addon|basic/seats                     —         —             —  PP        no data
-│  │     │        ├─ purchase/options/addon|basic/seats/price            —         —             —  PL        no provider: PL
-│  │     │        └─ purchase/options/addon|basic/seats/quantity         —         —             —  MD        no provider: MD
-│  │     └─ purchase/options/core|basic                                  —         —             —  PP        no data
-│  │        ├─ purchase/options/core|basic/share                         —         —             —  MD        no provider: MD
-│  │        └─ purchase/options/core|basic/priced                        —         —             —  PP        no data
-│  │           ├─ purchase/options/core|basic/base                       —         —             —  PL        no provider: PL
-│  │           └─ purchase/options/core|basic/seats                      —         —             —  PP        no data
-│  │              ├─ purchase/options/core|basic/seats/price             —         —             —  PL        no provider: PL
-│  │              └─ purchase/options/core|basic/seats/quantity          —         —             —  MD        no provider: MD
-│  ├─ cancel                                                          0.00         —             —  MD        no provider: MD
-│  │  ├─ cancel/population                                            6.00      5.00             —  PP
-│  │  ├─ cancel/incidence                                             0.00         —             —  MD        no provider: MD
-│  │  ├─ cancel/value                                                80.50     71.60             —  PP
-│  │  └─ cancel/selection                                                —         —             —  MD        no provider: MD
-│  ├─ win_back                                                        0.00         —             —  MD        no provider: MD
-│  │  ├─ win_back/population                                          0.00      0.00             —  PP
-│  │  ├─ win_back/incidence                                              —         —             —  MD        no provider: MD
-│  │  ├─ win_back/lines                                                  —         —             —  MD        no provider: MD
-│  │  └─ win_back/options                                             0.00      0.00             —  PP
-│  │     └─ win_back/options/core|basic                                  —         —             —  PP        no data
-│  │        ├─ win_back/options/core|basic/share                         —         —             —  MD        no provider: MD
-│  │        └─ win_back/options/core|basic/priced                        —         —             —  PP        no data
-│  │           ├─ win_back/options/core|basic/base                       —         —             —  PL        no provider: PL
-│  │           └─ win_back/options/core|basic/seats                      —         —             —  PP        no data
-│  │              ├─ win_back/options/core|basic/seats/price             —         —             —  PL        no provider: PL
-│  │              └─ win_back/options/core|basic/seats/quantity          —         —             —  MD        no provider: MD
-│  ├─ suspend                                                         0.00         —             —  MD        no provider: MD
-│  │  ├─ suspend/population                                           6.00      5.00             —  PP
-│  │  ├─ suspend/incidence                                            0.00         —             —  MD        no provider: MD
-│  │  ├─ suspend/value                                               80.50     71.60             —  PP
-│  │  └─ suspend/selection                                               —         —             —  MD        no provider: MD
-│  ├─ unsuspend                                                       0.00         —             —  MD        no provider: MD
-│  │  ├─ unsuspend/population                                         0.00      0.00             —  PP
-│  │  ├─ unsuspend/incidence                                             —         —             —  MD        no provider: MD
-│  │  ├─ unsuspend/lines                                                 —         —             —  MD        no provider: MD
-│  │  └─ unsuspend/options                                            0.00      0.00             —  PP
-│  │     └─ unsuspend/options/core|basic                                 —         —             —  PP        no data
-│  │        ├─ unsuspend/options/core|basic/share                        —         —             —  MD        no provider: MD
-│  │        └─ unsuspend/options/core|basic/priced                       —         —             —  PP        no data
-│  │           ├─ unsuspend/options/core|basic/base                      —         —             —  PL        no provider: PL
-│  │           └─ unsuspend/options/core|basic/seats                     —         —             —  PP        no data
-│  │              ├─ unsuspend/options/core|basic/seats/price            —         —             —  PL        no provider: PL
-│  │              └─ unsuspend/options/core|basic/seats/quantity         —         —             —  MD        no provider: MD
-│  ├─ line_added                                                      0.00         —             —  MD        no provider: MD
-│  │  ├─ line_added/population                                        5.00      4.00             —  PP
-│  │  ├─ line_added/incidence                                         0.00         —             —  MD        no provider: MD
-│  │  ├─ line_added/lines                                                —         —             —  MD        no provider: MD
-│  │  └─ line_added/options                                           0.00      0.00             —  PP
-│  │     └─ line_added/options/addon|basic                               —         —             —  PP        no data
-│  │        ├─ line_added/options/addon|basic/share                      —         —             —  MD        no provider: MD
-│  │        └─ line_added/options/addon|basic/priced                     —         —             —  PP        no data
-│  │           ├─ line_added/options/addon|basic/base                    —         —             —  PL        no provider: PL
-│  │           └─ line_added/options/addon|basic/seats                   —         —             —  PP        no data
-│  │              ├─ line_added/options/addon|basic/seats/price          —         —             —  PL        no provider: PL
-│  │              └─ line_added/options/addon|basic/seats/quantity       —         —             —  MD        no provider: MD
-│  ├─ line_stopped                                                    0.00         —             —  MD        no provider: MD
-│  │  ├─ line_stopped/population                                      6.00      6.00             —  PP
-│  │  ├─ line_stopped/incidence                                       0.00         —             —  MD        no provider: MD
-│  │  ├─ line_stopped/value                                          80.50     59.67             —  PP
-│  │  └─ line_stopped/selection                                          —         —             —  MD        no provider: MD
-│  ├─ migration                                                     -10.00         —             —  MD        no provider: MD
-│  │  ├─ migration/population                                         5.00      4.00             —  PP
-│  │  ├─ migration/incidence                                          0.20         —             —  MD        no provider: MD
-│  │  └─ migration/gap                                              -10.00         —             —  PP        no data
-│  ├─ seats                                                          24.00         —             —  MD        2 leaves without baseline
-│  │  ├─ seats.increase                                              24.00         —             —  MD        no provider: MD
-│  │  │  ├─ seats.increase/population                                 6.00      6.00             —  PP
-│  │  │  ├─ seats.increase/incidence                                  0.17         —             —  MD        no provider: MD
-│  │  │  ├─ seats.increase/quantity                                   2.00         —             —  MD        no provider: MD
-│  │  │  ├─ seats.increase/price                                     10.83         —             —  PL        no provider: PL
-│  │  │  └─ seats.increase/selection                                  1.11         —             —  MD        no provider: MD
-│  │  └─ seats.decrease                                               0.00         —             —  MD        no provider: MD
-│  │     ├─ seats.decrease/population                                 6.00      6.00             —  PP
-│  │     ├─ seats.decrease/incidence                                  0.00         —             —  MD        no provider: MD
-│  │     ├─ seats.decrease/quantity                                      —         —             —  MD        no provider: MD
-│  │     ├─ seats.decrease/price                                     10.83         —             —  PL        no provider: PL
-│  │     └─ seats.decrease/selection                                     —         —             —  MD        no provider: MD
-│  ├─ product                                                         0.00         —             —  MD        3 leaves without baseline
-│  │  ├─ product/addon                                                0.00         —             —  MD        no provider: MD
-│  │  │  ├─ product/addon/population                                  0.00      1.00             —  PP
-│  │  │  └─ product/addon/incidence                                      —         —             —  MD        no provider: MD
-│  │  ├─ product/core                                                 0.00         —             —  MD        no provider: MD
-│  │  │  ├─ product/core/population                                   6.00      5.00             —  PP
-│  │  │  └─ product/core/incidence                                    0.00         —             —  MD        no provider: MD
-│  │  └─ product/suite                                                0.00         —             —  MD        no provider: MD
-│  │     ├─ product/suite/population                                  0.00      0.00             —  PP
-│  │     └─ product/suite/incidence                                      —         —             —  MD        no provider: MD
-│  └─ tier                                                            0.00         —             —  MD        2 leaves without baseline
-│     ├─ tier/basic                                                   0.00         —             —  MD        no provider: MD
-│     │  ├─ tier/basic/population                                     4.00      5.00             —  PP
-│     │  ├─ tier/basic/incidence                                      0.00         —             —  MD        no provider: MD
-│     │  └─ tier/basic/moves                                          0.00     45.00             —  PP
-│     │     └─ tier/basic/moves/pro                                      —     45.00             —  PP
-│     │        ├─ tier/basic/moves/pro/share                             —         —             —  MD        no provider: MD
-│     │        └─ tier/basic/moves/pro/gap                               —         —             —  PL        no provider: PL
-│     └─ tier/pro                                                     0.00         —             —  MD        no provider: MD
-│        ├─ tier/pro/population                                       2.00      1.00             —  PP
-│        └─ tier/pro/incidence                                        0.00         —             —  MD        no provider: MD
-└─ unspecified                                                        0.00      7.00         -7.00  PP
-   └─ residual                                                        0.00      7.00         -7.00  PP
+metric                                                                  actual  baseline  contribution  scenario  flags
+net_change                                                              110.00         —             —  —         22 leaves without baseline
+├─ exogenous                                                             26.00      0.00        +26.00  PP
+│  └─ fx_changes                                                         26.00      0.00        +26.00  PP
+├─ controlled                                                             0.00         —             —  PL        3 leaves without baseline
+│  ├─ discount                                                            0.00         —             —  PL        no provider: PL
+│  ├─ custom_seat_price                                                   0.00         —             —  PL        no provider: PL
+│  └─ price_version                                                       0.00         —             —  PL        no provider: PL
+├─ endogenous                                                            84.00         —             —  MD        19 leaves without baseline
+│  ├─ trial_start                                                         0.00         —             —  MD        no provider: MD
+│  ├─ conversion                                                         70.00         —             —  MD        no provider: MD
+│  │  ├─ conversion/takers                                                1.00      1.00             —  PP
+│  │  │  ├─ conversion/2026-01-01                                         0.00      1.00             —  PP
+│  │  │  │  ├─ conversion/2026-01-01/population                           2.00      2.00             —  PP
+│  │  │  │  └─ conversion/2026-01-01/incidence                            0.00         —             —  MD        no provider: MD
+│  │  │  └─ conversion/2026-02-01                                         1.00      0.00             —  PP
+│  │  │     ├─ conversion/2026-02-01/population                           2.00      2.00             —  PP
+│  │  │     └─ conversion/2026-02-01/incidence                            0.50         —             —  MD        no provider: MD
+│  │  ├─ conversion/lines                                                 1.00         —             —  MD        no provider: MD
+│  │  └─ conversion/options                                              70.00     28.00             —  PP
+│  │     ├─ conversion/options/core|pro                                      —         —             —  PP        no data
+│  │     │  ├─ conversion/options/core|pro/share                             —         —             —  MD        no provider: MD
+│  │     │  └─ conversion/options/core|pro/priced                            —         —             —  PP        no data
+│  │     │     ├─ conversion/options/core|pro/base                           —         —             —  PL        no provider: PL
+│  │     │     └─ conversion/options/core|pro/seats                          —         —             —  PP        no data
+│  │     │        ├─ conversion/options/core|pro/seats/price                 —         —             —  PL        no provider: PL
+│  │     │        └─ conversion/options/core|pro/seats/quantity              —         —             —  MD        no provider: MD
+│  │     └─ conversion/options/core|basic                                70.00     28.00             —  PP
+│  │        ├─ conversion/options/core|basic/share                        1.00         —             —  MD        no provider: MD
+│  │        └─ conversion/options/core|basic/priced                      70.00     28.00             —  PP
+│  │           ├─ conversion/options/core|basic/base                     20.00         —             —  PL        no provider: PL
+│  │           └─ conversion/options/core|basic/seats                    50.00      8.00             —  PP
+│  │              ├─ conversion/options/core|basic/seats/price           10.00         —             —  PL        no provider: PL
+│  │              └─ conversion/options/core|basic/seats/quantity         5.00         —             —  MD        no provider: MD
+│  ├─ purchase                                                            0.00         —             —  MD        no provider: MD
+│  │  ├─ purchase/arrivals                                                0.00         —             —  MD        no provider: MD
+│  │  ├─ purchase/lines                                                      —         —             —  MD        no provider: MD
+│  │  └─ purchase/options                                                 0.00      0.00             —  PP
+│  │     ├─ purchase/options/addon|basic                                     —         —             —  PP        no data
+│  │     │  ├─ purchase/options/addon|basic/share                            —         —             —  MD        no provider: MD
+│  │     │  └─ purchase/options/addon|basic/priced                           —         —             —  PP        no data
+│  │     │     ├─ purchase/options/addon|basic/base                          —         —             —  PL        no provider: PL
+│  │     │     └─ purchase/options/addon|basic/seats                         —         —             —  PP        no data
+│  │     │        ├─ purchase/options/addon|basic/seats/price                —         —             —  PL        no provider: PL
+│  │     │        └─ purchase/options/addon|basic/seats/quantity             —         —             —  MD        no provider: MD
+│  │     └─ purchase/options/core|basic                                      —         —             —  PP        no data
+│  │        ├─ purchase/options/core|basic/share                             —         —             —  MD        no provider: MD
+│  │        └─ purchase/options/core|basic/priced                            —         —             —  PP        no data
+│  │           ├─ purchase/options/core|basic/base                           —         —             —  PL        no provider: PL
+│  │           └─ purchase/options/core|basic/seats                          —         —             —  PP        no data
+│  │              ├─ purchase/options/core|basic/seats/price                 —         —             —  PL        no provider: PL
+│  │              └─ purchase/options/core|basic/seats/quantity              —         —             —  MD        no provider: MD
+│  ├─ cancel                                                              0.00         —             —  MD        no provider: MD
+│  │  ├─ cancel/population                                                6.00      5.00             —  PP
+│  │  ├─ cancel/incidence                                                 0.00         —             —  MD        no provider: MD
+│  │  ├─ cancel/value                                                    80.50     71.60             —  PP
+│  │  └─ cancel/selection                                                    —         —             —  MD        no provider: MD
+│  ├─ win_back                                                            0.00         —             —  MD        no provider: MD
+│  │  ├─ win_back/population                                              0.00      0.00             —  PP
+│  │  ├─ win_back/incidence                                                  —         —             —  MD        no provider: MD
+│  │  ├─ win_back/lines                                                      —         —             —  MD        no provider: MD
+│  │  └─ win_back/options                                                 0.00      0.00             —  PP
+│  │     └─ win_back/options/core|basic                                      —         —             —  PP        no data
+│  │        ├─ win_back/options/core|basic/share                             —         —             —  MD        no provider: MD
+│  │        └─ win_back/options/core|basic/priced                            —         —             —  PP        no data
+│  │           ├─ win_back/options/core|basic/base                           —         —             —  PL        no provider: PL
+│  │           └─ win_back/options/core|basic/seats                          —         —             —  PP        no data
+│  │              ├─ win_back/options/core|basic/seats/price                 —         —             —  PL        no provider: PL
+│  │              └─ win_back/options/core|basic/seats/quantity              —         —             —  MD        no provider: MD
+│  ├─ suspend                                                             0.00         —             —  MD        no provider: MD
+│  │  ├─ suspend/population                                               6.00      5.00             —  PP
+│  │  ├─ suspend/incidence                                                0.00         —             —  MD        no provider: MD
+│  │  ├─ suspend/value                                                   80.50     71.60             —  PP
+│  │  └─ suspend/selection                                                   —         —             —  MD        no provider: MD
+│  ├─ unsuspend                                                           0.00         —             —  MD        no provider: MD
+│  │  ├─ unsuspend/population                                             0.00      0.00             —  PP
+│  │  ├─ unsuspend/incidence                                                 —         —             —  MD        no provider: MD
+│  │  ├─ unsuspend/lines                                                     —         —             —  MD        no provider: MD
+│  │  └─ unsuspend/options                                                0.00      0.00             —  PP
+│  │     └─ unsuspend/options/core|basic                                     —         —             —  PP        no data
+│  │        ├─ unsuspend/options/core|basic/share                            —         —             —  MD        no provider: MD
+│  │        └─ unsuspend/options/core|basic/priced                           —         —             —  PP        no data
+│  │           ├─ unsuspend/options/core|basic/base                          —         —             —  PL        no provider: PL
+│  │           └─ unsuspend/options/core|basic/seats                         —         —             —  PP        no data
+│  │              ├─ unsuspend/options/core|basic/seats/price                —         —             —  PL        no provider: PL
+│  │              └─ unsuspend/options/core|basic/seats/quantity             —         —             —  MD        no provider: MD
+│  ├─ trial_expiry                                                        0.00         —             —  MD        no provider: MD
+│  ├─ late_conversion                                                     0.00         —             —  MD        no provider: MD
+│  │  ├─ late_conversion/takers                                           0.00      0.00             —  PP
+│  │  │  └─ late_conversion/2026-03-01                                    0.00         —             —  PP        no data
+│  │  │     ├─ late_conversion/2026-03-01/population                      1.00         —             —  PP        no data
+│  │  │     └─ late_conversion/2026-03-01/incidence                       0.00         —             —  MD        no provider: MD
+│  │  ├─ late_conversion/lines                                               —         —             —  MD        no provider: MD
+│  │  └─ late_conversion/options                                          0.00      0.00             —  PP
+│  │     └─ late_conversion/options/core|basic                               —         —             —  PP        no data
+│  │        ├─ late_conversion/options/core|basic/share                      —         —             —  MD        no provider: MD
+│  │        └─ late_conversion/options/core|basic/priced                     —         —             —  PP        no data
+│  │           ├─ late_conversion/options/core|basic/base                    —         —             —  PL        no provider: PL
+│  │           └─ late_conversion/options/core|basic/seats                   —         —             —  PP        no data
+│  │              ├─ late_conversion/options/core|basic/seats/price          —         —             —  PL        no provider: PL
+│  │              └─ late_conversion/options/core|basic/seats/quantity       —         —             —  MD        no provider: MD
+│  ├─ line_added                                                          0.00         —             —  MD        no provider: MD
+│  │  ├─ line_added/population                                            5.00      4.00             —  PP
+│  │  ├─ line_added/incidence                                             0.00         —             —  MD        no provider: MD
+│  │  ├─ line_added/lines                                                    —         —             —  MD        no provider: MD
+│  │  └─ line_added/options                                               0.00      0.00             —  PP
+│  │     └─ line_added/options/addon|basic                                   —         —             —  PP        no data
+│  │        ├─ line_added/options/addon|basic/share                          —         —             —  MD        no provider: MD
+│  │        └─ line_added/options/addon|basic/priced                         —         —             —  PP        no data
+│  │           ├─ line_added/options/addon|basic/base                        —         —             —  PL        no provider: PL
+│  │           └─ line_added/options/addon|basic/seats                       —         —             —  PP        no data
+│  │              ├─ line_added/options/addon|basic/seats/price              —         —             —  PL        no provider: PL
+│  │              └─ line_added/options/addon|basic/seats/quantity           —         —             —  MD        no provider: MD
+│  ├─ line_stopped                                                        0.00         —             —  MD        no provider: MD
+│  │  ├─ line_stopped/population                                          6.00      6.00             —  PP
+│  │  ├─ line_stopped/incidence                                           0.00         —             —  MD        no provider: MD
+│  │  ├─ line_stopped/value                                              80.50     59.67             —  PP
+│  │  └─ line_stopped/selection                                              —         —             —  MD        no provider: MD
+│  ├─ migration                                                         -10.00         —             —  MD        no provider: MD
+│  │  ├─ migration/population                                             5.00      4.00             —  PP
+│  │  ├─ migration/incidence                                              0.20         —             —  MD        no provider: MD
+│  │  └─ migration/gap                                                  -10.00         —             —  PP        no data
+│  ├─ seats                                                              24.00         —             —  MD        2 leaves without baseline
+│  │  ├─ seats.increase                                                  24.00         —             —  MD        no provider: MD
+│  │  │  ├─ seats.increase/population                                     6.00      6.00             —  PP
+│  │  │  ├─ seats.increase/incidence                                      0.17         —             —  MD        no provider: MD
+│  │  │  ├─ seats.increase/quantity                                       2.00         —             —  MD        no provider: MD
+│  │  │  ├─ seats.increase/price                                         10.83         —             —  PL        no provider: PL
+│  │  │  └─ seats.increase/selection                                      1.11         —             —  MD        no provider: MD
+│  │  └─ seats.decrease                                                   0.00         —             —  MD        no provider: MD
+│  │     ├─ seats.decrease/population                                     6.00      6.00             —  PP
+│  │     ├─ seats.decrease/incidence                                      0.00         —             —  MD        no provider: MD
+│  │     ├─ seats.decrease/quantity                                          —         —             —  MD        no provider: MD
+│  │     ├─ seats.decrease/price                                         10.83         —             —  PL        no provider: PL
+│  │     └─ seats.decrease/selection                                         —         —             —  MD        no provider: MD
+│  ├─ product                                                             0.00         —             —  MD        3 leaves without baseline
+│  │  ├─ product/addon                                                    0.00         —             —  MD        no provider: MD
+│  │  │  ├─ product/addon/population                                      0.00      1.00             —  PP
+│  │  │  └─ product/addon/incidence                                          —         —             —  MD        no provider: MD
+│  │  ├─ product/core                                                     0.00         —             —  MD        no provider: MD
+│  │  │  ├─ product/core/population                                       6.00      5.00             —  PP
+│  │  │  └─ product/core/incidence                                        0.00         —             —  MD        no provider: MD
+│  │  └─ product/suite                                                    0.00         —             —  MD        no provider: MD
+│  │     ├─ product/suite/population                                      0.00      0.00             —  PP
+│  │     └─ product/suite/incidence                                          —         —             —  MD        no provider: MD
+│  └─ tier                                                                0.00         —             —  MD        2 leaves without baseline
+│     ├─ tier/basic                                                       0.00         —             —  MD        no provider: MD
+│     │  ├─ tier/basic/population                                         4.00      5.00             —  PP
+│     │  ├─ tier/basic/incidence                                          0.00         —             —  MD        no provider: MD
+│     │  └─ tier/basic/moves                                              0.00     45.00             —  PP
+│     │     └─ tier/basic/moves/pro                                          —     45.00             —  PP
+│     │        ├─ tier/basic/moves/pro/share                                 —         —             —  MD        no provider: MD
+│     │        └─ tier/basic/moves/pro/gap                                   —         —             —  PL        no provider: PL
+│     └─ tier/pro                                                         0.00         —             —  MD        no provider: MD
+│        ├─ tier/pro/population                                           2.00      1.00             —  PP
+│        └─ tier/pro/incidence                                            0.00         —             —  MD        no provider: MD
+└─ unspecified                                                            0.00      7.00         -7.00  PP
+   └─ residual                                                            0.00      7.00         -7.00  PP

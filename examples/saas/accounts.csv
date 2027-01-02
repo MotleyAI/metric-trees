@@ -14,3 +14,6 @@ a6,2026-01-08,0,trial,,EUR,emea,monthly
 a6,2026-02-12,0,active,,EUR,emea,monthly
 a6,2026-05-01,0,churned,,EUR,emea,monthly
 a6,2026-06-10,0,active,,EUR,emea,monthly
+a7,2026-02-05,0,trial,,EUR,emea,monthly
+a7,2026-03-05,0,expired,,EUR,emea,monthly
+a7,2026-05-12,0,active,,EUR,emea,monthly

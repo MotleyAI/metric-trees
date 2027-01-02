@@ -12,6 +12,19 @@
         "currency": "currency",
         "region": "region",
         "payment_period": "payment_period"
+      },
+      "meta": {
+        "metric_trees": {
+          "account_periods": {
+            "fields": [
+              {
+                "name": "size",
+                "datatype": "String",
+                "expression": "CASE WHEN value >= 100 THEN 'large' ELSE 'small' END"
+              }
+            ]
+          }
+        }
       }
     },
     "line_changes": {

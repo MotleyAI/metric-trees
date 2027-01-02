@@ -39,8 +39,10 @@ class Movement(StrEnum):
 
 PERIODS_IN_STATE = "periods_in_state"  # a unit's periods since it entered its state, in split conditions
 LINES_COUNT = "lines"  # an account's lines at period start, in split conditions
+LINE_PERIODS = "line_periods"  # the account's lines at period start, aggregated over in account-unit conditions
+LINE_VALUE = "value"  # a line's value at period start, readable in a line test
 RESERVED_NAMES: frozenset[str] = frozenset(
-    {RESIDUAL, FX_CHANGES, NET_CHANGE, PERIODS_IN_STATE, LINES_COUNT, *Role, *Movement}
+    {RESIDUAL, FX_CHANGES, NET_CHANGE, PERIODS_IN_STATE, LINES_COUNT, LINE_PERIODS, *Role, *Movement}
 )
 
 
@@ -79,7 +81,7 @@ class RateBasis(StrEnum):
     """What a transition's rate is measured against."""
 
     PERIOD_STOCK = "period_stock"  # accounts in the source state at period start
-    ENTRY_COHORT = "entry_cohort"  # accounts that entered the source state in one period
+    ENTRY_COHORT = "entry_cohort"  # accounts that entered the anchor state in one period
 
 
 class CauseKind(StrEnum):
@@ -113,9 +115,15 @@ class Transition(BaseModel):
     role: Role = Role.ENDOGENOUS
     movement: Movement | None = None  # None: labelled by sign, if the transition moves value at all
     rate_basis: RateBasis = RateBasis.PERIOD_STOCK
+    anchor: str | None = None  # an entry cohort's state of entry; None: the source state
     eligible: str | None = None
     unit: Level | None = None  # refused: a transition's unit is always the account
     description: str = ""
+
+    @property
+    def cohort_state(self) -> str | None:
+        """The state whose entries are an entry-cohort transition's cohorts; None for another basis."""
+        return (self.anchor or self.source) if self.rate_basis is RateBasis.ENTRY_COHORT else None
 
 
 class Lookup(BaseModel):
@@ -261,6 +269,7 @@ class StateMachine(BaseModel):
                 raise ValueError(f"Transition {t.name!r} starts and ends in {t.source!r}")
         _one_transition_per_pair(self.transitions)
         self._paths = {}
+        self._check_anchors(known)
         valued = {s.name for s in self.states if s.valued}
         for t in self.transitions:
             _check_movement(transition=t, valued=valued)
@@ -284,15 +293,31 @@ class StateMachine(BaseModel):
         self._check_split()
         return self
 
+    def _check_anchors(self, known: set[str]) -> None:
+        for t in self.transitions:
+            if t.anchor is None:
+                continue
+            what = f"Transition {t.name!r}"
+            if t.rate_basis is not RateBasis.ENTRY_COHORT:
+                raise ValueError(f"{what}: an anchor is declared only with the rate basis entry_cohort")
+            if t.anchor not in known:
+                raise ValueError(f"{what}: the anchor {t.anchor!r} is no state of the machine")
+            if t.source not in _reachable(transitions=self.transitions, source=t.anchor):
+                raise ValueError(
+                    f"{what}: no path of declared transitions from the anchor {t.anchor!r} to {t.source!r}"
+                )
+
     def _check_split(self) -> None:
         """The split declarations: on endogenous elements only, with units and conditions each element allows."""
         account = {a.name for a in self.attributes_at(Level.ACCOUNT)} | {PERIODS_IN_STATE, LINES_COUNT}
-        line = account | {a.name for a in self.attributes_at(Level.LINE)} | {t.name for t in self.input_terms}
-        allowed = {Level.ACCOUNT: account, Level.LINE: line}
+        line_fields = {a.name for a in self.attributes_at(Level.LINE)} | {t.name for t in self.input_terms}
+        lines = {f"{LINE_PERIODS}.{n}" for n in (*line_fields, LINE_VALUE, "*")}
+        allowed = {Level.ACCOUNT: account | lines, Level.LINE: account | line_fields}
         for t in self.transitions:
             if t.unit is not None:
                 raise ValueError(f"Transition {t.name!r}: a transition's unit is always the account; declare none")
-            _check_event(what=f"Transition {t.name!r}", role=t.role, event=Event(eligible=t.eligible), allowed=account)
+            event = Event(eligible=t.eligible)
+            _check_event(what=f"Transition {t.name!r}", role=t.role, event=event, allowed=allowed[Level.ACCOUNT])
         self._check_line_change_events(allowed)
         self._check_attribute_events(allowed)
         self._check_term_events(allowed)
@@ -501,6 +526,18 @@ def _one_transition_per_pair(transitions: list[Transition]) -> None:
             )
 
 
+def _reachable(*, transitions: list[Transition], source: str) -> set[str]:
+    """The states reached from `source` along declared transitions, `source` included."""
+    leaving: dict[str, list[str]] = defaultdict(list)
+    for t in transitions:
+        leaving[t.source].append(t.target)
+    seen, frontier = {source}, {source}
+    while frontier:
+        frontier = {s for state in frontier for s in leaving[state]} - seen
+        seen |= frontier
+    return seen
+
+
 def _shortest_path(*, transitions: list[Transition], source: str, target: str) -> list[Transition] | str:
     """Breadth-first from `source`: the shortest path to `target`, the one declared first on a tie, or why none."""
     leaving: dict[str, list[Transition]] = defaultdict(list)
@@ -524,17 +561,19 @@ def _shortest_path(*, transitions: list[Transition], source: str, target: str) -
 
 
 _STRING = re.compile(r"'(?:[^']|'')*'")
-_NAME = re.compile(r"\b[A-Za-z_]\w*\b(?!\s*\()")
+_NAME = re.compile(r"\b[A-Za-z_]\w*(?:\s*\.\s*(?:[A-Za-z_]\w*|\*))?(?![\w.])(?!\s*\()")
 _KEYWORDS = frozenset(
     {"and", "or", "not", "in", "is", "null", "true", "false", "like", "ilike", "between", "case", "when", "then"}
-    | {"else", "end", "distinct", "as", "date", "timestamp", "interval", "exists"}
+    | {"else", "end", "distinct", "as", "date", "timestamp", "interval", "exists", "filter", "where"}
 )
 
 
 def condition_names(condition: str) -> set[str]:
-    """The field names a split condition reads: identifiers outside string literals, no keywords or functions."""
+    """The field names a split condition reads, `line_periods.<name>` as one: identifiers outside string literals,
+    no keywords or functions."""
     text = _STRING.sub(" ", condition).replace('"', " ")
-    return {m.group(0) for m in _NAME.finditer(text) if m.group(0).lower() not in _KEYWORDS}
+    names = (re.sub(r"\s", "", m.group(0)) for m in _NAME.finditer(text))
+    return {n for n in names if n.lower() not in _KEYWORDS}
 
 
 def _check_event(*, what: str, role: Role, event: Event, allowed: set[str]) -> None:
@@ -542,7 +581,12 @@ def _check_event(*, what: str, role: Role, event: Event, allowed: set[str]) -> N
         raise ValueError(f"{what}: split declarations are made only on endogenous elements, not {role.value}")
     if event.eligible is None:
         return
-    unknown = sorted(condition_names(event.eligible) - allowed)
+    names = condition_names(event.eligible)
+    if not any(n.startswith(f"{LINE_PERIODS}.") for n in allowed) and any(
+        n.split(".")[0] == LINE_PERIODS for n in names
+    ):
+        raise ValueError(f"{what}: a condition counted per line cannot aggregate over {LINE_PERIODS}")
+    unknown = sorted(names - allowed)
     if unknown:
         raise ValueError(f"{what}: the condition {event.eligible!r} names unknown field(s) {unknown}")
 

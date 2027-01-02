@@ -35,3 +35,17 @@ dataset:
     expression:
       sql: recorded_at
     datatype: Date
+  nonportable_extensions:
+  - vendor_name: SLAYER
+    data:
+      version: 4
+      entity: account_changes
+      fingerprint: 77b9e26317580291727ef9e2a31dd40c63a723ff785e7e5e7cb8a305fa23bfb2
+      kind: dataset
+      meta:
+        metric_trees:
+          account_periods:
+            fields:
+            - name: size
+              datatype: String
+              expression: CASE WHEN value >= 100 THEN 'large' ELSE 'small' END

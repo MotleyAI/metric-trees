@@ -22,7 +22,9 @@ question, the default and its consequence to the list of declared assumptions (s
    state is unvalued: every account is in it before its first change.
 3. **Transitions:** each declared move between two states, with its movement (`new`, `churn`, `reactivation`) where
    it has one, and `"rate_basis": "entry_cohort"` for a rate measured against the accounts that entered its source
-   state in one period (trial conversion).
+   state in one period (trial conversion). Where an account passes through two states on its way in (a trial that
+   expires into an `expired` state, from which it can still convert), ask which entry starts the cohort, and set
+   `"anchor"` to that state on every transition counted on it, so that the conversion curve keeps one base.
 4. **Lines and the value formula:** whether an account has several lines (products, subscriptions), the value
    expression per line, each term it reads, and the lookup tables that provide terms by key attributes (a price
    list by product and tier).
@@ -59,9 +61,23 @@ Ask these for every endogenous transition, line change, key attribute and term.
    ```
 
    A condition may name the account attributes, `periods_in_state` (periods since the unit entered its state; the
-   cohort age for an entry-cohort basis) and `lines` (the account's lines at period start), and for a line-unit
-   item also the line attributes and the non-lookup terms. An account that enters a transition's source state during
-   the period is in its population too, judged at period start with `periods_in_state` 0: ask whether such an
+   cohort age since the entry into its anchor for an entry-cohort basis) and `lines` (the account's lines at period
+   start), and for a line-unit item also the line attributes and the non-lookup terms. An event counted per account
+   that depends on the account's lines (a seat cut needs a line with more than one seat, a product add needs a product
+   the account does not hold yet, a migration needs a line of the product migrated) is a line test, a SLayer aggregate
+   over `line_periods`, naming a line attribute, a non-lookup term, `value` (the line's value at period start) or `*`:
+
+   ```json
+   {"name": "line_added", "eligible": "count_distinct(line_periods.product) < 3"},
+   {"name": "migration",
+    "eligible": "count(line_periods.*) FILTER (WHERE line_periods.product = 'legacy' AND line_periods.value > 0) > 0"}
+   ```
+
+   Ask for such a rule wherever the unit is the account: without it the population is the item's default (every
+   account in a valued state, or for a term, an attribute or the stopped line change, every such account with a line),
+   and the incidence is diluted by accounts that never could. An account that enters a transition's source state during
+   the period is in its population too, judged at period start with `periods_in_state` 0 (for an entry-cohort basis,
+   its cohort age, which is the age since its anchor entry when the transition names an anchor): ask whether such an
    account can take the event in the same period (can a new customer cancel in its first month?), and write the
    condition so it says so. A term's two directions are separate events, declared as
    `increase` and `decrease`. Default: no condition, everyone in the source state is eligible.
