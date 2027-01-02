@@ -109,6 +109,7 @@ Map the source's tables to the contract datasets with the `skills/map-source` sk
 
 ```bash
 metric-trees scaffold --machine machine.json --mapping mapping.json --store store
+metric-trees levels --machine machine.json --store store  # a store written earlier, or after the machine changed
 metric-trees check --machine machine.json --store store --data
 metric-trees read --machine machine.json --store store --through 2026-12-31
 metric-trees read --machine machine.json --store store --period-steps
@@ -120,7 +121,10 @@ earlier date changes nothing. `transition_paths`
 (`--transition-paths`) is for sources such as period snapshots that can skip states: a state change no transition
 declares is booked along the shortest path of declared transitions, where the plain read refuses it.
 `period_steps` (`--period-steps`) reads one step per account, line and period, dated the period's last day with the
-levels in effect at its end; changes within a period net, and the states passed through inside it are kept. The
+levels in effect at its end; changes within a period net, and the states passed through inside it are kept.
+The scaffold also writes `levels`, the dataset of both levels in effect at each change point of a line, with one
+stored relationship per lookup table; the reader reads levels and lookups through it. `metric-trees levels` (or
+`scaffold_levels`) writes it into an existing store from the machine alone. The
 contract dataset names are fixed, so a second machine
 over the same database gets a store of its own. Rows that are in no database are loaded into one first (for CSV
 files, DuckDB's `read_csv`), as the example does. The fixture's store reads its DuckDB file from

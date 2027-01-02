@@ -68,7 +68,7 @@ to `scaffold_datasets`; DEV-2973 declares covariate datasets in the source store
 
 5. **Rows continue after a stop** `(default)`: the period read gives a stopped line's step the account's state at
    period end, which may follow the stop. The reader takes as entity steps the rows of a line not stopped and the
-   first row of each stopped run.
+   rows where a line change row sits (`line_changed`), so a stop following a stop is still a step and is refused.
 
 6. **Names `levels` and `<table>_row`** `(default)`. The hop is named `at`. `levels` is refused as a table name where
    `fx_rates` is, at machine load.

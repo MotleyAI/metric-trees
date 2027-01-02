@@ -14,6 +14,7 @@ from metric_trees.expression import Expression
 RESIDUAL = "residual"
 FX_CHANGES = "fx_changes"  # the revaluation cause of a translated ledger
 FX_RATES = "fx_rates"  # the exchange-rate dataset of a machine that names a currency
+LEVELS = "levels"  # the store's dataset of both levels in effect at each change point
 NET_CHANGE = "net_change"
 NONE_SEGMENT = "(none)"  # the cut segment of a null attribute value; reserved
 
@@ -376,6 +377,8 @@ class StateMachine(BaseModel):
             raise ValueError(f"Name(s) {taken} are reserved")
         if any(t.name == FX_RATES for t in self.tables):
             raise ValueError(f"No table can be named {FX_RATES!r}, the exchange-rate dataset's name")
+        if any(t.name == LEVELS for t in self.tables):
+            raise ValueError(f"No table can be named {LEVELS!r}, the levels dataset's name")
 
     @property
     def expression(self) -> Expression:

@@ -4,11 +4,11 @@
 A store SHALL hold a dataset named `levels` with one row per account, line and change point of the line. A change
 point SHALL be the `(date, seq)` of a visible line change row of the line, or of a visible account change row of its
 account at or after the line's first row; a line row and an account row sharing a `(date, seq)` SHALL give one row.
-Each row SHALL hold `account`, `line`, `date`, `seq`, and in effect from that point: the account's `state`, the
-line's `stopped` flag and input terms, every attribute of both levels and, when the line changes dataset exposes it,
-`booked_value`. Each row SHALL also hold `next_date` and `next_seq`, the `(date, seq)` of the next change point of
-the same account and line, both null on the last one. An account change after a line's stop SHALL keep its row, with
-the stop flag set.
+Each row SHALL hold `account`, `line`, `date`, `seq`, whether a line change row is at that point (`line_changed`),
+and in effect from that point: the account's `state`, the line's `stopped` flag and input terms, every attribute of
+both levels and, when the line changes dataset exposes it, `booked_value`. Each row SHALL also hold `next_date` and
+`next_seq`, the `(date, seq)` of the next change point of the same account and line, both null on the last one. An
+account change after a line's stop SHALL keep its row, with the stop flag set.
 
 The dataset SHALL declare a range key over `account` and `line` that starts at `(date, seq)` and ends at
 `(next_date, next_seq)`. It SHALL be defined over the `line_changes` and `account_changes` datasets, so it shows the
@@ -130,7 +130,8 @@ Every read MUST first check the store against the machine and refuse, naming the
   dataset, the field, the type expected and the type served;
 - the `levels` dataset is absent, the refusal naming the `levels` command;
 - the `levels` dataset lacks one of its fields (`booked_value` being one exactly when the line changes dataset
-  exposes it), or serves one with another type, `next_date` a date and `next_seq` an integer;
+  exposes it), or serves one with another type, `next_date` a date, `next_seq` an integer and `line_changed` a
+  boolean;
 - the `levels` dataset declares no range key over `account` and `line` from `(date, seq)` to
   `(next_date, next_seq)`;
 - the `levels` dataset declares, for a lookup table, no relationship named after it with the suffix `_row` to the

@@ -2,18 +2,22 @@
 
 from typing import final
 
-from metric_trees.models import FX_RATES, Level, LookupTable, StateMachine
+from metric_trees.models import FX_RATES, LEVELS, Level, LookupTable, StateMachine
 from metric_trees.source.contract import (
     ACCOUNTS,
     BOOKED_VALUE,
     CURRENCY,
+    LINE_CHANGED,
     LINES,
+    NEXT_DATE,
+    NEXT_SEQ,
     RATE,
     RECORDED_AT,
     VALID_FROM,
     VALID_TO,
     Json,
     JsonObject,
+    row_edge,
 )
 
 Query = JsonObject
@@ -22,8 +26,9 @@ KEY_PREFIX, COLUMN_PREFIX = "key__", "col__"
 AND = " AND "
 INSTANT = "instant"  # the day a step's rows are in effect: the step date, or its period's last day
 MIX_DATE = "g.date"  # the step date in a key-mix query
-LINE_ROW, ACCOUNT_ROW = "line_row", "account_row"  # the in-effect relationships
-_LINE_KEY = ["account", "line", "date", "seq"]
+HOP = "at"  # the step keys' relationship to the `levels` row in effect
+PAIR = ["account", "line"]
+POINT = [*PAIR, "date", "seq"]
 
 
 def lookup_column(*, table: str, name: str) -> str:
@@ -44,7 +49,6 @@ class Queries:
         self.line_attributes = [a.name for a in machine.attributes_at(Level.LINE)]
         self.terms = [t.name for t in machine.input_terms]
         self.booked_value = booked_value
-        self.levels = {a.name: a.level for a in machine.attributes}
 
     def ties(self, *, rates: bool = False) -> list[tuple[str, list[str], Query]]:
         """(what, grouping fields, query) per change log and lookup table, and the rates when `rates` and the machine
@@ -142,7 +146,7 @@ class Queries:
         }
         on = [f"(t.{k} = g.{k} OR t.{k} = g.prev_{k})" for k in keys]
         if table.dated:
-            on.append(_band_at_start(row="t") if starting else _band(day=f"g.{INSTANT}", row="t"))
+            on.append(_band_at_start(row="t") if starting else band(day=f"g.{INSTANT}", row="t"))
         filters: list[Json] = ["NOT g.stopped", "NOT g.prev_stopped"]
         if keys and not (period and table.dated):
             filters.append(" OR ".join(f"g.{k} <> g.prev_{k}" for k in keys))
@@ -158,7 +162,7 @@ class Queries:
         population: Query = {
             "dataset": "lagged",
             "alias": "g",
-            "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": _all(on)}],
+            "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": all_of(on)}],
         }
         if not starting:
             final: Query = {
@@ -188,91 +192,34 @@ class Queries:
         return [*spine, lagged, ranked, first]
 
     def _spine_stages(self) -> list[Query]:
-        l_, a_ = self.lines, self.accounts
-        line_fields = ["account", "line", "date", "seq", "stopped", *self._booked(), *self.terms, *self.line_attributes]
-        stages: list[Query] = [
-            _spans(name="lsp", dataset=l_, fields=line_fields, partition=["account", "line"]),
-            _spans(
-                name="asp",
-                dataset=a_,
-                fields=["account", "date", "seq", "state", *self.account_attributes],
-                partition=["account"],
-            ),
-            {"name": "pairs", "population": "lsp", "dimensions": ["lsp.account", "lsp.line"]},
-            {
-                "name": "line_keys",
-                "population": "lsp",
-                "dimensions": ["lsp.account", "lsp.line", "lsp.date", "lsp.seq"],
-                "distinct_dimension_values": False,
-            },
-            {
-                "name": "account_keys",
-                # Joined: an account change is a step of each of the account's lines.
-                "population": {
-                    "dataset": "asp",
-                    "alias": "a",
-                    "joins": [{"type": "inner", "dataset": "pairs", "alias": "p", "on": "a.account = p.account"}],
-                },
-                "dimensions": ["a.account", "p.line", "a.date", "a.seq"],
-                "distinct_dimension_values": False,
-            },
-            {"name": "entity_keys", "operation": "union", "inputs": ["line_keys", "account_keys"]},
-        ]
+        """The step keys: the `levels` rows of a line not stopped or holding a line change, then every dated table row
+        starting inside a span of a line not stopped."""
         dated = [t for t in self.machine.tables if t.dated]
-        dated_keys = sorted({k for t in dated for k in t.keys})
-        k, line = "entity_keys", f"entity_keys.{LINE_ROW}"
-        stages.append(
-            {
-                "name": "entity",
-                "population": k,
-                "extensions": [_in_effect(stage=k, period=False)],
-                "dimensions": [
-                    *(f"{k}.{f}" for f in _LINE_KEY),
-                    {"field": f"{line}.stopped", "alias": "stopped"},
-                    *({"field": self._level(stage=k, attribute=a), "alias": a} for a in dated_keys),
-                ],
-                "filters": [f"NOT {line}.stopped OR ({line}.date = {k}.date AND {line}.seq = {k}.seq)"],
-                "distinct_dimension_values": False,
-            }
-        )
-        stages.append(
+        stages: list[Query] = [
             {
                 "name": "entity_steps" if dated else "step_keys",
-                "population": "entity",
-                "dimensions": ["entity.account", "entity.line", "entity.date", "entity.seq"],
+                "population": LEVELS,
+                "dimensions": [f"{LEVELS}.{f}" for f in POINT],
+                "filters": [f"NOT {LEVELS}.stopped OR {LEVELS}.{LINE_CHANGED}"],
                 "distinct_dimension_values": False,
-            }
-        )
+            },
+        ]
         if not dated:
             return stages
-        stages.append(
-            {
-                "name": "spans",
-                "population": "entity",
-                "dimensions": [
-                    *(f"entity.{f}" for f in ["account", "line", "date", "seq", "stopped", *dated_keys]),
-                    {
-                        "field": "LEAD(entity.date) OVER "
-                        + "(PARTITION BY entity.account, entity.line ORDER BY entity.date, entity.seq)",
-                        "alias": "next_date",
-                    },
-                ],
-                "distinct_dimension_values": False,
-            }
-        )
         names: list[str] = []
         for i, table in enumerate(dated):
             on = [f"t.{k} = s.{k}" for k in table.keys]
-            on += [f"t.{VALID_FROM} > s.date", f"(s.next_date IS NULL OR t.{VALID_FROM} <= s.next_date)"]
+            on += [f"t.{VALID_FROM} > s.date", f"(s.{NEXT_DATE} IS NULL OR t.{VALID_FROM} <= s.{NEXT_DATE})"]
             names.append(f"table_steps_{i}")
+            join: Query = {"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": all_of(on)}
             stages.append(
                 {
                     "name": names[-1],
                     # Joined: every row of the table starting inside a span is a step.
                     "population": {
-                        "dataset": "spans",
+                        "dataset": LEVELS,
                         "alias": "s",
-                        "joins": [{"type": "inner", "dataset": self.tables[table.name], "alias": "t", "on": _all(on)}],
+                        "joins": [join],
                     },
                     "dimensions": [
                         "s.account",
@@ -288,7 +235,7 @@ class Queries:
 
     def _period_stages(self) -> list[Query]:
         """The event step keys bucketed into period starts with the period's last day, and each period step's levels
-        at period end, with whether the line was stopped at the end of its previous period step."""
+        and lookups at period end, with whether the line was stopped at the end of its previous period step."""
         grain = self.machine.grain
         start = f"date_trunc('{grain.value}', step_keys.date)"
         last = f"CAST({start} + INTERVAL {grain.months} MONTH - INTERVAL 1 DAY AS DATE)"
@@ -306,70 +253,59 @@ class Queries:
         return [*self._spine_stages(), keys, self._levels(period=True)]
 
     def _levels(self, *, period: bool) -> Query:
-        """The state, terms and attributes in effect at each step key, with the step's instant."""
+        """Each step key with its instant and the levels and lookups in effect then, through the hop into `levels`."""
         k = "period_keys" if period else "step_keys"
-        line, account = f"{k}.{LINE_ROW}", f"{k}.{ACCOUNT_ROW}"
+        at = f"{k}.{HOP}"
         dimensions: list[Json] = [
-            *(f"{k}.{f}" for f in _LINE_KEY),
+            *(f"{k}.{f}" for f in POINT),
             {"field": f"{k}.{INSTANT if period else 'date'}", "alias": INSTANT},
-            {"field": f"{account}.state", "alias": "state"},
-            {"field": f"{line}.stopped", "alias": "stopped"},
-            *({"field": f"{line}.{f}", "alias": f} for f in [*self._booked(), *self.terms]),
-            *(
-                {"field": self._level(stage=k, attribute=a), "alias": a}
-                for a in [*self.account_attributes, *self.line_attributes]
-            ),
+            *({"field": f"{at}.{f}", "alias": f} for f in self._held()),
         ]
+        for table in self.machine.tables:
+            row = f"{at}.{row_edge(table)}"
+            for c in [FOUND, *table.columns]:
+                field = _held(table) if c == FOUND else c
+                dimensions.append({"field": f"{row}.{field}", "alias": lookup_column(table=table.name, name=c)})
         if period:
-            previous = f"LAG({line}.stopped) OVER (PARTITION BY {k}.account, {k}.line ORDER BY {k}.date)"
+            previous = f"LAG({at}.stopped) OVER (PARTITION BY {k}.account, {k}.line ORDER BY {k}.date)"
             dimensions.append({"field": previous, "alias": "prev_stopped"})
         return {
             "name": "period_levels" if period else "step_levels",
             "population": k,
-            "extensions": [_in_effect(stage=k, period=period)],
+            "extensions": [{"dataset": k, "relationships": [_hop(period=period)]}],
             "dimensions": dimensions,
             "distinct_dimension_values": False,
         }
 
     def _period_spine(self, *, name: str | None) -> Query:
         """The period steps, without a stop of a line not present at the end of its previous period step."""
-        query = self._lookups(levels="period_levels", name=name)
+        query = self._steps(levels="period_levels", name=name)
         query["filters"] = ["NOT (period_levels.stopped AND COALESCE(period_levels.prev_stopped, TRUE))"]
         return query
 
-    def _spine_columns(self) -> list[str]:
-        columns = ["account", "line", "date", "seq", "state", "stopped", *self._booked(), *self.terms]
-        return [*columns, *self.account_attributes, *self.line_attributes]
+    def _held(self) -> list[str]:
+        """The levels a step carries."""
+        return ["state", "stopped", *self._booked(), *self.terms, *self.account_attributes, *self.line_attributes]
 
     def _spine(self, *, name: str | None) -> list[Query]:
-        """The levels after each step key, then their lookups."""
-        return [self._levels(period=False), self._lookups(levels="step_levels", name=name)]
+        return [self._levels(period=False), self._steps(levels="step_levels", name=name)]
 
-    def _lookups(self, *, levels: str, name: str | None) -> Query:
-        """The levels stage's rows with each table's row for them; a named stage keeps the instant."""
-        columns = [*self._spine_columns(), *([] if name is None else [INSTANT])]
-        dimensions: list[Json] = [f"{levels}.{c}" for c in columns]
-        edges: list[Json] = []
-        for table in self.machine.tables:
-            edge = _lookup(table=table, dataset=self.tables[table.name])
-            edges.append(edge)
-            row = f"{levels}.{edge['name']}"
-            for c in [FOUND, *table.columns]:
-                field = _held(table) if c == FOUND else c
-                dimensions.append({"field": f"{row}.{field}", "alias": lookup_column(table=table.name, name=c)})
-        query: Query = {"population": levels, "dimensions": dimensions, "distinct_dimension_values": False}
-        if edges:
-            query["extensions"] = [{"dataset": levels, "relationships": edges}]
+    def _steps(self, *, levels: str, name: str | None) -> Query:
+        """The levels stage's columns; a named stage keeps the instant, an unnamed one is ordered."""
+        columns = [*POINT, *self._held()]
+        columns += [lookup_column(table=t.name, name=c) for t in self.machine.tables for c in [FOUND, *t.columns]]
+        if name is not None:
+            columns.append(INSTANT)
+        query: Query = {
+            "population": levels,
+            "dimensions": [f"{levels}.{c}" for c in columns],
+            "distinct_dimension_values": False,
+        }
         if name is None:
-            query["order"] = _order(levels, *_LINE_KEY)
+            query["order"] = _order(levels, *POINT)
         else:
             query["name"] = name
         return query
-
-    def _level(self, *, stage: str, attribute: str) -> str:
-        """The attribute read from the stage's line or account row in effect."""
-        row = ACCOUNT_ROW if self.levels[attribute] is Level.ACCOUNT else LINE_ROW
-        return f"{stage}.{row}.{attribute}"
 
     def _booked(self) -> list[str]:
         return [BOOKED_VALUE] if self.booked_value else []
@@ -401,7 +337,7 @@ def currency_rates(*, currency: str, recorded_at: bool) -> list[Query]:
 def attribute_changes(*, machine: StateMachine, attribute: str) -> Query:
     """The changes of one attribute: per account change, or per line change with its stop flag."""
     level = next(a.level for a in machine.attributes if a.name == attribute)
-    dataset, fields = (ACCOUNTS, ["account", "date", "seq"]) if level is Level.ACCOUNT else (LINES, _LINE_KEY)
+    dataset, fields = (ACCOUNTS, ["account", "date", "seq"]) if level is Level.ACCOUNT else (LINES, POINT)
     flags = [] if level is Level.ACCOUNT else ["stopped"]
     return {
         "population": dataset,
@@ -411,49 +347,31 @@ def attribute_changes(*, machine: StateMachine, attribute: str) -> Query:
     }
 
 
-def _spans(*, name: str, dataset: str, fields: list[str], partition: list[str]) -> Query:
-    """The dataset's rows with the key of the entity's next row."""
-    over = f"PARTITION BY {', '.join(f'{dataset}.{p}' for p in partition)} ORDER BY {dataset}.date, {dataset}.seq"
+def _hop(*, period: bool) -> Query:
+    """The step keys' relationship to the `levels` row in effect at the step's date and seq, or at period grain on
+    its instant."""
+    if period:
+        condition = f"{INSTANT} >= {HOP}.date AND ({HOP}.{NEXT_DATE} IS NULL OR {INSTANT} < {HOP}.{NEXT_DATE})"
+    else:
+        condition = pair_test(row=HOP)
     return {
-        "name": name,
-        "population": dataset,
-        "dimensions": [
-            *(f"{dataset}.{f}" for f in fields),
-            {"field": f"LEAD({dataset}.date) OVER ({over})", "alias": "next_date"},
-            {"field": f"LEAD({dataset}.seq) OVER ({over})", "alias": "next_seq"},
-        ],
-        "distinct_dimension_values": False,
+        "name": HOP,
+        "to": LEVELS,
+        "from_columns": [*PAIR],
+        "to_columns": [*PAIR],
+        "join_type": "inner",
+        "condition": condition,
     }
 
 
-def _in_effect(*, stage: str, period: bool) -> Query:
-    """The stage's relationships to the line row and the account row in effect at its step key: row key ≤ step key <
-    the next row's key, or at period grain row date ≤ instant < the next row's date."""
-    edges: list[Json] = []
-    for name, target, keys, join in (
-        (LINE_ROW, "lsp", ["account", "line"], "inner"),
-        (ACCOUNT_ROW, "asp", ["account"], "left"),
-    ):
-        if period:
-            condition = f"{INSTANT} >= {name}.date AND ({name}.next_date IS NULL OR {INSTANT} < {name}.next_date)"
-        else:
-            starts = f"(date > {name}.date OR (date = {name}.date AND seq >= {name}.seq))"
-            ends = f"date < {name}.next_date OR (date = {name}.next_date AND seq < {name}.next_seq)"
-            condition = f"{starts} AND ({name}.next_date IS NULL OR {ends})"
-        edges.append(_to_one(name=name, to=target, keys=keys, condition=condition, join=join))
-    return {"dataset": stage, "relationships": edges}
+def pair_test(*, row: str) -> str:
+    """Row `row`'s (date, seq) ≤ the population's (date, seq) < the row's next change point."""
+    starts = f"(date > {row}.date OR (date = {row}.date AND seq >= {row}.seq))"
+    ends = f"date < {row}.{NEXT_DATE} OR (date = {row}.{NEXT_DATE} AND seq < {row}.{NEXT_SEQ})"
+    return f"{starts} AND ({row}.{NEXT_DATE} IS NULL OR {ends})"
 
 
-def _lookup(*, table: LookupTable, dataset: str) -> Query:
-    """A levels stage's relationship to the table's row at its keys, in effect at the instant for a dated table."""
-    name = f"{table.name}_row"
-    condition = None if table.keys else _all([])
-    if table.dated:
-        condition = _band(day=INSTANT, row=name)
-    return _to_one(name=name, to=dataset, keys=list(table.keys), condition=condition, join="left")
-
-
-def _to_one(*, name: str, to: str, keys: list[str], condition: str | None, join: str) -> Query:
+def to_one(*, name: str, to: str, keys: list[str], condition: str | None, join: str) -> Query:
     """A relationship to at most one row; trusted, so rows breaking that repeat the step and are refused."""
     edge: Query = {
         "name": name,
@@ -469,7 +387,7 @@ def _to_one(*, name: str, to: str, keys: list[str], condition: str | None, join:
     return edge
 
 
-def _band(*, day: str, row: str) -> str:
+def band(*, day: str, row: str) -> str:
     """The dated lookup row `row` applies on `day`."""
     return f"{day} >= {row}.{VALID_FROM} AND ({row}.{VALID_TO} IS NULL OR {day} < {row}.{VALID_TO})"
 
@@ -481,7 +399,7 @@ def _band_at_start(*, row: str) -> str:
     return f"(({before}) OR ({inside}))"
 
 
-def _all(conditions: list[str]) -> str:
+def all_of(conditions: list[str]) -> str:
     """The conditions' conjunction; none join every row, as for a keyless undated table."""
     return AND.join(conditions) or "TRUE"
 

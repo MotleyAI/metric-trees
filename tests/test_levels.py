@@ -270,7 +270,7 @@ def test_range_key(build: Callable[[], StateMachine]):
 @every_machine
 def test_one_relationship_per_table(build: Callable[[], StateMachine]):
     machine = build()
-    edges = {r.name: r for r in levels_of(empty_rows_store(machine)).relationships}
+    edges = {str(r.name): r for r in levels_of(empty_rows_store(machine)).relationships}
     assert sorted(edges) == sorted(f"{t.name}_row" for t in machine.tables)
     for table in machine.tables:
         edge = edges[f"{table.name}_row"]
@@ -333,6 +333,7 @@ def expected_types(machine: StateMachine, *, booked_value: bool) -> dict[str, se
         "next_seq": integer,
         "state": string,
         "stopped": {DataType.BOOLEAN},
+        "line_changed": {DataType.BOOLEAN},
     }
     types |= {t.name: NUMERIC for t in machine.input_terms}
     types |= {a.name: string for a in machine.attributes}

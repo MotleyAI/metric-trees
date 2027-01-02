@@ -39,25 +39,26 @@
 
 ## 3. Implementation
 
-- [ ] 3.1 The `levels` definition from a machine: the stages (today's `lsp`, `asp`, `pairs`, `line_keys`,
-      `account_keys`, `entity_keys`, then both rows in effect and the successor's key over the combined points), the
-      range key and the per-table relationships, with the band built by the one shared builder.
-- [ ] 3.2 `scaffold_levels`, saving through `SlayerClient.create_dataset` and replacing an existing dataset;
+- [x] 3.1 The `levels` definition from a machine: the stages (today's `lsp`, `asp`, `pairs`, `line_keys`,
+      `account_keys`, `entity_keys`, then both rows in effect, the `line_changed` flag and the successor's key over
+      the combined points), the range key and the per-table relationships, with the band built by the one shared
+      builder.
+- [x] 3.2 `scaffold_levels`, saving through `SlayerClient.create_dataset` and replacing an existing dataset;
       `scaffold_datasets` calls it last. It carries no `meta.metric_trees`.
-- [ ] 3.3 The `levels` command in `cli.py`; export `scaffold_levels` from `metric_trees.source`.
-- [ ] 3.4 `check_store`: the `levels` field contract with types, the range key and the relationships.
+- [x] 3.3 The `levels` command in `cli.py`; export `scaffold_levels` from `metric_trees.source`.
+- [x] 3.4 `check_store`: the `levels` field contract with types, the range key and the relationships.
       `data_check` validates `levels` with the contract datasets.
-- [ ] 3.5 `levels` refused as a table name in `models.py`, beside `fx_rates`.
-- [ ] 3.6 The reader: entity step keys from `levels`, table steps over `levels` spans, the hop `at` at both grains,
+- [x] 3.5 `levels` refused as a table name in `models.py`, beside `fx_rates`.
+- [x] 3.6 The reader: entity step keys from `levels`, table steps over `levels` spans, the hop `at` at both grains,
       levels and lookups through the stored relationships with explicit aliases, `prev_stopped` before the period
       filter; remove the span stages, `_in_effect` and `_lookup`.
 
 ## 4. Example, docs, skill
 
-- [ ] 4.1 Regenerate `examples/saas/store` with the scaffold so it holds `levels.dataset.yaml`.
-- [ ] 4.2 `docs/design.md` (the contract description) and `README.md` (the source section): `levels`, its
+- [x] 4.1 Regenerate `examples/saas/store` with the scaffold so it holds `levels.dataset.yaml`.
+- [x] 4.2 `docs/design.md` (the contract description) and `README.md` (the source section): `levels`, its
       relationships and the `levels` command.
-- [ ] 4.3 `skills/map-source/SKILL.md`: the scaffold writes `levels`; run `levels` on a store written earlier or
+- [x] 4.3 `skills/map-source/SKILL.md`: the scaffold writes `levels`; run `levels` on a store written earlier or
       after the machine changes. Merge with DEV-2993's and DEV-2973's edits of the file if they have landed.
 
 ## 5. Gates
@@ -67,5 +68,5 @@
       contract datasets expect no `meta` on `levels`; a store built by DEV-2973's `examples/simulate.py` conforms.
 - [ ] 5.2 Once DEV-2831 and DEV-2996 are on SLayer `main`, point `tool.uv.sources` back at `main`, `uv lock`, and
       see 2.9 pass. The PR does not merge before this.
-- [ ] 5.3 Profile the read and scaffold paths again and compare with 1.2; report the figures in the PR.
+- [x] 5.3 Profile the read and scaffold paths again and compare with 1.2; report the figures in the PR.
 - [ ] 5.4 Lint, format, type check and the local test scope pass; `openspec validate --strict` passes.

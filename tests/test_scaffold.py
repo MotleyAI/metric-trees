@@ -113,7 +113,7 @@ def test_scaffolded_store_reads_under_other_names(tmp_path: Path):
 
 
 def test_fixture_store_is_scaffold_output(tmp_path: Path):
-    store = scaffolded_store(tmp_path / "store", database=None)
+    store = scaffolded_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
     for name in STORED:
         written, checked_in = dataset(store, name), dataset(SAAS_STORE, name)
         assert written is not None, name

@@ -206,7 +206,8 @@ def test_conformance_check_reads_no_rows(tmp_path: Path):
 
 
 def test_missing_datasource(tmp_path: Path):
-    store, machine = scaffolded_store(tmp_path / "store", database=None), saas_machine()
+    store, machine = scaffolded_store(tmp_path / "store", database=tmp_path / "absent.duckdb"), saas_machine()
+    (store / "datasources" / "saas.yaml").unlink()
     problems = check_store(storage=store, machine=machine)
     assert len(problems) == len(contracts(machine)), problems
     for contract, problem in zip(contracts(machine), problems, strict=True):
@@ -307,14 +308,15 @@ def query_backed_store(path: Path) -> Path:
 def test_types_not_declared_in_the_definition(tmp_path: Path):
     store, machine = query_backed_store(tmp_path), surcharge_machine()
     for contract in contracts(machine):
-        undeclare_fields(store, contract.name)
+        if contract.table is None:  # a lookup table's dataset keeps the fields `levels` relates to
+            undeclare_fields(store, contract.name)
     assert check_store(storage=store, machine=machine) == []
 
 
 def test_wrong_type_behind_a_query_backed_dataset(tmp_path: Path):
     store, machine = query_backed_store(tmp_path), surcharge_machine()
     as_text = {"raw_seq AS BIGINT": "raw_seq AS VARCHAR"}
-    for contract in contracts(machine):
+    for contract in [c for c in contracts(machine) if c.table is None]:
         rewrite = as_text if contract.name == "line_changes" else {}
         undeclare_fields(store, contract.name, rewrite=rewrite)
     named = naming("line_changes", r"\bseq\b", "integer", "string")
@@ -408,8 +410,8 @@ GOLDEN_STEPS = Path(__file__).parent / "golden" / "steps.json"
     [("event", None, False), ("period", None, True), ("event_as_of_2026-04-01", APR, False)],
 )
 def test_same_steps_as_before(name: str, as_of: date | None, period_steps: bool):
-    golden = json.loads(GOLDEN_STEPS.read_text())[name]
-    assert saas_steps(as_of=as_of, period_steps=period_steps) == StepLog.model_validate(golden)
+    golden = StepLog.model_validate_json(json.dumps(json.loads(GOLDEN_STEPS.read_text())[name]))
+    assert saas_steps(as_of=as_of, period_steps=period_steps) == golden
 
 
 def test_dated_table_step_between_change_points():

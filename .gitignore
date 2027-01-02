@@ -8,3 +8,4 @@ living-architecture.local.yaml
 examples/saas/store/embeddings.db
 examples/saas/store/**/.write.lock
 examples/saas/store/memories/
+examples/saas/store/memories.lock

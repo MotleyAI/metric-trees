@@ -100,8 +100,11 @@ Tied rows pass through a transform, and the data check or the read refuses them.
 ## 4. Scaffold and edit
 
 1. `metric-trees scaffold --machine <machine.json> --mapping <mapping.json> --store <store>` writes the contract
-   datasets, after the mapping's transforms, and prints each name it wrote.
-2. Edit them for what a name mapping cannot express (a filter on rows that move no value, a derived stop flag, a
+   datasets, after the mapping's transforms, then `levels` (both levels in effect at each change point of a line,
+   with a relationship per lookup table), and prints each name it wrote.
+2. On a store written before `levels` existed, or after the machine's attributes, terms or tables changed,
+   `metric-trees levels --machine <machine.json> --store <store>` writes `levels` again from the machine alone.
+3. Edit them for what a name mapping cannot express (a filter on rows that move no value, a derived stop flag, a
    cast), keeping the `as_of` condition first and the derived end after it.
 
 ## 5. Check and read

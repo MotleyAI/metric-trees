@@ -9,3 +9,38 @@ datasets:
   iri: price.dataset.yaml
 - name: fx_rates
   iri: fx_rates.dataset.yaml
+- name: levels
+  iri: levels.dataset.yaml
+relationships:
+- name: price_row
+  from: levels
+  to: price
+  from_columns:
+  - product
+  - tier
+  - price_version
+  to_columns:
+  - product
+  - tier
+  - price_version
+  nonportable_extensions:
+  - vendor_name: SLAYER
+    data:
+      version: 4
+      entity: price_row
+      fingerprint: 28166b3afe4a506bcf55c4cc98465fcb4cfc671c41f440c6a22560c255d94514
+      kind: relationship
+      declarations:
+      - dataset: levels
+        relationship:
+          to: price
+          from_columns:
+          - product
+          - tier
+          - price_version
+          to_columns:
+          - product
+          - tier
+          - price_version
+          trusted: true
+          name: price_row
