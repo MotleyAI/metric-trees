@@ -28,12 +28,14 @@ from builders import (
     saas_translated,
     simple_line,
     simple_machine,
+    small_saas_store,
     stop,
     trial_rows,
     unanchored_rows,
 )
 from splits import (
     Built,
+    build,
     declared,
     eligible_accounts,
     eligible_units,
@@ -57,6 +59,8 @@ from metric_trees import (
     write_facts,
 )
 from metric_trees.source import Runner
+from metric_trees.source.contract import Json
+from metric_trees.source.queries import Query
 from metric_trees.source.run import open_store
 
 MAR_5, MAR_10, MAR_20 = date(2026, 3, 5), date(2026, 3, 10), date(2026, 3, 20)
@@ -464,6 +468,19 @@ def test_line_test_of_an_account():
     assert found == {"a": True, "b": False}
 
 
+def test_line_test_on_a_lines_value():
+    """An addon line is worth 10 + 5 a seat; a discount of 1 makes it worth 0."""
+    condition = "count(line_periods.*) FILTER (WHERE line_periods.product = 'addon' AND line_periods.value > 0) > 0"
+    lines = [
+        saas_line(account="a", on=JAN, product="addon", seats=6),
+        saas_line(account="b", on=JAN, product="addon", seats=6, discount=1),
+    ]
+    facts = line_tested(lines, line_added={"eligible": condition})
+    values = {r["account"]: r["value"] for r in table(facts, "line_periods", where=f"period = '{MAR}'")}
+    assert values == {"a": pytest.approx(40), "b": 0}
+    assert eligible_accounts(facts, item="line_added", period=MAR, dataset="account_periods") == {"a": True, "b": False}
+
+
 def test_line_test_on_a_transitions_population():
     lines = [saas_line(account="a", line="l1", on=JAN), saas_line(account="a", line="l2", on=JAN, product="addon")]
     lines.append(saas_line(account="b", on=JAN))
@@ -499,8 +516,10 @@ def test_line_test_of_a_cohort_member_in_its_entry_period():
 
 def test_line_field_outside_an_aggregate_refused():
     machine = declared(saas_machine(currency=None), cancel={"eligible": "line_periods.seats > 1"})
+    store = small_saas_store(accounts=[active()], lines=[saas_line(on=JAN)], machine=machine)
+    ledger = period_ledger(machine=machine, store=store, through=FEB)
     with pytest.raises(ValueError, match="cancel"):
-        _ = saas_facts(accounts=[active()], lines=[saas_line(on=JAN)], machine=machine, through=FEB)
+        _ = write_facts(ledger=ledger, storage=store, target=store.parent / "facts")
 
 
 def test_unparseable_condition_refused():
@@ -569,14 +588,11 @@ def test_entrant_eligibility_judged_at_age_0():
 def cohort_joins(facts: Facts, *, item: str) -> list[tuple[object, ...]]:
     """(account, period, anchor, source, entry period) of the cohort row each taking of the item joins."""
     joined = ("state", "source", "entry_period", "cohort")
-    rows = runner(facts).run(
-        {
-            "population": "takings",
-            "dimensions": ["takings.account", "takings.period", "takings.item", "takings.cohort"]
-            + [{"field": f"takings.cohort_periods.{f}", "alias": f"joined_{f}"} for f in joined],
-            "filters": [f"takings.item = '{item}'"],
-        }
-    )
+    dimensions: list[Json] = ["takings.account", "takings.period", "takings.item", "takings.cohort"]
+    for f in joined:
+        dimensions.append({"field": f"takings.cohort_periods.{f}", "alias": f"joined_{f}"})
+    query: Query = {"population": "takings", "dimensions": dimensions, "filters": [f"takings.item = '{item}'"]}
+    rows = runner(facts).run(query)
     assert [r["cohort"] for r in rows] == [r["joined_cohort"] for r in rows]
     return sorted((r["account"], r["period"], *(r[f"joined_{f}"] for f in joined[:3])) for r in rows)
 
@@ -721,8 +737,9 @@ def quantity_line(**terms: float) -> Row:
 
 
 def quantity_facts(value: str, **terms: float) -> Built:
-    updates = quantity_machine(value, *terms)
-    return simple_facts(accounts=[acct(on=JAN, state="active")], lines=[quantity_line(**terms)], through=FEB, **updates)
+    machine = simple_machine(**quantity_machine(value, *terms))
+    store = rows_store(machine=machine, accounts=[acct(on=JAN, state="active")], lines=[quantity_line(**terms)])
+    return build(machine=machine, store=store, through=FEB)
 
 
 def test_nullable_quantity_refused():

@@ -2,7 +2,6 @@
 
 import datetime as dt
 import math
-import warnings
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
@@ -10,9 +9,19 @@ from enum import StrEnum
 from typing import final
 
 from pydantic import BaseModel, model_validator
-from slayer.core.errors import AssociatedGrainWarning
 
-from metric_trees.facts import ACCOUNT_PERIODS, PRICE, QUANTITY, TAKINGS, Facts, population_dataset
+from metric_trees.facts import (
+    ACCOUNT_PERIODS,
+    KEYS,
+    PRICE,
+    QUANTITY,
+    TAKINGS,
+    UNITS,
+    Facts,
+    population_dataset,
+    run_quietly,
+    unit_stage,
+)
 from metric_trees.items import Item, PassedThrough, Population, Shape
 from metric_trees.models import NONE_SEGMENT, CauseKind, Level, Role, StateMachine
 from metric_trees.source.contract import Json
@@ -142,6 +151,24 @@ def _value(factor: Factor | None, *, none: float | None = None) -> float:
     return factor.value
 
 
+class CohortIncidence(BaseModel):
+    """One anchored transition's takers from a cohort in a period, and their share of the cohort."""
+
+    transition: str
+    takers: int
+    incidence: float | None
+
+
+class CohortRow(BaseModel):
+    """An entry cohort of an anchor state in one period and group, with each anchored transition's incidence."""
+
+    group: tuple[str, ...] = ()
+    period: dt.date
+    entry_period: dt.date
+    size: int
+    transitions: list[CohortIncidence]
+
+
 class Split(BaseModel):
     """Every item's cells per period, group and stratum, and the causes passed through with their amounts."""
 
@@ -154,14 +181,45 @@ class Split(BaseModel):
     def adds_up(self, item: str) -> bool:
         return item in self.additive
 
+    def cohort_table(self, *, anchor: str) -> list[CohortRow]:
+        """Per group, period and entry period of the anchor's cohorts: the size and each anchored transition's
+        takers and incidence, over both strata; memberships without entry are left out."""
+        anchored = [i.name for i in self.facts.items if i.population is Population.COHORTS and i.anchor == anchor]
+        if not anchored:
+            raise ValueError(f"No transition of the split is anchored on {anchor!r}")
+        sizes: dict[tuple[str, tuple[str, ...], dt.date, dt.date], float] = defaultdict(float)
+        takers: dict[tuple[str, tuple[str, ...], dt.date, dt.date], float] = defaultdict(float)
+        for c in self.cells:
+            if c.item not in anchored:
+                continue
+            for n in c.factors:
+                if n.name != "population" or n.entry_period is None:
+                    continue
+                key = (c.item, c.group, c.period, n.entry_period)
+                sizes[key] += _value(n)
+                takers[key] += _value(n) * _value(c.factor("incidence", entry_period=n.entry_period), none=0.0)
+        cohorts = sorted({k[1:] for k in sizes})
+        rows: list[CohortRow] = []
+        for group, period, entry in cohorts:
+            size = next(sizes[(i, group, period, entry)] for i in anchored if (i, group, period, entry) in sizes)
+            taken = {i: takers.get((i, group, period, entry), 0.0) for i in anchored}
+            incidences = [CohortIncidence(transition=i, takers=round(t), incidence=t / size) for i, t in taken.items()]
+            rows.append(
+                CohortRow(group=group, period=period, entry_period=entry, size=round(size), transitions=incidences)
+            )
+        return rows
+
 
 def split(*, facts: Facts, by: Sequence[str] = ()) -> Split:
-    """The facts' items split into typed factors per period, group of the `by` attributes, and stratum."""
+    """The facts' items split into typed factors per period, group of the `by` attributes and grouping fields, and
+    stratum."""
     machine = facts.machine
-    known = {a.name for a in machine.attributes}
+    known = {a.name for a in machine.attributes} | set(facts.fields)
     unknown = [a for a in by if a not in known]
     if unknown:
-        raise ValueError(f"The split cannot be grouped by {unknown}: not attributes of the machine")
+        raise ValueError(
+            f"The split cannot be grouped by {unknown}: not attributes of the machine or grouping fields of the facts"
+        )
     if not facts.translated and machine.currency is not None and machine.currency not in by:
         raise ValueError(
             "The facts are in each account's own currency: translate the ledger before writing them, "
@@ -170,7 +228,7 @@ def split(*, facts: Facts, by: Sequence[str] = ()) -> Split:
     runner = Runner(store=open_store(facts.store), as_of=None)
     cells: list[Cell] = []
     for item in facts.items:
-        cells += _ItemSplit(item=item, machine=machine, by=list(by), runner=runner, periods=facts.periods).cells()
+        cells += _ItemSplit(item=item, facts=facts, by=list(by), runner=runner).cells()
     if not by:
         _check_takings(cells=cells, runner=runner)
     return Split(
@@ -178,13 +236,17 @@ def split(*, facts: Facts, by: Sequence[str] = ()) -> Split:
         by=list(by),
         cells=cells,
         passed_through=facts.passed_through,
-        additive=[i.name for i in facts.items if _adds_up(item=i, machine=machine, by=by)],
+        additive=[i.name for i in facts.items if _adds_up(item=i, levels=_levels(facts), by=by)],
     )
 
 
-def _adds_up(*, item: Item, machine: StateMachine, by: Sequence[str]) -> bool:
+def _levels(facts: Facts) -> dict[str, Level | None]:
+    """The level of every grouping name: a grouping field is the account's."""
+    return {a.name: a.level for a in facts.machine.attributes} | dict.fromkeys(facts.fields, Level.ACCOUNT)
+
+
+def _adds_up(*, item: Item, levels: Mapping[str, Level | None], by: Sequence[str]) -> bool:
     """Its unit determines every grouping attribute, or its amounts sit on period-start lines."""
-    levels = {a.name: a.level for a in machine.attributes}
     if item.unit is Level.LINE or all(levels[a] is Level.ACCOUNT for a in by):
         return True
     return item.shape in (Shape.KNOWN_VALUE, Shape.QUANTITY, Shape.CHOICE_BY_ORIGIN)
@@ -220,12 +282,14 @@ Key = tuple[dt.date, bool | None, tuple[str, ...]]  # period, stratum, group
 class _ItemSplit:
     """One item's queries and cells."""
 
-    def __init__(self, *, item: Item, machine: StateMachine, by: list[str], runner: Runner, periods: list[dt.date]):
+    def __init__(self, *, item: Item, facts: Facts, by: list[str], runner: Runner):
+        machine = facts.machine
         self.item = item
         self.machine = machine
         self.by = by
         self.runner = runner
-        self.periods = periods
+        self.periods = facts.periods
+        self.fields = set(facts.fields)
         self.root = population_dataset(item) if item.population is not None else ACCOUNT_PERIODS
         self.takings = f"{self.root}.{TAKINGS}"
         line_unit = item.unit is Level.LINE
@@ -234,7 +298,7 @@ class _ItemSplit:
             self.lines = f"{self.root}.{ACCOUNT_PERIODS}.line_periods"
         through_lines = not line_unit and item.population is not Population.COHORTS
         self.line_takings = f"{self.lines}.{TAKINGS}" if through_lines else None
-        self.levels = {a.name: a.level for a in machine.attributes}
+        self.levels = _levels(facts)
         self.quantities = [t.name for t in machine.input_terms if t.role is Role.ENDOGENOUS]
         self.choice = [a.name for a in machine.key_attributes if a.role is Role.ENDOGENOUS]
 
@@ -243,9 +307,11 @@ class _ItemSplit:
     def _dimensions(self) -> list[Json]:
         dims: list[Json] = [_dim(f"{self.root}.period", "period")]
         if self.item.condition is not None:
-            dims.append(_dim(f"{self.root}.{self.item.field}", "stratum"))
+            dims.append(_dim(f"{self.root}.{UNITS}.eligible", "stratum"))
         for i, attribute in enumerate(self.by):
             held = self.root if self.levels[attribute] is Level.ACCOUNT or self.item.unit is Level.LINE else self.lines
+            if attribute in self.fields and self.root != ACCOUNT_PERIODS:
+                held = f"{self.root}.{ACCOUNT_PERIODS}"
             dims.append(_dim(f"{held}.{attribute}", f"g{i}"))
         return dims
 
@@ -253,7 +319,10 @@ class _ItemSplit:
         population = self.item.population
         if population is None:
             return []
-        if population in (Population.STATE, Population.COHORTS):
+        if population is Population.COHORTS:
+            root, source = self.root, self.item.source
+            return [f"{root}.state = '{self.item.anchor}' AND ({root}.source IS NULL OR {root}.source = '{source}')"]
+        if population is Population.STATE:
             return [f"{self.root}.state = '{self.item.source}'"]
         valued = ", ".join(f"'{s}'" for s in sorted(self.machine.valued_states))
         filters: list[Json] = [f"{self.root}.state IN ({valued})"]
@@ -291,9 +360,12 @@ class _ItemSplit:
             "metrics": metrics,
             "filters": self._filters(),
         }
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore", AssociatedGrainWarning)  # association is how a cell counts its units
-            return self.runner.run(query)
+        if self.item.condition is None:
+            return run_quietly(self.runner, query)
+        keys: list[Json] = list(KEYS[self.root])
+        units: Json = {"name": UNITS, "to": UNITS, "from_columns": keys, "to_columns": keys}
+        query["extensions"] = [{"dataset": self.root, "relationships": [units]}]
+        return run_quietly(self.runner, [unit_stage(self.item, filters=self._filters()), query])
 
     def _key(self, row: Row) -> Key:
         stratum = row.get("stratum")
@@ -414,7 +486,7 @@ class _ItemSplit:
         elif item.population is Population.COHORTS:
             for c in sorted(extras["cohorts"].get(key, []), key=lambda r: str(r["c"])):
                 n_c, t_c = _number(c["n"]), _number(c["t"])
-                entry = to_date(c["c"])
+                entry = None if c["c"] is None else to_date(c["c"])
                 factors += [
                     Factor(name="population", type=FactorType.POPULATION, value=n_c, entry_period=entry),
                     Factor(name="incidence", type=FactorType.INCIDENCE, value=_ratio(t_c, n_c), entry_period=entry),

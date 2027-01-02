@@ -143,6 +143,10 @@ satisfied. A condition that the store cannot read MUST be refused when the facts
 - **WHEN** the `stopped` line change declares `unit: account` and `eligible: "count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0"`, one account holds lines with 1 and 2 seats and another a single line with 1 seat
 - **THEN** the first account's `account_periods` row is eligible for it and the second's is not
 
+#### Scenario: Line test on a line's value
+- **WHEN** `line_added` declares `eligible: "count(line_periods.*) FILTER (WHERE line_periods.product = 'addon' AND line_periods.value > 0) > 0"`, one account holds an `addon` line worth 40 and another only an `addon` line worth 0
+- **THEN** the first account's `account_periods` row is eligible for it and the second's is not
+
 #### Scenario: Line test on a transition's population
 - **WHEN** `cancel` declares `eligible: "count_distinct(line_periods.product) < 2"` and an active account holds a `core` and an `addon` line at period start
 - **THEN** its `state_periods` row of `active` is not eligible for `cancel`

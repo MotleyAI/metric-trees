@@ -532,7 +532,7 @@ def test_ledger_through_a_transformed_source(place: Place, as_of: date | None):
     expected = read_steps(storage=fixture_rows_store(lines=lines), machine=saas_machine(), as_of=as_of)
     steps = read_steps(storage=place.store, machine=saas_machine(), as_of=as_of)
     assert compute_ledger(steps).entries == compute_ledger(expected).entries
-    assert len(lines) == (20 if as_of is None else 19)
+    assert len(lines) == (21 if as_of is None else 20)
 
 
 # Snapshots to change log

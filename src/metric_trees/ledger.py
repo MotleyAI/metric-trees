@@ -46,7 +46,7 @@ class StateStock(BaseModel):
 
 
 class CohortSize(BaseModel):
-    """Entries into an entry-cohort transition's source state, by period of entry."""
+    """Entries into an entry-cohort transition's anchor state, by period of entry."""
 
     state: str
     entry_period: dt.date
@@ -54,10 +54,10 @@ class CohortSize(BaseModel):
 
 
 class CohortTransitionCount(BaseModel):
-    """An entry-cohort transition's count by the period its accounts entered the source state."""
+    """An entry-cohort transition's count by the period its accounts entered the anchor; None: never entered."""
 
     transition: str
-    entry_period: dt.date
+    entry_period: dt.date | None
     period: dt.date
     count: int
 
@@ -68,7 +68,7 @@ class BookedTransition(BaseModel):
     entity_id: str
     period: dt.date
     transition: str
-    entry_period: dt.date | None = None  # an entry-cohort transition's: the period its account entered the source
+    entry_period: dt.date | None = None  # an entry-cohort transition's: the period its account last entered the anchor
 
 
 class BookedLineChange(BaseModel):
@@ -425,9 +425,8 @@ class _AccountSteps:
 
     def _count(self, *, transition: Transition, period: dt.date) -> None:
         """Book the transition with its entry period, as if it were its own step."""
-        entry = None
-        if transition.rate_basis is RateBasis.ENTRY_COHORT:
-            entry = self.entered.get(transition.source, self.machine.grain.start(self.history.start))
+        anchor = transition.cohort_state
+        entry = None if anchor is None else self.entered.get(anchor)
         booked = BookedTransition(entity_id=self.account, period=period, transition=transition.name, entry_period=entry)
         self.tallies.transitions.append(booked)
         if transition.target in cohort_states(self.machine):
@@ -641,8 +640,8 @@ def _close(
 
 
 def cohort_states(machine: StateMachine) -> set[str]:
-    """The source states of the machine's entry-cohort transitions."""
-    return {t.source for t in machine.transitions if t.rate_basis is RateBasis.ENTRY_COHORT}
+    """The anchor states of the machine's entry-cohort transitions."""
+    return {s for t in machine.transitions if (s := t.cohort_state) is not None}
 
 
 def _counts(
@@ -660,7 +659,8 @@ def _counts(
     sources = cohort_states(machine)
     booked = tallies.transitions
     entries = Counter((targets[b.transition], b.period) for b in booked if targets[b.transition] in sources)
-    cohort = Counter((b.transition, b.entry_period, b.period) for b in booked if b.entry_period is not None)
+    cohort_transitions = {t.name for t in machine.transitions if t.rate_basis is RateBasis.ENTRY_COHORT}
+    cohort = Counter((b.transition, b.entry_period, b.period) for b in booked if b.transition in cohort_transitions)
     return Counts(
         transitions=[
             TransitionCount(period=p, cause=c, count=n)
@@ -676,7 +676,7 @@ def _counts(
         ],
         cohort_transitions=[
             CohortTransitionCount(transition=t, entry_period=e, period=p, count=n)
-            for (t, e, p), n in sorted(cohort.items(), key=lambda i: (causes[i[0][0]], i[0][1], i[0][2]))
+            for (t, e, p), n in sorted(cohort.items(), key=lambda i: (causes[i[0][0]], i[0][1] or dt.date.min, i[0][2]))
         ],
     )
 

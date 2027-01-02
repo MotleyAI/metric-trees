@@ -1,4 +1,5 @@
 from datetime import date
+from typing import cast
 
 import pytest
 from builders import anchored_machine, mentions, saas_machine, simple_machine, tied_machine
@@ -228,6 +229,8 @@ def test_causes_in_order_with_roles():
         "win_back",
         "suspend",
         "unsuspend",
+        "trial_expiry",
+        "late_conversion",
         "line_added",
         "line_stopped",
         "migration",
@@ -429,6 +432,9 @@ def test_reserved_derived_names(name: str):
 # Conditions on the account's lines
 
 ANY_LINE_WITH_SEATS = "count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0"
+ADDON_WORTH_SOMETHING = (
+    "count(line_periods.*) FILTER (WHERE line_periods.product = 'addon' AND line_periods.value > 0) > 0"
+)
 
 
 @pytest.mark.parametrize(
@@ -443,13 +449,23 @@ ANY_LINE_WITH_SEATS = "count(line_periods.*) FILTER (WHERE line_periods.seats > 
             "migration",
             {"migration": {"eligible": "count(line_periods.*) FILTER (WHERE line_periods.discount > 0) = 0"}},
         ),
+        ("migration", {"migration": {"eligible": ADDON_WORTH_SOMETHING}}),
     ],
-    ids=["added-line", "beside-an-account-attribute", "term-direction", "stopped-line", "attribute", "controlled-term"],
+    ids=[
+        "added-line",
+        "beside-an-account-attribute",
+        "term-direction",
+        "stopped-line",
+        "attribute",
+        "controlled-term",
+        "line-value",
+    ],
 )
 def test_line_test_in_an_account_unit_condition(item: str, changes: dict[str, dict[str, object]]):
     machine = split_machine(**changes)
     element = next(iter(changes.values()))
-    expected = element.get("eligible") or next(e["eligible"] for e in element.values() if isinstance(e, dict))
+    nested = [cast(dict[str, object], e) for e in element.values() if isinstance(e, dict)]
+    expected = element.get("eligible") or next(e["eligible"] for e in nested)
     assert (split_item(machine, item).unit, split_item(machine, item).condition) == (Level.ACCOUNT, expected)
 
 
@@ -512,18 +528,21 @@ def test_unknown_anchor_refused():
 def with_transition(machine: StateMachine, name: str, **fields: object) -> StateMachine:
     """The machine with fields merged into one transition, revalidated."""
     data = machine.model_dump()
-    data["transitions"] = [t | (fields if t["name"] == name else {}) for t in data["transitions"]]
+    transitions = cast(list[dict[str, object]], data["transitions"])
+    data["transitions"] = [t | (fields if t["name"] == name else {}) for t in transitions]
     return StateMachine.model_validate(data)
 
 
 def test_anchor_without_the_entry_cohort_basis_refused():
+    machine = simple_machine()
     with pytest.raises(ValidationError, match="cancel"):
-        _ = with_transition(simple_machine(), "cancel", anchor="trial")
+        _ = with_transition(machine, "cancel", anchor="trial")
 
 
 def test_source_out_of_the_anchors_reach_refused():
+    machine = simple_machine()
     with pytest.raises(ValidationError, match=mentions("conversion", "churned")):
-        _ = with_transition(simple_machine(), "conversion", anchor="churned")
+        _ = with_transition(machine, "conversion", anchor="churned")
 
 
 def test_anchor_reaching_the_source_by_a_chain():

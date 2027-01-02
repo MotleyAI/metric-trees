@@ -10,7 +10,7 @@ from metric_trees.factors import split as split_facts
 from metric_trees.facts import ledger_digest
 from metric_trees.items import Item, Population, Shape
 from metric_trees.ledger import Ledger
-from metric_trees.models import CauseKind, Role
+from metric_trees.models import NONE_SEGMENT, CauseKind, Role
 from metric_trees.tree import Decomposition, Metric, MetricTree, Operator
 
 Key = tuple[dt.date, str | None]  # period, segment (None: the whole node)
@@ -171,13 +171,13 @@ class _Builder:
         return names
 
     def _cohort_takers(self, *, cell: Cell, stratum: str, key: tuple[dt.date, str | None]) -> str:
-        """The takers node: a sum over entry cohorts of population × incidence."""
+        """The takers node: a sum over entry cohorts of population × incidence, the cohort without entry `(none)`."""
         takers = f"{stratum}/takers"
         self.collections.add(takers)
         for f in cell.factors:
-            if f.name != "population" or f.entry_period is None:
+            if f.name != "population":
                 continue
-            cohort = f"{stratum}/{f.entry_period}"
+            cohort = f"{stratum}/{NONE_SEGMENT if f.entry_period is None else f.entry_period}"
             self._operand(takers, Operator.SUM, cohort)
             for name in ("population", "incidence"):
                 found = cell.factor(name, entry_period=f.entry_period)

@@ -28,6 +28,7 @@ from metric_trees import (
     translate_ledger,
     write_facts,
 )
+from metric_trees.source.queries import Query
 from metric_trees.source.run import Runner, open_store
 
 
@@ -191,7 +192,7 @@ UNIT_KEYS = {
 def eligible_units(facts: Facts, *, item: str, dataset: str = "state_periods") -> list[dict[str, object]]:
     """The item's saved eligibility metric read with one row per row of its population dataset, as `eligible`."""
     metric = "eligible__" + item.replace(".", "__")
-    query: dict[str, object] = {
+    query: Query = {
         "population": dataset,
         "dimensions": [f"{dataset}.{k}" for k in UNIT_KEYS[dataset]],
         "metrics": [{"metric": f"{dataset}.{metric}", "alias": "eligible"}],

@@ -49,7 +49,8 @@ A machine MAY declare, for the split of its customer-driven items:
 A condition SHALL be a SLayer expression on the unit's state at period start. It SHALL name only the account
 attributes, `periods_in_state` and `lines`, and for a line-unit item also the line attributes and the non-lookup
 terms. Where the unit is the account, it MAY also aggregate over the account's lines at period start, naming a
-line's field as `line_periods.<name>`, the name being a line attribute, a non-lookup term or `*`. Loading a machine
+line's field as `line_periods.<name>`, the name being a line attribute, a non-lookup term, `value` (the line's value at
+period start) or `*`. Loading a machine
 MUST refuse, naming the element: a condition that names anything else, a `line_periods` name in a line-unit
 condition included; `eligible`, `unit`, `increase`, `decrease` or `options` on an element whose role is not endogenous; `unit` on a
 transition or on the `added` or `migration` line change; `unit: line` on an account attribute; `options` on an
@@ -106,6 +107,10 @@ attribute that no lookup table is keyed by, or with a repeated option. `periods_
 
 #### Scenario: Line test on a term direction counted per account
 - **WHEN** `seats` declares `"decrease": {"unit": "account", "eligible": "count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0"}`
+- **THEN** the machine loads with that condition
+
+#### Scenario: Line value in a line test
+- **WHEN** `migration` declares `eligible: "count(line_periods.*) FILTER (WHERE line_periods.product = 'addon' AND line_periods.value > 0) > 0"`
 - **THEN** the machine loads with that condition
 
 #### Scenario: Unknown line field

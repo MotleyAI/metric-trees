@@ -42,6 +42,7 @@ from splits import (
     factor,
     saas_facts,
     saas_split,
+    simple_facts,
     simple_split,
     table,
     value,
@@ -94,6 +95,7 @@ def test_exports():
 
 def test_items_of_the_fixture_machine():
     transitions = ["trial_start", "conversion", "purchase", "cancel", "win_back", "suspend", "unsuspend"]
+    transitions += ["trial_expiry", "late_conversion"]
     lines = ["line_added", "line_stopped", "migration"]
     expected = [*transitions, "seats.increase", "seats.decrease", "product", "tier", *lines]
     assert sorted(i.name for i in items(saas_machine())) == sorted(expected)
@@ -1063,8 +1065,9 @@ def test_cohort_item_by_a_grouping_field():
 
 def test_undeclared_grouping_field_refused():
     accounts, lines = churn_rows()
+    facts = simple_facts(accounts=accounts, lines=lines, fields=[size_field()]).facts
     with pytest.raises(ValueError, match="band"):
-        _ = simple_split(accounts=accounts, lines=lines, by=["band"], fields=[size_field()])
+        _ = split(facts=facts, by=["band"])
 
 
 def test_grouping_field_of_other_facts_refused():

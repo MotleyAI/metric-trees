@@ -690,11 +690,12 @@ def test_counts_with_and_without_an_anchor_entry():
     ledger = anchored_ledger(
         accounts=[*entered, *without], lines=[*entered_lines, *other_lines], machine=anchored_machine(direct=True)
     )
-    assert sorted(cohort_counts(ledger, "late_conversion"), key=str) == [(JAN, APR, 1), (None, APR, 1)]
+    assert sorted(cohort_counts(ledger, "late_conversion"), key=str) == [(None, APR, 1), (JAN, APR, 1)]
 
 
 def test_no_cohorts_for_period_stock_transitions():
-    assert {c.transition for c in saas_ledger().counts.cohort_transitions} == {"conversion"}
+    cohort = {c.transition for c in saas_ledger().counts.cohort_transitions}
+    assert cohort == {"conversion", "trial_expiry", "late_conversion"}
 
 
 def test_non_finite_value_names_account_line_and_date():

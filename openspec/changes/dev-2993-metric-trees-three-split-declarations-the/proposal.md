@@ -24,6 +24,8 @@ and the split cannot be read by account size.
 - Fields declared in the source store, under `meta.metric_trees.account_periods.fields` of `account_changes`, are
   copied onto `account_periods` in the facts' store. `split(by=...)` and a tree's `cut` accept them like attributes;
   a tree cut by one reads the facts, through its split or a new `facts=` argument.
+- The scaffold copies `meta.metric_trees` from the dataset a mapping names onto the contract dataset it writes, so
+  grouping fields are declared once, in the source's semantic model.
 - `docs/factors.md`, the `declare-machine` and `map-source` skills and the SaaS example cover all three; the example
   declares one of each and prints them.
 
@@ -45,12 +47,13 @@ None.
   cohort table; grouping by a field of the facts.
 - `metric-tree-generation`: a cut by a grouping field read from the facts; the cohort without entry under a
   cohort-basis item.
+- `slayer-source`: the scaffold carries `meta.metric_trees`.
 
 ## Impact
 
 - Code: `models.py` (anchor, name checking of `line_periods.<name>`), `ledger.py` (anchor entries), `items.py`,
   `facts.py` (saved metrics, cohort memberships, grouping fields, `Facts.fields`), `factors.py` (unit stage, cohorts
-  without entry, grouping fields, `cohort_table`), `factor_tree.py`, `trees.py` (`facts=`, cut by a field).
+  without entry, grouping fields, `cohort_table`), `factor_tree.py`, `trees.py` (`facts=`, cut by a field), `source/scaffold.py` (`meta.metric_trees`).
 - API: `Transition.anchor`, `Split.cohort_table`, `facts=` on `movements_tree` and `drivers_tree`, `Facts.fields`.
   Facts written before this change must be written again.
 - Example: a state `expired`, two transitions, one fixture account, a line test and a `size` field; goldens and the

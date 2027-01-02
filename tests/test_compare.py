@@ -55,8 +55,8 @@ def test_fixture_agrees():
     assert result.mismatches == []
     assert result.only_in_truth == []
     assert result.only_in_ledger == []
-    assert result.truth_total == pytest.approx(582.5)
-    assert result.ledger_total == pytest.approx(582.5)
+    assert result.truth_total == pytest.approx(622.5)
+    assert result.ledger_total == pytest.approx(622.5)
 
 
 def test_truth_row_fields():
@@ -208,7 +208,7 @@ def test_ungrouped_ledger_against_a_grouped_truth():
 def test_fixture_agrees_by_period():
     result = compare_ledger(ledger=saas_translated(), truth=truth_rows(), mode=CompareMode.PERIOD)
     assert (result.mismatches, result.only_in_truth, result.only_in_ledger) == ([], [], [])
-    assert result.truth_total == pytest.approx(582.5)
+    assert result.truth_total == pytest.approx(622.5)
 
 
 MAR_3, MAR_20, MAR_31 = date(2026, 3, 3), date(2026, 3, 20), date(2026, 3, 31)

@@ -12,6 +12,8 @@ ledger = translate_ledger(ledger=compute_ledger(read_steps(storage=store, machin
 facts = write_facts(ledger=ledger, storage=store, target="facts")  # DuckDB tables and a SLayer store
 whole = split(facts=facts)                      # every item's cells per period and stratum
 by_region = split(facts=facts, by=["region"])   # one cell per region as well
+by_size = split(facts=facts, by=["size"])       # by a grouping field of the facts
+trials = whole.cohort_table(anchor="trial")     # the trial cohorts and every transition anchored on them
 drivers = drivers_tree(ledger=ledger, split=whole)  # each item's cause decomposed into its factors
 ```
 
@@ -55,7 +57,9 @@ Every customer event type is one item, derived from the machine. Controlled and 
 | Migration | the line change's | account | accounts in a valued state | gap | + |
 
 A transition out of the machine's initial state has no population: its takers are arrivals. A transition with an
-entry-cohort basis takes the entry cohorts of its source state as its population. Any other transition's population is
+entry-cohort basis takes as its population the entry cohorts of its anchor state (its source state unless it names an
+`anchor`), and, in a cohort without an entry period, the accounts in its source state during the period that never
+entered the anchor. Any other transition's population is
 every account in its source state during the period: those in it at period start, and those entering it along their
 period's path of transitions, each counted once. An entrant is judged by its attributes, lines and value at period
 start, with `periods_in_state` 0, so an account that purchases and cancels in one month is in `cancel`'s population with
@@ -76,7 +80,7 @@ telescopes to the ledger's amount:
 | Incidence only | no factor after incidence; A = 0 |
 
 For arrivals the count takes the place of N × r; for an entry cohort, Σ_c N_c × r_c does, one incidence per entry
-period. ℓ̄ is lines per taker, where an account-unit item's takings are per line.
+period and one for the cohort without an entry period. ℓ̄ is lines per taker, where an account-unit item's takings are per line.
 
 - **Conditioning.** A quantity is averaged per option it belongs to, and its price per option and quantity: seats on
   entry are averaged per product and tier, because seat prices differ by product. An overall seat average times an
@@ -120,15 +124,31 @@ their defaults:
 {"name": "cancel", "source": "active", "target": "churned", "movement": "churn",
  "eligible": "payment_period <> 'annual' OR periods_in_state % 12 = 0"},
 {"name": "win_back", "source": "churned", "target": "active", "eligible": "periods_in_state <= 12"},
+{"name": "late_conversion", "source": "expired", "target": "active", "movement": "new",
+ "rate_basis": "entry_cohort", "anchor": "trial", "eligible": "periods_in_state <= 3"},
 {"name": "seats", "role": "endogenous", "decrease": {"eligible": "seats > 1"}},
-{"name": "tier", "role": "endogenous", "options": ["basic", "pro"]}
+{"name": "tier", "role": "endogenous", "options": ["basic", "pro"]},
+"added": {"name": "line_added", "eligible": "count_distinct(line_periods.product) < 3"}
 ```
 
 - `eligible`, on a transition, a line change, an attribute and each direction of a term: a SLayer filter expression
   on the unit's state at period start. It may name the account attributes, `periods_in_state` (periods since the unit
   entered its state; 0 for an account entering a transition's source state during the period; the cohort age for an
-  entry-cohort basis) and `lines` (the account's lines at period start), and
+  entry-cohort basis, the age since the entry into its anchor) and `lines` (the account's lines at period start), and
   for a line-unit item also the line attributes and the non-lookup terms. A null counts as not eligible.
+- **Line tests.** Where the unit is the account, a condition may aggregate over the account's lines at period start
+  with SLayer's aggregates, naming a line's field as `line_periods.<name>`: a line attribute, a non-lookup term,
+  `value` (the line's value at period start) or `*`. "Any line with more than one seat" is
+  `count(line_periods.*) FILTER (WHERE line_periods.seats > 1) > 0`, "no `addon` line" is
+  `count(line_periods.*) FILTER (WHERE line_periods.product = 'addon') = 0`, and "a `legacy` line worth something"
+  is `count(line_periods.*) FILTER (WHERE line_periods.product = 'legacy' AND line_periods.value > 0) > 0`. An
+  account without lines counts 0. A line field outside an aggregate, and a line test where the unit is the line, are
+  refused.
+- `anchor`, on a transition with the entry-cohort basis: the state whose entry starts its cohort, when that is an
+  earlier state than its source. Transitions sharing an anchor are counted on the same cohorts and ages, and
+  `Split.cohort_table(anchor=...)` gives, per group, period and entry period, the cohort's size and each sharing
+  transition's takers and incidence. An account that reaches the source without entering the anchor is in the
+  cohort without an entry period, with a null age, so an age condition counts it as not eligible.
 - `unit`, `line` or `account`, on the stopped line change, an attribute and each direction of a term. A transition and
   the added and migration line changes are always per account.
 - `increase` and `decrease` on a term, each holding `eligible` and `unit`.
@@ -140,6 +160,8 @@ skill interviews for them.
 
 **Strata.** A condition splits the population into those who satisfy it and those who do not. A taker that fails the
 condition counts in the not-eligible stratum; nothing is refused for it. An item without a condition has one stratum.
+A line test decides which stratum a unit is in, but a stratum's line totals (v̄, p̄, ℓ̄) run over all its units'
+lines, whether or not a line satisfies the line's part of the condition.
 
 ## Grouping and association
 
@@ -163,6 +185,22 @@ their ungrouped cell: those whose unit determines every grouping attribute, and,
 and choice-by-origin shapes, whose amounts sit on period-start lines. A drivers tree cut by an attribute shows segment
 factors only for those items.
 
+**Grouping fields.** A grouping the source does not record, such as the size of an account, is a field of the facts:
+a SLayer expression over the columns of `account_periods` (the account attributes, `state`, `value`,
+`periods_in_state` and `lines`), declared in the source store under `meta.metric_trees.account_periods.fields` of
+`account_changes`:
+
+```json
+{"metric_trees": {"account_periods": {"fields": [
+  {"name": "size", "datatype": "String", "expression": "CASE WHEN value >= 100 THEN 'large' ELSE 'small' END"}]}}}
+```
+
+`write_facts` adds it to `account_periods` and records it in `Facts.fields`. `split(by=["size"])` and a tree's
+`cut="size"` read it on the account's row of each period, for every item's units and for arrivals (whose value at
+period start is 0), and a grouping field counts as an account attribute for where the cells add up. A tree cut by a
+grouping field reads it from its split's facts or from `facts=`. In a store the scaffold writes, the declaration sits
+on the dataset the mapping names for `account_changes`, or, over a relation, in the mapping entry's own `meta`.
+
 ## Currency
 
 The split runs on the translated ledger, with every monetary factor in the reporting currency at the rate that
@@ -180,13 +218,15 @@ facts are derived and rebuildable: writing replaces the target's facts.
 | `account_periods` | account and period, from its first change | state, account attributes, value, `periods_in_state` and `lines` at period start |
 | `state_periods` | account, period and state it was in during the period: at period start, and each state its booked transitions entered | `entered`, and the account's columns at period start, with `periods_in_state` 0 for an entered state |
 | `line_periods` | line present at period start, and period | the account's columns, line attributes, non-lookup terms, value, `price__<term>` |
-| `cohort_periods` | entry into a cohort source state, and period from the entry | entry period, age, account attributes at entry |
-| `takings` | account, line, period and item taken | amount, `at_start`, `quantity__<term>`, destination, choice, base and `price__<term>` on entry, a transition's source state, cohort keys |
+| `cohort_periods` | cohort membership and period: each entry into an anchor state from its period on, and each period an account is in an entry-cohort transition's source state before entering its anchor | the membership key `cohort`, the anchor `state`, `source` (for a membership without entry), entry period, age, account attributes at entry |
+| `takings` | account, line, period and item taken | amount, `at_start`, `quantity__<term>`, destination, choice, base and `price__<term>` on entry, a transition's source state, an entry-cohort transition's `cohort` key |
 
-Each item with a population has an `eligible__<item>` field on its population's dataset: `state_periods` for a
-transition's source state, `cohort_periods` for an entry cohort, `account_periods` or `line_periods` for the rest. A
-transition's takings join their source state's `state_periods` row. The split is a set of SLayer
-queries on these datasets, so any other question about who could act and who did is one too.
+Each item with a condition has a saved metric `eligible__<item>` on its population's dataset: `state_periods` for a
+transition's source state, `cohort_periods` for an entry cohort, `account_periods` or `line_periods` for the rest. Read
+with one row per unit, it says whether the unit satisfies the condition; the split reads it in a first query stage
+keyed by the unit. A transition's takings join their source state's `state_periods` row, and an entry-cohort
+transition's its `cohort_periods` row by the membership key. The split is a set of SLayer queries on these datasets,
+so any other question about who could act and who did is one too.
 
 ## Worked example
 
@@ -194,16 +234,21 @@ The SaaS example (`uv run python examples/saas_tree.py`) declares the split in `
 reads the fixture at period grain, writes its facts and splits them. Its March cells with takers:
 
 ```text
-  conversion  N 3, T 1, amount +70.00
+  conversion  N 4, T 1, amount +70.00
       population population              2  2026-01-01
       incidence  incidence               0  2026-01-01
-      population population              1  2026-02-01
-      incidence  incidence               1  2026-02-01
+      population population              2  2026-02-01
+      incidence  incidence             0.5  2026-02-01
       lines      quantity                1
       share      choice                  1  core|basic
       base       price                  20  core|basic
       quantity   quantity                5  core|basic, seats
       price      price                  10  core|basic, seats
+  trial_expiry  N 4, T 1, amount +0.00
+      population population              2  2026-01-01
+      incidence  incidence               0  2026-01-01
+      population population              2  2026-02-01
+      incidence  incidence             0.5  2026-02-01
   migration  N 5, T 1, amount -10.00
       population population              5
       incidence  incidence             0.2
@@ -216,30 +261,64 @@ reads the fixture at period grain, writes its facts and splits them. Its March c
       selection  selection           1.108  seats
 ```
 
-- `conversion` counts its trials per start cohort: of the two January trials none converted in March, and the one
-  February trial did, so T = 2 × 0 + 1 × 1 = 1. The converting line is `core` `basic` with 5 seats: 1 × 1 × (20 +
-  10 × 5) = 70.
+- `conversion` counts its trials per start cohort: of the two January trials none converted in March, and of the two
+  February trials one did, so T = 2 × 0 + 2 × 0.5 = 1. The converting line is `core` `basic` with 5 seats: 1 × 1 ×
+  (20 + 10 × 5) = 70.
+- `trial_expiry` shares those cohorts: the other February trial expired, an incidence-only item with an amount of 0.
 - `migration` is a gap: one of five active accounts swapped a line for one worth 10 less, 5 × 0.2 × −10 = −10.
 - `seats.increase`: one of six lines added 2 seats. The average seat price of the six lines at period start is 10.83;
   the line that added seats pays 12, so selection is 12 ÷ 10.83 = 1.108, and 6 × 1/6 × 2 × 10.83 × 1.108 = 24.
+
+`line_added` declares a line test, fewer than three products held, which every active account passes in March:
+
+```text
+  line_added (eligible)  N 5, T 0, amount +0.00
+  line_added (not eligible)  N 0, T 0, amount +0.00
+```
+
+`conversion`, `trial_expiry` and `late_conversion` are all anchored on `trial`, the last through `anchor: trial` from
+`expired`, so the cohort table of `trial` counts all three on the same cohorts. The February trial that expired in
+March converts late in May, at age 3:
+
+```text
+  2026-01  entered 2026-01, size 2: conversion 1 (0.5), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-02  entered 2026-01, size 2: conversion 1 (0.5), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-02  entered 2026-02, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-03  entered 2026-01, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-03  entered 2026-02, size 2: conversion 1 (0.5), trial_expiry 1 (0.5), late_conversion 0 (0)
+  2026-04  entered 2026-01, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-04  entered 2026-02, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-05  entered 2026-01, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-05  entered 2026-02, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 1 (0.5)
+  2026-06  entered 2026-01, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+  2026-06  entered 2026-02, size 2: conversion 0 (0), trial_expiry 0 (0), late_conversion 0 (0)
+```
+
+The example's mapping declares the grouping field `size` (`large` from a value of 100 at period start), and
+`split(by=["size"])` cuts `seats.increase` by it:
+
+```text
+  seats.increase [large]  N 2, T 0, amount +0.00
+  seats.increase [small]  N 4, T 1, amount +24.00
+```
 
 In the drivers tree with the split, each item's cause is the product of its factors, negated for a sign −, and a
 condition's item the sum of its two strata:
 
 ```text
-│  │  └─ seats.decrease                                                0.00      0.00         +0.00  PP
-│  │     ├─ seats.decrease/eligible                                    0.00      0.00         +0.00  PP
-│  │     │  ├─ seats.decrease/eligible/population                      4.00      5.00             —  PP
-│  │     │  ├─ seats.decrease/eligible/incidence                       0.00      0.00             —  PP
-│  │     │  ├─ seats.decrease/eligible/quantity                           —         —             —  PP        no data
-│  │     │  ├─ seats.decrease/eligible/price                          11.75      9.40             —  PP
-│  │     │  └─ seats.decrease/eligible/selection                          —         —             —  PP        no data
-│  │     └─ seats.decrease/not_eligible                                0.00      0.00         +0.00  PP
-│  │        ├─ seats.decrease/not_eligible/population                  2.00      1.00             —  PP
-│  │        ├─ seats.decrease/not_eligible/incidence                   0.00      0.00             —  PP
-│  │        ├─ seats.decrease/not_eligible/quantity                       —         —             —  PP        no data
-│  │        ├─ seats.decrease/not_eligible/price                       9.00     10.00             —  PP
-│  │        └─ seats.decrease/not_eligible/selection                      —         —             —  PP        no data
+│  │  └─ seats.decrease                                                               0.00      0.00         +0.00  PP
+│  │     ├─ seats.decrease/eligible                                                   0.00      0.00         +0.00  PP
+│  │     │  ├─ seats.decrease/eligible/population                                     4.00      5.00             —  PP
+│  │     │  ├─ seats.decrease/eligible/incidence                                      0.00      0.00             —  PP
+│  │     │  ├─ seats.decrease/eligible/quantity                                          —         —             —  PP        no data
+│  │     │  ├─ seats.decrease/eligible/price                                         11.75      9.40             —  PP
+│  │     │  └─ seats.decrease/eligible/selection                                         —         —             —  PP        no data
+│  │     └─ seats.decrease/not_eligible                                               0.00      0.00         +0.00  PP
+│  │        ├─ seats.decrease/not_eligible/population                                 2.00      1.00             —  PP
+│  │        ├─ seats.decrease/not_eligible/incidence                                  0.00      0.00             —  PP
+│  │        ├─ seats.decrease/not_eligible/quantity                                      —         —             —  PP        no data
+│  │        ├─ seats.decrease/not_eligible/price                                      9.00     10.00             —  PP
+│  │        └─ seats.decrease/not_eligible/selection                                     —         —             —  PP        no data
 ```
 
 No line cut seats in March, so the factors after incidence are undefined (`—`) while the population and its average

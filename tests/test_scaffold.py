@@ -37,16 +37,18 @@ from stores import (
     SAAS_STORE,
     Place,
     dataset,
+    edit_dataset,
     empty_store,
     read_csv,
     saas_database,
     save_dataset,
+    size_field,
     store_files,
     table_dataset,
 )
 
 import metric_trees
-from metric_trees import compute_ledger
+from metric_trees import compute_ledger, write_facts
 from metric_trees.source import (
     ChangesToDays,
     ChangesToIntervals,
@@ -179,6 +181,61 @@ def test_scaffold_over_a_dataset(tmp_path: Path):
     _ = scaffolded_store(store, database=None, mapping=intermediate_datasets(store))
     assert check_store(storage=store, machine=saas_machine()) == []
     assert compute_ledger(read_steps(storage=store, machine=saas_machine())).entries == saas_ledger().entries
+
+
+GROUPING_META = {"metric_trees": {"account_periods": {"fields": [size_field()]}}}
+
+
+def declare_meta(store: Path, name: str) -> None:
+    edit_dataset(store, name, lambda d: d.model_copy(update={"meta": (d.meta or {}) | GROUPING_META}))
+
+
+def test_grouping_fields_carried_from_the_mapped_dataset(tmp_path: Path):
+    database = saas_database(tmp_path / "renamed.duckdb", rename=renamed)
+    store = empty_store(tmp_path / "store", database=database)
+    mapping = intermediate_datasets(store)
+    declare_meta(store, "raw_account_changes")
+    for _ in range(2):
+        _ = scaffold_datasets(machine=saas_machine(), mapping=mapping, storage=store)
+    found = dataset(store, "account_changes")
+    assert found is not None
+    assert (found.meta or {}).get("metric_trees") == GROUPING_META["metric_trees"]
+    ledger = compute_ledger(read_steps(storage=store, machine=saas_machine(), period_steps=True))
+    assert write_facts(ledger=ledger, storage=store, target=tmp_path / "facts").fields == ["size"]
+
+
+def test_grouping_fields_in_the_mapping_entry(tmp_path: Path):
+    mapping = saas_mapping()
+    declared = (mapping.datasets["account_changes"].meta or {}).get("metric_trees")
+    assert declared == GROUPING_META["metric_trees"]
+    found = dataset(scaffolded_store(tmp_path / "store", database=None, mapping=mapping), "account_changes")
+    assert found is not None
+    assert (found.meta or {}).get("metric_trees") == declared
+
+
+def test_grouping_fields_declared_twice_refused(tmp_path: Path):
+    database = saas_database(tmp_path / "renamed.duckdb", rename=renamed)
+    store = empty_store(tmp_path / "store", database=database)
+    mapping = intermediate_datasets(store)
+    declare_meta(store, "raw_account_changes")
+    entry = mapping.datasets["account_changes"].model_copy(update={"meta": GROUPING_META})
+    mapping = mapping.model_copy(update={"datasets": mapping.datasets | {"account_changes": entry}})
+    before, machine = store_files(store), saas_machine()
+    with pytest.raises(ValueError, match="account_changes"):
+        _ = scaffold_datasets(machine=machine, mapping=mapping, storage=store)
+    assert store_files(store) == before
+
+
+def test_meta_carried_through_a_transform(place: Place):
+    declare_meta(place.store, "raw_lines")
+    mapping = transformed_mapping(transforms=[intervals_entry(), changes_entry()], lines="line_log")
+    _ = scaffold_datasets(machine=saas_machine(), mapping=SourceMapping.model_validate(mapping), storage=place.store)
+    metas = {name: (found.meta or {}).get("metric_trees") for name in CONTRACT if (found := dataset(place.store, name))}
+    fixture = (saas_mapping().datasets["account_changes"].meta or {}).get("metric_trees")
+    assert metas == dict.fromkeys(CONTRACT) | {
+        "account_changes": fixture,
+        "line_changes": GROUPING_META["metric_trees"],
+    }
 
 
 def test_end_derived_after_the_as_of_filter_over_a_dataset(tmp_path: Path):

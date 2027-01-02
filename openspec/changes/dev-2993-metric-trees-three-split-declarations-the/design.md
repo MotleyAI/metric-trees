@@ -53,7 +53,7 @@ Constraints that shape the design:
   reported naming the item. SLayer refuses a `line_periods` field outside an aggregate there.
 - **Name checking at load.** `condition_names` reads `line_periods.<name>` (and `line_periods.*`) as one qualified
   name. `_check_event` checks bare names against the unit's allowed set as today, and the part after the dot against
-  the line attributes and non-lookup terms, only where the unit is the account. `line_periods` joins
+  the line attributes, non-lookup terms and `value`, only where the unit is the account. `line_periods` joins
   `RESERVED_NAMES`.
 - **Anchor in the ledger.** `cohort_states(machine)` becomes the anchor states (a transition's `anchor`, else its
   source). `_AccountSteps.entered` records the period of every entry into an anchor state; `_count` books an
@@ -82,6 +82,9 @@ Constraints that shape the design:
 - **Grouping by a field.** In `split`, a `by` name is a machine attribute or one of `facts.fields`. A field is read
   at `<path to account_periods>.<field>` from the item's population dataset (the dataset itself for
   `account_periods`), and counts as an account-level attribute in `_adds_up`. Arrivals read it the same way.
+- **Grouping fields in a scaffolded store.** `_definition` adds the `meta.metric_trees` of the mapped dataset
+  (through a transform, of the transform's input) to the contract dataset's definition, else the entry's own `meta`;
+  both is refused.
 - **Cut by a field.** `movements_tree` and `drivers_tree` take `facts: Facts | None`. A cut naming an attribute goes
   through `_segmenter` and the source store as today. A cut naming a field of the facts queries `account_periods`
   for account, period and the field, and segments each period entry by its account and period, `(none)` without a
@@ -91,8 +94,8 @@ Constraints that shape the design:
   expired, entry cohort) and `late_conversion` (expired → active, movement new, entry cohort); the declared machine
   sets `anchor: trial` and `eligible: "periods_in_state <= 3"` on `late_conversion`, and
   `eligible: "count_distinct(line_periods.product) < 3"` on `line_added`. The fixture gains one account that starts
-  a trial, expires and converts late, with its line. The source store's `account_changes` dataset gains the `size`
-  field in `meta`. `saas_tree.py` prints the cohort table of `trial` and one item by `size`.
+  a trial, expires and converts late, with its line. The mapping's `account_changes` entry gains the `size` field in
+  `meta`, which the scaffold writes into the checked-in store. `saas_tree.py` prints the cohort table of `trial` and one item by `size`.
 
 ### Decisions log
 
@@ -145,6 +148,13 @@ Constraints that shape the design:
 21. **Codex: `facts=` and its precedence.** Folded: the split's facts, else `facts=`; differing facts refused.
     (codex)
 22. **Codex: the cohort table's result.** Folded: `CohortRow` and `CohortIncidence`. (codex)
+23. **Line value in a line test.** `line_periods.value` is allowed beside the line attributes and non-lookup terms,
+    for the consumer's rule on a line's value. (user)
+24. **Grouping fields in a scaffolded store.** The scaffold copies `meta.metric_trees` from the mapped dataset, so
+    the definition is authored once and survives a re-scaffold; nothing is added to the source datasets' own
+    fields. (user)
+25. **Grouping fields over a relation.** A mapping entry may carry `meta`, so a source read from a table can declare
+    grouping fields and the checked-in fixture store stays the scaffold's output. (user)
 
 ## Risks / Trade-offs
 
