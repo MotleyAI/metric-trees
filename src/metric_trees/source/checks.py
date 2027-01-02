@@ -96,7 +96,7 @@ def _lookup_edge(*, table: LookupTable, dataset: SlayerDataset) -> list[str]:
     if not found:
         return [what]
     edge, keys = found[0], list(table.keys)
-    if edge.to != table.name or sorted(zip(edge.from_columns, edge.to_columns, strict=False)) != [
+    if edge.to != table.name or sorted(zip(edge.from_columns, edge.to_columns, strict=True)) != [
         (k, k) for k in sorted(keys)
     ]:
         return [f"{what} on exactly its keys {keys}"]
