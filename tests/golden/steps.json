@@ -1,0 +1,4407 @@
+{
+ "event": {
+  "machine": {
+   "entity": "account",
+   "grain": "month",
+   "initial": "lead",
+   "states": [
+    {
+     "name": "lead",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "trial",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "active",
+     "valued": true,
+     "description": ""
+    },
+    {
+     "name": "suspended",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "churned",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "expired",
+     "valued": false,
+     "description": ""
+    }
+   ],
+   "transitions": [
+    {
+     "name": "trial_start",
+     "source": "lead",
+     "target": "trial",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "conversion",
+     "source": "trial",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "purchase",
+     "source": "lead",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "cancel",
+     "source": "active",
+     "target": "churned",
+     "role": "endogenous",
+     "movement": "churn",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "win_back",
+     "source": "churned",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "reactivation",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "suspend",
+     "source": "active",
+     "target": "suspended",
+     "role": "endogenous",
+     "movement": "churn",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "unsuspend",
+     "source": "suspended",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "reactivation",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "trial_expiry",
+     "source": "trial",
+     "target": "expired",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "late_conversion",
+     "source": "expired",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    }
+   ],
+   "value_terms": [
+    {
+     "name": "seats",
+     "role": "endogenous",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "discount",
+     "role": "controlled",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "custom_seat_price",
+     "role": "controlled",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "base_fee",
+     "role": "unspecified",
+     "lookup": {
+      "table": "price",
+      "column": "base_fee"
+     },
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "seat_price",
+     "role": "unspecified",
+     "lookup": {
+      "table": "price",
+      "column": "seat_price"
+     },
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    }
+   ],
+   "value": "(base_fee + coalesce(custom_seat_price, seat_price) * seats) * (1 - discount)",
+   "lines": {
+    "added": {
+     "name": "line_added",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    "stopped": {
+     "name": "line_stopped",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    "migration": {
+     "name": "migration",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    }
+   },
+   "attributes": [
+    {
+     "name": "currency",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "region",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "payment_period",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "product",
+     "role": "endogenous",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "tier",
+     "role": "endogenous",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "price_version",
+     "role": "controlled",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    }
+   ],
+   "tables": [
+    {
+     "name": "price",
+     "keys": [
+      "product",
+      "tier",
+      "price_version"
+     ],
+     "columns": [
+      "base_fee",
+      "seat_price"
+     ],
+     "dated": false,
+     "role": "controlled",
+     "description": ""
+    }
+   ],
+   "currency": "currency"
+  },
+  "as_of": null,
+  "through": null,
+  "transition_paths": false,
+  "period_steps": false,
+  "accounts": [
+   {
+    "account": "a1",
+    "date": "2026-01-10",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a2",
+    "date": "2026-01-05",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a2",
+    "date": "2026-01-20",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a3",
+    "date": "2026-02-02",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a3",
+    "date": "2026-03-03",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a4",
+    "date": "2026-01-01",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a4",
+    "date": "2026-05-05",
+    "seq": 0,
+    "state": "suspended",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a4",
+    "date": "2026-05-20",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a5",
+    "date": "2026-01-15",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a5",
+    "date": "2026-04-20",
+    "seq": 0,
+    "state": "suspended",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a5",
+    "date": "2026-06-03",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-01-08",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-02-12",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-05-01",
+    "seq": 0,
+    "state": "churned",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-06-10",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-02-05",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-03-05",
+    "seq": 0,
+    "state": "expired",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-05-12",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   }
+  ],
+  "steps": [
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-01-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 5.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 1,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 2,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 50.0,
+      "seat_price": 18.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-06-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 6.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 50.0,
+      "seat_price": 18.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-01-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 4.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-01-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 4.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 6.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-02-02",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-03-03",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-03-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 5.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-04-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 7.0,
+     "discount": 0.25,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l1",
+    "date": "2026-01-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l1",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l2",
+    "date": "2026-01-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l2",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-05-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-05-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-01-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-02-01",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-04-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-05-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-05-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-01-15",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 10.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 118.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-02-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-04-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-06-03",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-01-08",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-02-12",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-05-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "churned",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-06-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-02-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-03-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "expired",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-05-12",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   }
+  ],
+  "combinations": [
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 2,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 20.0,
+     "seat_price": 10.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 2,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 40.0,
+     "seat_price": 15.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-01",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 40.0,
+     "seat_price": 15.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-01",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "columns": {
+     "base_fee": 50.0,
+     "seat_price": 18.0
+    },
+    "starting": false
+   }
+  ]
+ },
+ "period": {
+  "machine": {
+   "entity": "account",
+   "grain": "month",
+   "initial": "lead",
+   "states": [
+    {
+     "name": "lead",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "trial",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "active",
+     "valued": true,
+     "description": ""
+    },
+    {
+     "name": "suspended",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "churned",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "expired",
+     "valued": false,
+     "description": ""
+    }
+   ],
+   "transitions": [
+    {
+     "name": "trial_start",
+     "source": "lead",
+     "target": "trial",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "conversion",
+     "source": "trial",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "purchase",
+     "source": "lead",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "cancel",
+     "source": "active",
+     "target": "churned",
+     "role": "endogenous",
+     "movement": "churn",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "win_back",
+     "source": "churned",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "reactivation",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "suspend",
+     "source": "active",
+     "target": "suspended",
+     "role": "endogenous",
+     "movement": "churn",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "unsuspend",
+     "source": "suspended",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "reactivation",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "trial_expiry",
+     "source": "trial",
+     "target": "expired",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "late_conversion",
+     "source": "expired",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    }
+   ],
+   "value_terms": [
+    {
+     "name": "seats",
+     "role": "endogenous",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "discount",
+     "role": "controlled",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "custom_seat_price",
+     "role": "controlled",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "base_fee",
+     "role": "unspecified",
+     "lookup": {
+      "table": "price",
+      "column": "base_fee"
+     },
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "seat_price",
+     "role": "unspecified",
+     "lookup": {
+      "table": "price",
+      "column": "seat_price"
+     },
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    }
+   ],
+   "value": "(base_fee + coalesce(custom_seat_price, seat_price) * seats) * (1 - discount)",
+   "lines": {
+    "added": {
+     "name": "line_added",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    "stopped": {
+     "name": "line_stopped",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    "migration": {
+     "name": "migration",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    }
+   },
+   "attributes": [
+    {
+     "name": "currency",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "region",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "payment_period",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "product",
+     "role": "endogenous",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "tier",
+     "role": "endogenous",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "price_version",
+     "role": "controlled",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    }
+   ],
+   "tables": [
+    {
+     "name": "price",
+     "keys": [
+      "product",
+      "tier",
+      "price_version"
+     ],
+     "columns": [
+      "base_fee",
+      "seat_price"
+     ],
+     "dated": false,
+     "role": "controlled",
+     "description": ""
+    }
+   ],
+   "currency": "currency"
+  },
+  "as_of": null,
+  "through": null,
+  "transition_paths": false,
+  "period_steps": true,
+  "accounts": [
+   {
+    "account": "a1",
+    "date": "2026-01-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a2",
+    "date": "2026-01-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual"
+    },
+    "states": [
+     "trial",
+     "active"
+    ]
+   },
+   {
+    "account": "a3",
+    "date": "2026-02-28",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "trial"
+    ]
+   },
+   {
+    "account": "a3",
+    "date": "2026-03-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a4",
+    "date": "2026-01-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a4",
+    "date": "2026-05-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": [
+     "suspended",
+     "active"
+    ]
+   },
+   {
+    "account": "a5",
+    "date": "2026-01-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a5",
+    "date": "2026-04-30",
+    "seq": 0,
+    "state": "suspended",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "suspended"
+    ]
+   },
+   {
+    "account": "a5",
+    "date": "2026-06-30",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a6",
+    "date": "2026-01-31",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "trial"
+    ]
+   },
+   {
+    "account": "a6",
+    "date": "2026-02-28",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a6",
+    "date": "2026-05-31",
+    "seq": 0,
+    "state": "churned",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "churned"
+    ]
+   },
+   {
+    "account": "a6",
+    "date": "2026-06-30",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   },
+   {
+    "account": "a7",
+    "date": "2026-02-28",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "trial"
+    ]
+   },
+   {
+    "account": "a7",
+    "date": "2026-03-31",
+    "seq": 0,
+    "state": "expired",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "expired"
+    ]
+   },
+   {
+    "account": "a7",
+    "date": "2026-05-31",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": [
+     "active"
+    ]
+   }
+  ],
+  "steps": [
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 5.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 50.0,
+      "seat_price": 18.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-06-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 6.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 50.0,
+      "seat_price": 18.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 4.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 6.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 5.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-04-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 7.0,
+     "discount": 0.25,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l1",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l1",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l2",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l2",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-05-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-04-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-05-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 10.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 118.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-04-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-06-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-01-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-05-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "churned",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-06-30",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-03-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "expired",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-05-31",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   }
+  ],
+  "combinations": [
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 20.0,
+     "seat_price": 10.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-28",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 40.0,
+     "seat_price": 15.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-30",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 40.0,
+     "seat_price": 15.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-30",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "columns": {
+     "base_fee": 50.0,
+     "seat_price": 18.0
+    },
+    "starting": false
+   }
+  ]
+ },
+ "event_as_of_2026-04-01": {
+  "machine": {
+   "entity": "account",
+   "grain": "month",
+   "initial": "lead",
+   "states": [
+    {
+     "name": "lead",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "trial",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "active",
+     "valued": true,
+     "description": ""
+    },
+    {
+     "name": "suspended",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "churned",
+     "valued": false,
+     "description": ""
+    },
+    {
+     "name": "expired",
+     "valued": false,
+     "description": ""
+    }
+   ],
+   "transitions": [
+    {
+     "name": "trial_start",
+     "source": "lead",
+     "target": "trial",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "conversion",
+     "source": "trial",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "purchase",
+     "source": "lead",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "cancel",
+     "source": "active",
+     "target": "churned",
+     "role": "endogenous",
+     "movement": "churn",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "win_back",
+     "source": "churned",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "reactivation",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "suspend",
+     "source": "active",
+     "target": "suspended",
+     "role": "endogenous",
+     "movement": "churn",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "unsuspend",
+     "source": "suspended",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "reactivation",
+     "rate_basis": "period_stock",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "trial_expiry",
+     "source": "trial",
+     "target": "expired",
+     "role": "endogenous",
+     "movement": null,
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    {
+     "name": "late_conversion",
+     "source": "expired",
+     "target": "active",
+     "role": "endogenous",
+     "movement": "new",
+     "rate_basis": "entry_cohort",
+     "anchor": null,
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    }
+   ],
+   "value_terms": [
+    {
+     "name": "seats",
+     "role": "endogenous",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "discount",
+     "role": "controlled",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "custom_seat_price",
+     "role": "controlled",
+     "lookup": null,
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "base_fee",
+     "role": "unspecified",
+     "lookup": {
+      "table": "price",
+      "column": "base_fee"
+     },
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    },
+    {
+     "name": "seat_price",
+     "role": "unspecified",
+     "lookup": {
+      "table": "price",
+      "column": "seat_price"
+     },
+     "increase": null,
+     "decrease": null,
+     "description": ""
+    }
+   ],
+   "value": "(base_fee + coalesce(custom_seat_price, seat_price) * seats) * (1 - discount)",
+   "lines": {
+    "added": {
+     "name": "line_added",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    "stopped": {
+     "name": "line_stopped",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    },
+    "migration": {
+     "name": "migration",
+     "role": "endogenous",
+     "eligible": null,
+     "unit": null,
+     "description": ""
+    }
+   },
+   "attributes": [
+    {
+     "name": "currency",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "region",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "payment_period",
+     "role": "unspecified",
+     "level": "account",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "product",
+     "role": "endogenous",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "tier",
+     "role": "endogenous",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    },
+    {
+     "name": "price_version",
+     "role": "controlled",
+     "level": "line",
+     "eligible": null,
+     "unit": null,
+     "options": null,
+     "description": ""
+    }
+   ],
+   "tables": [
+    {
+     "name": "price",
+     "keys": [
+      "product",
+      "tier",
+      "price_version"
+     ],
+     "columns": [
+      "base_fee",
+      "seat_price"
+     ],
+     "dated": false,
+     "role": "controlled",
+     "description": ""
+    }
+   ],
+   "currency": "currency"
+  },
+  "as_of": "2026-04-01",
+  "through": null,
+  "transition_paths": false,
+  "period_steps": false,
+  "accounts": [
+   {
+    "account": "a1",
+    "date": "2026-01-10",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a2",
+    "date": "2026-01-05",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a2",
+    "date": "2026-01-20",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a3",
+    "date": "2026-02-02",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a3",
+    "date": "2026-03-03",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a4",
+    "date": "2026-01-01",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a4",
+    "date": "2026-05-05",
+    "seq": 0,
+    "state": "suspended",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a4",
+    "date": "2026-05-20",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual"
+    },
+    "states": []
+   },
+   {
+    "account": "a5",
+    "date": "2026-01-15",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a5",
+    "date": "2026-04-20",
+    "seq": 0,
+    "state": "suspended",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a5",
+    "date": "2026-06-03",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-01-08",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-02-12",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-05-01",
+    "seq": 0,
+    "state": "churned",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a6",
+    "date": "2026-06-10",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-02-05",
+    "seq": 0,
+    "state": "trial",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-03-05",
+    "seq": 0,
+    "state": "expired",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   },
+   {
+    "account": "a7",
+    "date": "2026-05-12",
+    "seq": 0,
+    "state": "active",
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly"
+    },
+    "states": []
+   }
+  ],
+  "steps": [
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-01-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 5.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 1,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 2,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 8.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 50.0,
+      "seat_price": 18.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-01-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 4.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-01-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 4.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a2",
+    "line": "a2-l1",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 6.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "USD",
+     "region": "americas",
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 40.0,
+      "seat_price": 15.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-02-02",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-03-03",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-03-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 5.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a3",
+    "line": "a3-l1",
+    "date": "2026-04-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 7.0,
+     "discount": 0.25,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l1",
+    "date": "2026-01-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l1",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l2",
+    "date": "2026-01-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l2",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-03-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-05-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l3",
+    "date": "2026-05-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 3.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "suite",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 30.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-01-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-02-01",
+    "seq": 0,
+    "stopped": true,
+    "state": "active",
+    "terms": {},
+    "attributes": {},
+    "booked_value": null,
+    "lookups": {}
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-04-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-05-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a4",
+    "line": "a4-l4",
+    "date": "2026-05-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": null,
+     "payment_period": "annual",
+     "product": "addon",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 10.0,
+      "seat_price": 5.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-01-15",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 10.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 118.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-02-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-04-20",
+    "seq": 0,
+    "stopped": false,
+    "state": "suspended",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a5",
+    "line": "a5-l1",
+    "date": "2026-06-03",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 12.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "americas",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": 145.0,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-01-08",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-02-12",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-05-01",
+    "seq": 0,
+    "stopped": false,
+    "state": "churned",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a6",
+    "line": "a6-l1",
+    "date": "2026-06-10",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 1.0,
+     "discount": 0.0,
+     "custom_seat_price": 8.0
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-02-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "trial",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-03-05",
+    "seq": 0,
+    "stopped": false,
+    "state": "expired",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   },
+   {
+    "account": "a7",
+    "line": "a7-l1",
+    "date": "2026-05-12",
+    "seq": 0,
+    "stopped": false,
+    "state": "active",
+    "terms": {
+     "seats": 2.0,
+     "discount": 0.0,
+     "custom_seat_price": null
+    },
+    "attributes": {
+     "currency": "EUR",
+     "region": "emea",
+     "payment_period": "monthly",
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "booked_value": null,
+    "lookups": {
+     "price": {
+      "base_fee": 20.0,
+      "seat_price": 10.0
+     }
+    }
+   }
+  ],
+  "combinations": [
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 2,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "basic",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 20.0,
+     "seat_price": 10.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-02-15",
+    "seq": 2,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 40.0,
+     "seat_price": 15.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-01",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v1"
+    },
+    "columns": {
+     "base_fee": 40.0,
+     "seat_price": 15.0
+    },
+    "starting": false
+   },
+   {
+    "account": "a1",
+    "line": "a1-l1",
+    "date": "2026-04-01",
+    "seq": 0,
+    "table": "price",
+    "keys": {
+     "product": "core",
+     "tier": "pro",
+     "price_version": "v2"
+    },
+    "columns": {
+     "base_fee": 50.0,
+     "seat_price": 18.0
+    },
+    "starting": false
+   }
+  ]
+ }
+}

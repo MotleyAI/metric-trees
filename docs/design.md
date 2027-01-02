@@ -94,6 +94,16 @@ Conventions the machine does not settle, and the choices taken:
   needs; the states at period starts follow from the account changes in memory. Rows that are in no database are
   loaded into one first. A read's `through` date runs the periods at least to the period holding it; an earlier date
   changes nothing, so it is not a cut-off, and a source with scheduled future changes can be read through today.
+- **Levels in the store:** the store also holds `levels`, a query over the two change logs with one row per account,
+  line and change point (a line row, or a row of its account at or after the line's first row). A row holds both
+  levels in effect from that point, the stop flag, whether a line row is at the point (`line_changed`) and the next
+  point as `(next_date, next_seq)`; its range key over `(account, line)` is bounded by those pairs. It stores one
+  relationship per lookup table, `<table>_row`, on the table's keys and, for a dated table, with the condition that
+  `as_of()` falls in the row's band. A read hops from its step keys into the `levels` row in effect, at the step's
+  date and seq or on the period's last day, and takes levels and lookups through those relationships; only the joins
+  that fan by design (a dated table's rows starting inside a span, the key mixes, the rates) stay joins of the read.
+  The scaffold writes `levels` last; `metric-trees levels` writes it into an existing store from the machine alone,
+  and is re-run after the machine's attributes, terms or tables change. The check refuses a store without it.
 - **Each stage reads what it needs:** the ledger carries its results, the machine and the as-of date of the read, not
   the steps. A stage that needs more source data queries the store itself, as of that date: translation reads the
   accounts' currencies and their rates in one query, and a cut tree reads its one attribute.

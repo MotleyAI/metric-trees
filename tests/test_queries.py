@@ -1,7 +1,8 @@
-"""The shape of the reader's queries: which joins are relationships, and the columns the reader consumes."""
+"""The shape of the reader's queries: one hop into `levels`, the stored lookups, the joins left, the columns."""
 
 import json
-from collections.abc import Callable, Iterable
+import re
+from collections.abc import Callable
 
 import pytest
 from builders import (
@@ -19,15 +20,14 @@ from builders import (
     simple_machine,
     surcharge_machine,
 )
-from slayer.core.enums import JoinType, RelationshipCardinality
 from slayer.core.models import DatasetRelationship
 from slayer.core.query import DatasetExtension
 from stores import SAAS_STORE
 
-from metric_trees import Grain, LookupTable, StateMachine
+from metric_trees import Grain, StateMachine
 from metric_trees.models import FX_RATES
-from metric_trees.source.contract import VALID_FROM, VALID_TO
-from metric_trees.source.queries import Queries, Query, currency_rates
+from metric_trees.source.contract import ACCOUNTS, LINES
+from metric_trees.source.queries import FOUND, Queries, Query, currency_rates, lookup_column
 from metric_trees.source.run import Runner, open_store, to_date
 
 MACHINES: dict[str, Callable[[], StateMachine]] = {
@@ -43,7 +43,8 @@ MACHINES: dict[str, Callable[[], StateMachine]] = {
     "keyless_undated": lambda: shape_machine(keys="keyless", dated=False),
     "quarterly": lambda: shape_machine(keys="mixed", dated=True, grain=Grain.QUARTER),
 }
-SPANS = {"lsp": (["account", "line"], JoinType.INNER), "asp": (["account"], JoinType.LEFT)}
+LEVELS, HOP = "levels", "at"
+PAIR = ["account", "line"]
 
 
 every_shape = pytest.mark.parametrize(
@@ -91,15 +92,6 @@ def definition(relationship: DatasetRelationship) -> dict[str, object]:
     return relationship.model_dump(mode="json", exclude={"name"})
 
 
-def lookup_edges(stages: list[Query], *, tables: Iterable[LookupTable]) -> dict[str, DatasetRelationship]:
-    """The last stage's relationship per lookup table."""
-    last = stages[-1]
-    assert joined(last) == []
-    edges = relationships(last)
-    assert sorted(edges) == sorted(t.name for t in tables)
-    return edges
-
-
 def text(query: Query) -> str:
     return json.dumps(query).lower()
 
@@ -107,68 +99,75 @@ def text(query: Query) -> str:
 # Relationships
 
 
-@every_shape
-def test_levels_stages_walk_the_in_effect_relationships(queries: Queries):
-    for stages, name in ((queries.spine(), "step_levels"), (queries.period_spine(), "period_levels")):
-        levels = stage(stages, name)
-        assert joined(levels) == []
-        edges = relationships(levels)
-        assert sorted(edges) == ["asp", "lsp"]
-        for target, (keys, join_type) in SPANS.items():
-            edge = edges[target]
-            assert (edge.from_columns, edge.to_columns, edge.join_type) == (keys, keys, join_type)
-            assert (edge.cardinality, edge.trusted) == (RelationshipCardinality.MANY_TO_ONE, True)
-            assert edge.name is not None
-            assert edge.name != target
-            assert edge.condition is not None
-        held = ["state", "stopped", *queries.terms, *queries.account_attributes, *queries.line_attributes]
-        assert set(held) <= set(aliases(levels))
-        assert ("prev_stopped" in aliases(levels)) == (name == "period_levels")
-
-
-@every_shape
-def test_in_effect_relationship_is_one_definition_per_grain(queries: Queries):
-    event = queries.spine()
-    entity, levels = relationships(stage(event, "entity")), relationships(stage(event, "step_levels"))
-    assert joined(stage(event, "entity")) == []
-    period = relationships(stage(queries.period_spine(), "period_levels"))
-    for target in SPANS:
-        assert definition(entity[target]) == definition(levels[target])
-        assert "seq" in str(definition(levels[target])["condition"])
-        condition = str(definition(period[target])["condition"])
-        assert "instant" in condition
-        assert "seq" not in condition
-
-
-@every_shape
-def test_lookup_relationship_is_the_same_at_both_grains(queries: Queries):
-    tables = queries.machine.tables
-    event = lookup_edges(queries.spine(), tables=tables)
-    period = lookup_edges(queries.period_spine(), tables=tables)
-    for table in tables:
-        edge = event[table.name]
-        assert definition(edge) == definition(period[table.name])
-        assert (edge.from_columns, edge.to_columns) == (table.keys, table.keys)
-        assert (edge.cardinality, edge.trusted) == (RelationshipCardinality.MANY_TO_ONE, True)
-        assert edge.name != table.name
-        condition = "" if edge.condition is None else str(definition(edge)["condition"])
+def step_query_lists(queries: Queries) -> list[list[Query]]:
+    """The step queries and every key-mix query built on them."""
+    lists = [queries.spine(), queries.period_spine()]
+    for table in queries.machine.tables:
+        lists += [queries.combinations(table), queries.period_combinations(table, starting=False)]
         if table.dated:
-            assert all(part in condition for part in ("instant", VALID_FROM, VALID_TO))
-        else:
-            assert "instant" not in condition
-            assert bool(condition) == (not table.keys)
+            lists.append(queries.period_combinations(table, starting=True))
+    return lists
+
+
+def hops(stages: list[Query]) -> list[DatasetRelationship]:
+    """Every query-scoped relationship the stages declare."""
+    return [r for s in stages for r in relationships(s).values()]
+
+
+def population(query: Query) -> str | None:
+    found = query.get("population")
+    return str(found.get("dataset")) if isinstance(found, dict) else None if found is None else str(found)
+
+
+def dimension_fields(query: Query) -> dict[str, str]:
+    """Alias → field of the query's aliased dimensions."""
+    dimensions = query.get("dimensions") or []
+    assert isinstance(dimensions, list)
+    return {str(d["alias"]): str(d["field"]) for d in dimensions if isinstance(d, dict) and "alias" in d}
+
+
+@every_shape
+def test_one_hop_into_levels(queries: Queries):
+    for stages in step_query_lists(queries):
+        (hop,) = hops(stages)
+        assert (hop.name, hop.to) == (HOP, LEVELS)
+        assert (hop.from_columns, hop.to_columns) == (PAIR, PAIR)
+        assert hop.condition is not None
+    event = str(definition(hops(queries.spine())[0])["condition"])
+    period = str(definition(hops(queries.period_spine())[0])["condition"])
+    assert all(part in event for part in ("next_date", "next_seq"))
+    assert "next_date" in period
+    assert "seq" not in period
+
+
+@every_shape
+def test_lookups_read_through_the_stored_relationships(queries: Queries):
+    tables = queries.machine.tables
+    for stages in (queries.spine(), queries.period_spine()):
+        fields = {a: f for s in stages for a, f in dimension_fields(s).items()}
+        for table in tables:
+            for column in [FOUND, *table.columns]:
+                field = fields[lookup_column(table=table.name, name=column)]
+                assert re.search(rf"(^|\.){HOP}\.{table.name}_row\.\w+$", field), field
+        assert {r.to for r in hops(stages)}.isdisjoint(t.name for t in tables)
+
+
+@every_shape
+def test_no_stage_over_the_change_logs(queries: Queries):
+    for stages in step_query_lists(queries):
+        for s in stages:
+            assert {population(s), *joined(s)}.isdisjoint({LINES, ACCOUNTS}), s.get("name")
 
 
 @every_shape
 def test_fields_read_through_a_relationship_are_aliased(queries: Queries):
-    for stages in (queries.spine(), queries.period_spine()):
+    for stages in step_query_lists(queries):
         for query in stages:
-            names = [r.name for r in relationships(query).values()]
             dimensions = query.get("dimensions") or []
             assert isinstance(dimensions, list)
             for d in dimensions:
                 field = d if isinstance(d, str) else str(d["field"]) if isinstance(d, dict) else ""
-                if any(f"{name}." in field for name in names):
+                if re.search(rf"(^|\.){HOP}\.", field):
                     assert isinstance(d, dict), field
                     assert d.get("alias"), field
 
@@ -177,7 +176,7 @@ def test_fields_read_through_a_relationship_are_aliased(queries: Queries):
 def test_only_the_fanning_joins_are_joined_populations(queries: Queries):
     tables = queries.machine.tables
     dated = [t for t in tables if t.dated]
-    fanning = {"account_keys": ["pairs"]} | {f"table_steps_{i}": [t.name] for i, t in enumerate(dated)}
+    fanning = {f"table_steps_{i}": [t.name] for i, t in enumerate(dated)}
     for spine in (queries.spine(), queries.period_spine()):
         assert {str(s.get("name")): joined(s) for s in spine if joined(s)} == fanning
     for table in tables:

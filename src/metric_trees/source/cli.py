@@ -1,4 +1,4 @@
-"""The `metric-trees` command: scaffold contract datasets, check a store, read its ledger."""
+"""The `metric-trees` command: scaffold contract datasets, write `levels`, check a store, read its ledger."""
 
 import argparse
 import datetime as dt
@@ -13,7 +13,7 @@ from metric_trees.ledger import compute_ledger
 from metric_trees.models import StateMachine
 from metric_trees.source.checks import check_store, data_check
 from metric_trees.source.reader import read_steps
-from metric_trees.source.scaffold import SourceMapping, scaffold_datasets
+from metric_trees.source.scaffold import SourceMapping, scaffold_datasets, scaffold_levels
 
 
 class _Arguments(BaseModel):
@@ -36,6 +36,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         mapping = SourceMapping.model_validate_json(args.mapping.read_text())
         for name in scaffold_datasets(machine=machine, mapping=mapping, storage=args.store):
             print(f"wrote {name}", file=sys.stderr)
+        return 0
+    if args.command == "levels":
+        print(scaffold_levels(machine=machine, storage=args.store))
         return 0
     if args.command == "check":
         problems = check_store(storage=args.store, machine=machine)
@@ -63,6 +66,9 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     scaffold = _shared(commands.add_parser("scaffold", help="write contract datasets from a machine and a mapping"))
     _ = scaffold.add_argument("--mapping", required=True, help="the source mapping JSON file")
+    _ = _shared(
+        commands.add_parser("levels", help="write the levels dataset and its lookup relationships into a store")
+    )
     check = _shared(commands.add_parser("check", help="check a store's contract datasets against a machine"))
     _ = check.add_argument("--data", action="store_true", help="also report tied rows and SLayer's dataset validation")
     read = _shared(commands.add_parser("read", help="read the store's steps and summarise their ledger"))

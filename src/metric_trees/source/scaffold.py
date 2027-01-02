@@ -8,10 +8,12 @@ from slayer.client.slayer_client import SlayerClient
 from slayer.core.models import SlayerDataset
 from slayer.storage.yaml_storage import YAMLStorage
 
-from metric_trees.models import StateMachine
+from metric_trees.models import LEVELS, StateMachine
 from metric_trees.source.contract import (
     AS_OF,
     AS_OF_PLACEHOLDER,
+    BOOKED_VALUE,
+    LINES,
     META,
     NO_CUTOFF,
     RECORDED_AT,
@@ -23,6 +25,7 @@ from metric_trees.source.contract import (
     JsonObject,
     contracts,
 )
+from metric_trees.source.levels import levels_definition
 from metric_trees.source.run import fields_of, open_store
 from metric_trees.source.transforms import SnapshotsToChanges, Transform, check_entry, check_within
 
@@ -78,7 +81,20 @@ def scaffold_datasets(*, machine: StateMachine, mapping: SourceMapping, storage:
             _ = run_sync(client.create_dataset(definition))
         else:
             run_sync(store.save_dataset(SlayerDataset.model_validate(definition)))
-    return [*outputs, *(c.name for c in needed)]
+    return [*outputs, *(c.name for c in needed), scaffold_levels(machine=machine, storage=storage)]
+
+
+def scaffold_levels(*, machine: StateMachine, storage: str | Path) -> str:
+    """Write `levels` and its lookup relationships into the YAML store from the machine and the store's line changes
+    dataset, replacing any there; its name."""
+    store = YAMLStorage(base_dir=str(storage), embeddings=False)
+    lines = run_sync(store.get_dataset(LINES))
+    if lines is None:
+        raise ValueError(f"The store holds no {LINES!r} dataset to define {LEVELS!r} over")
+    booked_value = BOOKED_VALUE in (fields_of(lines) or [])
+    definition = levels_definition(machine=machine, booked_value=booked_value, datasource=lines.data_source)
+    _ = run_sync(SlayerClient(storage=store).create_dataset(definition))
+    return LEVELS
 
 
 def _carried_meta(*, contract: str, entry: DatasetMapping, mapping: SourceMapping, storage: str | Path) -> Json | None:

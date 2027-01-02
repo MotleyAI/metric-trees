@@ -26,7 +26,8 @@ from metric_trees import (
     items,
 )
 from metric_trees.ledger import cohort_states
-from metric_trees.models import condition_names
+from metric_trees.models import CHANGE_FIELDS, condition_names
+from metric_trees.source.contract import ACCOUNTS, LINES, contracts, levels_fields
 
 
 def test_valid_initial_state():
@@ -200,6 +201,15 @@ def test_table_named_like_the_rates_dataset_refused():
     terms = [*base.value_terms, Term(name="regional_rate", lookup=Lookup(table="fx_rates", column="rate"))]
     tables, value = [*base.tables, rates], f"({base.value}) / regional_rate"
     with pytest.raises(ValidationError, match="fx_rates"):
+        _ = saas_machine(tables=tables, value_terms=terms, value=value)
+
+
+def test_table_named_like_the_levels_dataset_refused():
+    base = saas_machine()
+    levels = LookupTable(name="levels", keys=["region"], columns=["factor"])
+    terms = [*base.value_terms, Term(name="regional_factor", lookup=Lookup(table="levels", column="factor"))]
+    tables, value = [*base.tables, levels], f"({base.value}) * regional_factor"
+    with pytest.raises(ValidationError, match=r"(?s)(?=.*'levels')(?=.*levels dataset)"):
         _ = saas_machine(tables=tables, value_terms=terms, value=value)
 
 
@@ -428,6 +438,33 @@ def test_reserved_derived_names(name: str):
     attributes = [*saas_machine().attributes, Attribute(name=name, level=Level.ACCOUNT)]
     with pytest.raises(ValidationError, match=mentions(name, "reserved")):
         _ = saas_machine(attributes=attributes)
+
+
+@pytest.mark.parametrize("name", sorted(CHANGE_FIELDS))
+def test_account_attribute_named_like_a_change_field(name: str):
+    attributes = [*saas_machine().attributes, Attribute(name=name, level=Level.ACCOUNT)]
+    with pytest.raises(ValidationError, match=mentions(name, "levels")):
+        _ = saas_machine(attributes=attributes)
+
+
+def test_line_attribute_named_like_a_change_field():
+    attributes = [*saas_machine().attributes, Attribute(name="next_seq", level=Level.LINE)]
+    with pytest.raises(ValidationError, match=mentions("next_seq", "levels")):
+        _ = saas_machine(attributes=attributes)
+
+
+def test_term_named_like_a_change_field():
+    terms = [*simple_machine().value_terms[:3], Term(name="line_changed")]
+    with pytest.raises(ValidationError, match=mentions("line_changed", "levels")):
+        _ = simple_machine(value_terms=terms, value="(base + seat_price * seats) / line_changed")
+
+
+def test_change_fields_are_the_datasets_own():
+    machine = saas_machine()
+    given = {t.name for t in machine.value_terms} | {a.name for a in machine.attributes}
+    found = {c.name: c.fields for c in contracts(machine)}
+    own = set(found[ACCOUNTS]) | set(found[LINES]) | set(levels_fields(machine, booked_value=True))
+    assert own - given == CHANGE_FIELDS
 
 
 # Conditions on the account's lines

@@ -29,7 +29,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "main" }
+motley-slayer = { git = "https://github.com/MotleyAI/slayer", branch = "egor/dev-2996-validate_datasets-crashes-on-a-stored" }
 
 [tool.ruff]
 line-length = 120

@@ -13,12 +13,14 @@ from builders import (
     mentions,
     saas_account,
     saas_line,
+    saas_machine,
     small_saas_store,
     transformed_mapping,
     trial_to_churned_snapshots,
 )
-from stores import SAAS, Place, delete_dataset, empty_store
+from stores import SAAS, Place, delete_dataset, edit_dataset, empty_store
 
+from metric_trees.source import read_steps
 from metric_trees.source.cli import main
 
 ROOT = Path(__file__).parent.parent
@@ -49,6 +51,39 @@ def test_non_conforming_store(tmp_path: Path, capsys: pytest.CaptureFixture[str]
     assert "price" in capsys.readouterr().out
 
 
+def test_levels_command(tmp_path: Path, saas_db: Path, capsys: pytest.CaptureFixture[str]):
+    store = empty_store(tmp_path / "store", database=saas_db)
+    assert scaffold(store) == 0
+    machine = saas_machine()
+    before = read_steps(storage=store, machine=machine)
+    delete_dataset(store, "levels")
+    _ = capsys.readouterr()
+    assert main(["levels", "--machine", str(MACHINE), "--store", str(store)]) == 0
+    printed = capsys.readouterr()
+    assert re.search(r"\blevels\b", printed.out + printed.err)
+    assert main(["check", "--machine", str(MACHINE), "--store", str(store)]) == 0
+    assert read_steps(storage=store, machine=machine) == before
+
+
+def test_levels_command_replaces_levels(tmp_path: Path, capsys: pytest.CaptureFixture[str]):
+    store = empty_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
+    assert scaffold(store) == 0
+    edit_dataset(store, "levels", lambda d: d.model_copy(update={"relationships": [], "range_keys": []}))
+    check = ["check", "--machine", str(MACHINE), "--store", str(store)]
+    assert main(check) != 0
+    assert re.search(r"\blevels\b", capsys.readouterr().out)
+    assert main(["levels", "--machine", str(MACHINE), "--store", str(store)]) == 0
+    assert main(check) == 0
+
+
+def test_levels_command_without_a_database(tmp_path: Path):
+    store = empty_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
+    assert scaffold(store) == 0
+    delete_dataset(store, "levels")
+    assert main(["levels", "--machine", str(MACHINE), "--store", str(store)]) == 0
+    assert main(["check", "--machine", str(MACHINE), "--store", str(store)]) == 0
+
+
 def test_console_script(tmp_path: Path):
     script = Path(sys.executable).parent / "metric-trees"
     store = empty_store(tmp_path / "store", database=tmp_path / "absent.duckdb")
@@ -62,7 +97,7 @@ def test_console_script(tmp_path: Path):
 
 def test_skill_commands_exist():
     commands = {m.group(1) for m in re.finditer(r"\bmetric-trees ([a-z][a-z-]*)", SKILL.read_text())}
-    assert commands >= {"scaffold", "check"}
+    assert commands >= {"scaffold", "check", "levels"}
     for command in sorted(commands):
         with pytest.raises(SystemExit) as exit_info:
             _ = main([command, "--help"])

@@ -1,0 +1,258 @@
+version: 0.3.0.dev0
+dataset:
+  name: levels
+  source: levels
+  fields:
+  - name: account
+    expression:
+      sql: account
+    datatype: String
+  - name: line
+    expression:
+      sql: line
+    datatype: String
+  - name: date
+    expression:
+      sql: date
+    datatype: Date
+  - name: seq
+    expression:
+      sql: seq
+    datatype: Integer
+  - name: line_changed
+    expression:
+      sql: line_changed
+    datatype: Boolean
+  - name: state
+    expression:
+      sql: state
+    datatype: String
+  - name: stopped
+    expression:
+      sql: stopped
+    datatype: Boolean
+  - name: booked_value
+    expression:
+      sql: booked_value
+    datatype: Float
+  - name: seats
+    expression:
+      sql: seats
+    datatype: Float
+  - name: discount
+    expression:
+      sql: discount
+    datatype: Float
+  - name: custom_seat_price
+    expression:
+      sql: custom_seat_price
+    datatype: Float
+  - name: product
+    expression:
+      sql: product
+    datatype: String
+  - name: tier
+    expression:
+      sql: tier
+    datatype: String
+  - name: price_version
+    expression:
+      sql: price_version
+    datatype: String
+  - name: currency
+    expression:
+      sql: currency
+    datatype: String
+  - name: region
+    expression:
+      sql: region
+    datatype: String
+  - name: payment_period
+    expression:
+      sql: payment_period
+    datatype: String
+  - name: next_date
+    expression:
+      sql: next_date
+    datatype: Date
+  - name: next_seq
+    expression:
+      sql: next_seq
+    datatype: Integer
+  nonportable_extensions:
+  - vendor_name: SLAYER
+    data:
+      version: 7
+      entity: levels
+      fingerprint: a4d26a9fa3f325ededbd13cfdb393e7af8dd8fadeb4a5e384e9579562c2fc67f
+      kind: dataset
+      source:
+        source_queries:
+        - version: 26
+          name: lsp
+          population: line_changes
+          dimensions:
+          - line_changes.account
+          - line_changes.line
+          - line_changes.date
+          - line_changes.seq
+          - line_changes.stopped
+          - line_changes.booked_value
+          - line_changes.seats
+          - line_changes.discount
+          - line_changes.custom_seat_price
+          - line_changes.product
+          - line_changes.tier
+          - line_changes.price_version
+          - field: LEAD(line_changes.date) OVER (PARTITION BY line_changes.account, line_changes.line ORDER BY line_changes.date, line_changes.seq)
+            alias: next_date
+          - field: LEAD(line_changes.seq) OVER (PARTITION BY line_changes.account, line_changes.line ORDER BY line_changes.date, line_changes.seq)
+            alias: next_seq
+          distinct_dimension_values: false
+        - version: 26
+          name: asp
+          population: account_changes
+          dimensions:
+          - account_changes.account
+          - account_changes.date
+          - account_changes.seq
+          - account_changes.state
+          - account_changes.currency
+          - account_changes.region
+          - account_changes.payment_period
+          - field: LEAD(account_changes.date) OVER (PARTITION BY account_changes.account ORDER BY account_changes.date, account_changes.seq)
+            alias: next_date
+          - field: LEAD(account_changes.seq) OVER (PARTITION BY account_changes.account ORDER BY account_changes.date, account_changes.seq)
+            alias: next_seq
+          distinct_dimension_values: false
+        - version: 26
+          name: pairs
+          population: lsp
+          dimensions:
+          - lsp.account
+          - lsp.line
+        - version: 26
+          name: line_keys
+          population: lsp
+          dimensions:
+          - lsp.account
+          - lsp.line
+          - lsp.date
+          - lsp.seq
+          distinct_dimension_values: false
+        - version: 26
+          name: account_keys
+          population:
+            dataset: asp
+            alias: a
+            joins:
+            - type: inner
+              dataset: pairs
+              alias: p
+              'on': a.account = p.account
+          dimensions:
+          - a.account
+          - p.line
+          - a.date
+          - a.seq
+          distinct_dimension_values: false
+        - name: entity_keys
+          operation: union
+          inputs:
+          - line_keys
+          - account_keys
+        - version: 26
+          name: points
+          population: entity_keys
+          extensions:
+          - dataset: entity_keys
+            relationships:
+            - to: lsp
+              from_columns:
+              - account
+              - line
+              to_columns:
+              - account
+              - line
+              condition: (date > line_row.date OR (date = line_row.date AND seq >= line_row.seq)) AND (line_row.next_date IS NULL OR date < line_row.next_date OR (date = line_row.next_date AND seq < line_row.next_seq))
+              join_type: inner
+              cardinality: many_to_one
+              trusted: true
+              name: line_row
+            - to: asp
+              from_columns:
+              - account
+              to_columns:
+              - account
+              condition: (date > account_row.date OR (date = account_row.date AND seq >= account_row.seq)) AND (account_row.next_date IS NULL OR date < account_row.next_date OR (date = account_row.next_date AND seq < account_row.next_seq))
+              join_type: left
+              cardinality: many_to_one
+              trusted: true
+              name: account_row
+          dimensions:
+          - entity_keys.account
+          - entity_keys.line
+          - entity_keys.date
+          - entity_keys.seq
+          - field: entity_keys.line_row.date = entity_keys.date AND entity_keys.line_row.seq = entity_keys.seq
+            alias: line_changed
+          - field: entity_keys.account_row.state
+            alias: state
+          - field: entity_keys.line_row.stopped
+            alias: stopped
+          - field: entity_keys.line_row.booked_value
+            alias: booked_value
+          - field: entity_keys.line_row.seats
+            alias: seats
+          - field: entity_keys.line_row.discount
+            alias: discount
+          - field: entity_keys.line_row.custom_seat_price
+            alias: custom_seat_price
+          - field: entity_keys.line_row.product
+            alias: product
+          - field: entity_keys.line_row.tier
+            alias: tier
+          - field: entity_keys.line_row.price_version
+            alias: price_version
+          - field: entity_keys.account_row.currency
+            alias: currency
+          - field: entity_keys.account_row.region
+            alias: region
+          - field: entity_keys.account_row.payment_period
+            alias: payment_period
+          distinct_dimension_values: false
+        - version: 26
+          population: points
+          dimensions:
+          - points.account
+          - points.line
+          - points.date
+          - points.seq
+          - points.line_changed
+          - points.state
+          - points.stopped
+          - points.booked_value
+          - points.seats
+          - points.discount
+          - points.custom_seat_price
+          - points.product
+          - points.tier
+          - points.price_version
+          - points.currency
+          - points.region
+          - points.payment_period
+          - field: LEAD(points.date) OVER (PARTITION BY points.account, points.line ORDER BY points.date, points.seq)
+            alias: next_date
+          - field: LEAD(points.seq) OVER (PARTITION BY points.account, points.line ORDER BY points.date, points.seq)
+            alias: next_seq
+          distinct_dimension_values: false
+      range_keys:
+      - key:
+        - account
+        - line
+        start:
+        - date
+        - seq
+        end:
+        - next_date
+        - next_seq

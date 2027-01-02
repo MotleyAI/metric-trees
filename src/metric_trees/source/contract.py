@@ -14,6 +14,8 @@ RECORDED_AT = "recorded_at"
 BOOKED_VALUE = "booked_value"
 VALID_FROM = "valid_from"
 VALID_TO = "valid_to"
+NEXT_DATE, NEXT_SEQ = "next_date", "next_seq"  # the next change point of a `levels` row
+LINE_CHANGED = "line_changed"  # a `levels` row's flag: a line change row is at its point
 AS_OF = "as_of"
 AS_OF_PLACEHOLDER = "{as_of}"
 NO_CUTOFF = "9999-12-31"  # the as_of default of a dataset reading `recorded_at` through query stages
@@ -87,3 +89,19 @@ def contracts(machine: StateMachine) -> list[Contract]:
         slot = [CURRENCY, VALID_FROM]
         out.append(Contract(name=FX_RATES, required=required, optional={RECORDED_AT: date}, slot=slot))
     return out
+
+
+def levels_fields(machine: StateMachine, *, booked_value: bool) -> dict[str, FieldType]:
+    """The `levels` dataset's fields and types; `booked_value` when the line changes dataset exposes it."""
+    string, date, integer = FieldType.STRING, FieldType.DATE, FieldType.INTEGER
+    fields = {"account": string, "line": string, "date": date, "seq": integer, NEXT_DATE: date, NEXT_SEQ: integer}
+    fields |= {LINE_CHANGED: FieldType.BOOLEAN, "state": string, "stopped": FieldType.BOOLEAN}
+    fields |= {BOOKED_VALUE: FieldType.FLOAT} if booked_value else {}
+    fields |= {t.name: FieldType.FLOAT for t in machine.input_terms}
+    attributes = [*machine.attributes_at(Level.ACCOUNT), *machine.attributes_at(Level.LINE)]
+    return fields | {a.name: string for a in attributes}
+
+
+def row_edge(table: LookupTable) -> str:
+    """The name of the `levels` relationship to the table's row."""
+    return f"{table.name}_row"

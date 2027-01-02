@@ -587,14 +587,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "duckdb", specifier = ">=2.0.1" },
-    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
+    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=egor%2Fdev-2996-validate_datasets-crashes-on-a-stored" },
     { name = "pydantic", specifier = ">=2.14.4" },
 ]
 
 [package.metadata.requires-dev]
 dev = [
     { name = "lefthook", specifier = ">=2.3.3" },
-    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=main" },
+    { name = "motley-slayer", git = "https://github.com/MotleyAI/slayer?branch=egor%2Fdev-2996-validate_datasets-crashes-on-a-stored" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "pytest-xdist", specifier = ">=3.9.0" },
     { name = "ruff", specifier = ">=0.17.8" },
@@ -603,7 +603,7 @@ dev = [
 [[package]]
 name = "motley-slayer"
 version = "2.7.0"
-source = { git = "https://github.com/MotleyAI/slayer?branch=main#0c615221c56c79721338707faeed133176f79c04" }
+source = { git = "https://github.com/MotleyAI/slayer?branch=egor%2Fdev-2996-validate_datasets-crashes-on-a-stored#8484f8acdf57d4e1c338fcf5ce77cb297dfa1ec6" }
 dependencies = [
     { name = "duckdb" },
     { name = "duckdb-engine" },
